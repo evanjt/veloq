@@ -121,7 +121,7 @@ export function PlanUseSheet() {
                 variant="ghost"
                 onPress={() => setMonday(shiftWeek(monday, -1))}
               />
-              <Txt role="body" numberOfLines={1} testID="plan-use-monday">
+              <Txt role="body" fit testID="plan-use-monday">
                 {t('planLibrary.startsMonday', { day: formatShortDateWithWeekday(monday) })}
               </Txt>
               <Button
@@ -160,19 +160,19 @@ export function PlanUseSheet() {
             return (
               <Stack key={week.number} gap="xs" testID={`plan-use-week-${week.number}`}>
                 <Stack row justify="between" gap="sm">
-                  <Txt role="bodyBold" numberOfLines={1}>
+                  <Txt role="bodyBold" fit>
                     {t('planLibrary.weekOf', { number: week.number, count: preview.weeks.length })}
                   </Txt>
-                  <Txt role="caption" tone="secondary" numberOfLines={1}>
+                  <Txt role="caption" tone="secondary" fit>
                     {weekRange(week.week, t)}
                   </Txt>
                 </Stack>
-                <Txt role="caption" tone={week.full ? 'danger' : 'secondary'} numberOfLines={1}>
+                <Txt role="caption" tone={week.full ? 'danger' : 'secondary'} fit>
                   {week.full
                     ? t('planLibrary.weekFull')
                     : t('planLibrary.weekAdds', { count: week.adds })}
                 </Txt>
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary">
                   {named.length > 0
                     ? t('planLibrary.alreadyThere', { names: named.join(', ') })
                     : t('planLibrary.nothingThere')}

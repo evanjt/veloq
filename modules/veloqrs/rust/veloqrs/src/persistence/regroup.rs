@@ -1138,7 +1138,7 @@ fn save_groups_under(
 }
 
 #[cfg(test)]
-type GroupWriteHold = (String, u64, mpsc::Sender<usize>, mpsc::Receiver<()>);
+type GroupWriteHold = (String, Option<u64>, mpsc::Sender<usize>, mpsc::Receiver<()>);
 
 #[cfg(test)]
 static GROUP_WRITE_HOLD: std::sync::Mutex<Option<GroupWriteHold>> = std::sync::Mutex::new(None);
@@ -1147,6 +1147,23 @@ static GROUP_WRITE_HOLD: std::sync::Mutex<Option<GroupWriteHold>> = std::sync::M
 pub(crate) fn pause_next_group_write(
     path: &std::path::Path,
     install: u64,
+) -> (mpsc::Receiver<usize>, mpsc::Sender<()>) {
+    hold_next_group_write(path, Some(install))
+}
+
+/// Hold the next group write on `path` whatever install it carries, as a
+/// standalone engine's regroup does.
+#[cfg(test)]
+pub(crate) fn pause_next_group_write_on(
+    path: &std::path::Path,
+) -> (mpsc::Receiver<usize>, mpsc::Sender<()>) {
+    hold_next_group_write(path, None)
+}
+
+#[cfg(test)]
+fn hold_next_group_write(
+    path: &std::path::Path,
+    install: Option<u64>,
 ) -> (mpsc::Receiver<usize>, mpsc::Sender<()>) {
     let (entered_tx, entered_rx) = mpsc::channel();
     let (resume_tx, resume_rx) = mpsc::channel();
@@ -1164,7 +1181,7 @@ fn hold_group_write(conn: &Connection, install: u64, group_count: usize) {
     let hold = {
         let mut slot = GROUP_WRITE_HOLD.lock().unwrap();
         if slot.as_ref().is_some_and(|(path, held_install, _, _)| {
-            conn.path() == Some(path.as_str()) && *held_install == install
+            conn.path() == Some(path.as_str()) && held_install.is_none_or(|held| held == install)
         }) {
             slot.take()
         } else {

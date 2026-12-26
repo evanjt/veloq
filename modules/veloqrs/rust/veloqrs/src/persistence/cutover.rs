@@ -1171,6 +1171,8 @@ fn run_cutover_claimed_with(
                 }
                 crate::observer::notify(Announcement::CutoverSettled);
                 crate::net::stream_backfill::autostart_stream_backfill();
+            } else {
+                crate::observer::jobs_changed();
             }
         }
     }

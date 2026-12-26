@@ -3,7 +3,7 @@ title: Fitness en cinq minutes
 description: L'onglet Fitness, ses quatre pages, et l'idée qui explique à qui est le chiffre que tu regardes.
 sidebar:
   order: 2
-translatedFrom: 03c5f06898462946321bcda6efd0b1bcd316dabf
+translatedFrom: aacfcb1cb6d99daf5515c51a1d3348852b293a88
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx

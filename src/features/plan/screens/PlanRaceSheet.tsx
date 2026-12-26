@@ -21,12 +21,12 @@ function Field({ label, value, testID }: { label: string; value: string; testID:
   const { t } = useTranslation();
   return (
     <Stack row justify="between" gap="sm" style={styles.field} testID={testID}>
-      <Txt role="caption" tone="secondary" numberOfLines={1}>
+      <Txt role="caption" tone="secondary" fit>
         {label}
       </Txt>
       <Txt
         role="body"
-        numberOfLines={1}
+        fit
         style={styles.value}
         accessibilityLabel={value === ABSENT ? t('common.noData') : undefined}
       >
@@ -87,10 +87,10 @@ export function PlanRaceSheet() {
       <SheetHeader title={entry.name || t('plan.race.title')} {...close} />
       <View style={styles.body}>
         <Stack gap="xs">
-          <Txt role="caption" tone="secondary" numberOfLines={1} testID="plan-race-kind">
+          <Txt role="caption" tone="secondary" fit testID="plan-race-kind">
             {`${raceLabel(entry.priority, t)} \u00B7 ${own ? t('weekPlan.yours') : t('weekPlan.source')}`}
           </Txt>
-          <Txt role="bodyBold" numberOfLines={1} testID="plan-race-days">
+          <Txt role="bodyBold" fit testID="plan-race-days">
             {daysToGoText(race, t)}
           </Txt>
           <Field

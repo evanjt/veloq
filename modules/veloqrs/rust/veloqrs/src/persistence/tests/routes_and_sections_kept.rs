@@ -5,10 +5,11 @@
 //! packs a backup destination holds, or from the record alone with the rides
 //! synced again in the same order.
 //!
-//! Expected behaviour: every route and section shows the same id, number,
-//! name, members, representative, bests, pins, ledger, badges and place in
-//! every list the screens sort, whatever the order the rides came in and
-//! whichever way the library was restored, and every saved view opens the
+//! Expected behaviour: every route and section shows the same name, members,
+//! representative, bests, pins, ledger, badges and place in every list the
+//! screens sort, whatever the order the rides came in. Its id and number are
+//! held across every restore, and across two libraries grown apart its line,
+//! members, representative and bests are held too. Every saved view opens the
 //! same route or section. All of it is read through the screen reads, and
 //! every row of the route history comes back with the restore.
 //!
@@ -1107,19 +1108,21 @@ const GROWN_APART: &[Way] = &[Way::InDateOrder, Way::OutOfOrder];
 const OUT_OF_ORDER: &[Way] = &[Way::OutOfOrder];
 const IN_ORDER: &[Way] = &[Way::InDateOrder];
 
-// What two libraries grown apart may show differently, as decided: ground
-// agrees in every order, and ids agree only for the same rides in the same
-// sequence.
+// What two libraries grown apart may show differently, as decided: lines,
+// splits and members agree in every order, and ids and numbers agree only
+// across a restore of one library.
 const OTHER_SEQUENCE: &str = "rides that arrive newest first or in shuffled batches mint ids \
     and numbers in the order the ground was first seen, and every numbered label, badge label \
     and list order by name or by id follows them";
 const HISTORY: &str = "a ledger records the re-cuts, splits and retirements its library lived \
     through, and the versions and retired sections they left, so two histories read apart";
+const IN_DATE_ORDER: &str = "one fold of every ride cuts one catalogue, and a library grown one \
+    ride at a time shows and retires sections along the way, each keeping its number for good, \
+    so the numbers and a split child's id follow the history a library lived through, and every \
+    numbered label and list order by name or by id follows them. A name the athlete typed is not \
+    in it";
 
 // What a fix still owes.
-const IN_DATE_ORDER: &str = "a library given every ride at once numbers its sections as the \
-    catalogue forms, and settles a split child's id, unlike the same rides given one at a time in \
-    date order, whose sections formed and were split along the way";
 const RANKS_RECOMPUTED: &str = "a restore keeps every section id and recomputes the pooled \
     rank, so a section the library left unranked, or ranked from an earlier pooling, takes \
     another place in the lists ordered by it";

@@ -50,12 +50,7 @@ export function PlanRow({
   const ink = textTone('secondary', isDark);
 
   const day = (
-    <Txt
-      role="captionBold"
-      tone="secondary"
-      numberOfLines={1}
-      style={stacked ? undefined : styles.day}
-    >
+    <Txt role="captionBold" tone="secondary" fit style={stacked ? undefined : styles.day}>
       {dayText}
     </Txt>
   );
@@ -79,6 +74,7 @@ export function PlanRow({
 
   if (stacked) {
     return (
+      // press-area: a row of the week table whose hold opens its menu, which Row does not take
       <PressTarget
         style={styles.stacked}
         testID={testID}
@@ -102,6 +98,7 @@ export function PlanRow({
   }
 
   return (
+    // press-area: a row of the week table whose hold opens its menu, which Row does not take
     <PressTarget
       style={styles.row}
       testID={testID}

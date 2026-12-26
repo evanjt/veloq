@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
@@ -8,7 +8,7 @@ import { ABSENT } from '@/shared/format/absent';
 import { SegmentedSwitch, Stack } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
-import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, typography } from '@/theme';
 import {
   emptyEntry,
   entryText,
@@ -94,7 +94,7 @@ export function SetValueEditor({
           }}
         />
       ) : null}
-      <View style={styles.row}>
+      <Stack row justify="between" gap="sm">
         <IconButton
           testID={`${testIDPrefix}-minus`}
           round={layout.largeControl}
@@ -122,18 +122,12 @@ export function SetValueEditor({
         >
           <Icon name="plus" size={iconSize.md} color={palette.textPrimary} />
         </IconButton>
-      </View>
+      </Stack>
       <SetKeypad field={field} onPress={press} testIDPrefix={`${testIDPrefix}-key`} />
     </Stack>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
   value: { ...typography.headlineNumber, flex: 1, textAlign: 'center' },
 });

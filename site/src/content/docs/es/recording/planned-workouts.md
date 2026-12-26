@@ -3,7 +3,7 @@ title: Entrenamientos planificados y rutas
 description: Empezar un entrenamiento desde tu calendario de intervals.icu, cómo se ejecutan los pasos y seguir una ruta guardada mientras grabas.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Abre **{{label recording.startActivity}}**. Ahí aparecen los entrenamientos pla
 Veloq copia el plan cuando empiezas. Si cambias el entrenamiento en intervals.icu a mitad de camino, la grabación conserva la copia con la que empezó. La actividad terminada se empareja con el evento del calendario cuando se sube.
 
 ## Empezar desde una línea de tu plan semanal
+
+Una línea nueva de carrera, bici o natación puede tomar pasos de **{{label weekPlan.buildSteps}}** antes de guardarse. Si cambias los pasos de un entrenamiento guardado, Veloq lista las entradas próximas que tienen una copia, cada una con su interruptor. Activa las que deban recibir el cambio y pulsa aplicar. Un solo Deshacer las devuelve como estaban. No aparecen las copias que has editado desde entonces ni los días que ya pasaron.
 
 Las sesiones y carreras de tu propio plan semanal para hoy, y las que no tienen día, aparecen bajo los entrenamientos del calendario con el mismo **{{label recording.startWithPlan}}**. Una nota, un tiempo fuera o un objetivo es algo para leer, no para empezar, así que nunca se ofrece. Una línea que contiene un entrenamiento de fuerza empieza desde su propia copia, tomada cuando pusiste el entrenamiento en la línea, así que cambiar o borrar después el entrenamiento guardado nunca toca una línea ya planificada. Una sesión copiada empieza desde sus series, y cualquier otra línea inicia una grabación simple de su deporte, o del deporte que elegiste de la misma familia, como arriba. Al guardar, la actividad queda unida a la línea, y una línea desde la que ya grabaste no se vuelve a ofrecer. Descartar la grabación deja la línea como estaba. La línea se queda en Veloq a menos que actives **{{label planExchange.switch}}** en la página **{{label planReminder.pageTitle}}**. Con él activado, la línea se envía con su día, deporte, palabras, tiempo, distancia, pasos y nota, y también puede ir el emparejamiento. Con él desactivado, solo el número de un entrenamiento del calendario va con la subida, como antes. Consulta [intercambiar planes](../../sources/exchanging-plans/).
 

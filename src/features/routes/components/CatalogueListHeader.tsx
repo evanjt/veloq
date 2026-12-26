@@ -68,6 +68,7 @@ const TEST_IDS = {
     sortTestID: 'sections-sort',
     spanTestID: 'sections-span',
     headerTestID: 'sections-header',
+    filtersTestID: 'sections-filters',
   },
   routes: {
     controlsTestID: 'routes-controls',
@@ -77,6 +78,7 @@ const TEST_IDS = {
     sortTestID: 'routes-sort',
     spanTestID: 'routes-span',
     headerTestID: 'routes-header',
+    filtersTestID: 'routes-filters',
   },
 } as const;
 
@@ -279,7 +281,7 @@ export function CatalogueListHeader<S extends string>({
           )}
           {offersPanel ? (
             <Button
-              testID={`${kind}-filters`}
+              testID={ids.filtersTestID}
               variant="secondary"
               size="compact"
               icon="filter-variant"

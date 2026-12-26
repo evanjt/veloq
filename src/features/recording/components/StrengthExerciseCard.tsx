@@ -193,6 +193,8 @@ export function StrengthExerciseCard({
           {/* press-area: the title, which makes the exercise the one in hand */}
           <PressTarget
             testID={`${id}-title`}
+            accessibilityRole="button"
+            accessibilityLabel={exercise.displayName}
             disabled={exercise.sets.length === 0}
             onPress={() => {
               const undone = exercise.sets.findIndex((s) => !s.done);

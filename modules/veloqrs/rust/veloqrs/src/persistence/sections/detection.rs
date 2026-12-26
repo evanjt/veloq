@@ -346,7 +346,8 @@ pub(crate) fn worker_write(
     write: impl FnOnce() -> SqlResult<()>,
 ) -> SqlResult<()> {
     use super::super::guarded_write::{Guarded, Refused, guarded_txn};
-    let moved = || super::super::engine_install() != install;
+    let moved =
+        || install != super::super::HELD_ENGINE && super::super::engine_install() != install;
     match guarded_txn(conn, &moved, write) {
         Ok(()) => Ok(()),
         Err(Guarded::Refused(Refused::Suspended)) => Err(rusqlite::Error::SqliteFailure(

@@ -682,6 +682,10 @@ impl PersistentEngine {
                 .then_with(|| a.id.cmp(&b.id))
         });
 
+        // Number the new sections in the date order of their rides before the
+        // insert, so the trigger finds them numbered.
+        super::numbers::mint_formation_numbers(&tx, &sorted_sections)?;
+
         // The insert triggers recount a section's summary on every junction
         // row, quadratic in the rows a section carries. They are suspended
         // for the bulk write, from the delete above, and the saved rows are

@@ -351,6 +351,7 @@ impl SettingsManager {
                 PLATFORM_READS.end(kind);
             })?;
         crate::observer::notify(crate::observer::Announcement::SyncSettled);
+        crate::observer::jobs_changed();
         Ok(())
     }
 

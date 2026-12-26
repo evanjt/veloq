@@ -3,7 +3,7 @@ title: Planlagte træninger og ruter
 description: At starte en træning fra din intervals.icu-kalender, hvordan trinnene kører, og hvordan du følger en gemt rute, mens du optager.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Hvis du planlægger din træning i intervals.icu, kan Veloq starte planen for di
 Veloq kopierer planen, når du starter. Ændrer du træningen i intervals.icu midtvejs, beholder optagelsen den kopi, den begyndte med. Den færdige aktivitet bliver parret med kalenderbegivenheden, når den uploades.
 
 ## At starte fra en linje i din ugeplan
+
+En ny løbe-, cykel- eller svømmelinje kan få trin fra **{{label weekPlan.buildSteps}}**, før den gemmes. Ændrer du trinene i en gemt træning, viser Veloq de kommende poster, der har en kopi af den, med en kontakt hver. Slå dem til, der skal have ændringen, og tryk anvend. Én Fortryd sætter dem tilbage. Kopier, du siden har redigeret, og dage, der allerede er gået, vises ikke.
 
 Træningerne og løbene i din egen ugeplan for i dag, og dem, der ikke ligger på nogen dag, står under kalenderens træninger med den samme **{{label recording.startWithPlan}}**. En note, tid væk eller et mål er noget at læse, ikke at starte, så de kan aldrig startes. En kopieret træning starter fra sine sæt, og enhver anden linje starter en almindelig optagelse af sin sport eller af den sport, du valgte fra samme familie, som ovenfor. Når du gemmer, bliver aktiviteten knyttet til linjen, og en linje, der allerede er optaget fra, tilbydes ikke igen. Kasserer du optagelsen, forbliver linjen, som den var. Linjen bliver i Veloq, medmindre du slår **{{label planExchange.switch}}** til på siden **{{label planReminder.pageTitle}}**. Med den slået til sendes linjen med sin dag, sport, ord, tid, distance, trin og note, og parringen kan også sendes. Med den slået fra følger kun en kalendertrænings nummer med uploaden, som før. Se [udveksling af planer](../../sources/exchanging-plans/).
 

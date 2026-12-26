@@ -143,6 +143,17 @@ function sleep(ms: number): void {
 
 /** The screen as UI Automator reads it, tried again while the app is still animating. */
 function readScreen(): ScreenNode[] {
+  const nodes = readDump();
+  // A debug build's console errors open a full-screen log over the app, which hides the tab bar
+  // until its Dismiss button closes it, so it is closed on every read.
+  const dismiss = nodes.find((node) => node.text === 'Dismiss');
+  if (!dismiss || !nodes.some((node) => node.text === 'Console Error')) return nodes;
+  tap(dismiss.bounds);
+  sleep(600);
+  return readDump();
+}
+
+function readDump(): ScreenNode[] {
   let last: unknown;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {

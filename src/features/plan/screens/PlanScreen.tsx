@@ -37,11 +37,15 @@ import {
   Divider,
   Icon,
   IconButton,
+  NameText,
   NavRow,
   PressTarget,
+  Row,
   SegmentedSwitch,
   Stack,
   StatTile,
+  StepArrow,
+  textStyle,
   textTone,
   Txt,
 } from '@/shared/ui';
@@ -331,6 +335,7 @@ function PlanScreen() {
       </View>
       <View style={styles.figure}>
         {/* One cell, one size: the absent mark, one all-sport time figure, or a count. */}
+        {/* press-area: a figure tile, which opens the week's targets */}
         <PressTarget
           testID="plan-target-press"
           accessibilityRole="button"
@@ -358,46 +363,44 @@ function PlanScreen() {
   const top = (
     <Stack gap="sm" style={styles.top} testID="plan-head">
       <Stack row justify="between" gap="sm">
-        <Txt role="bodyBold" numberOfLines={1} testID="plan-range">
+        <Txt role="bodyBold" fit testID="plan-range">
           {range}
         </Txt>
-        <Txt role="caption" tone="secondary" numberOfLines={1} testID="plan-this-week">
+        <Txt role="caption" tone="secondary" fit testID="plan-this-week">
           {monday === thisMonday ? t('weekPlan.thisWeek') : ''}
         </Txt>
       </Stack>
       {figures}
-      <PressTarget
-        testID="plan-note-press"
-        accessibilityRole="button"
-        accessibilityLabel={t('plan.weekNote')}
-        onPress={openWeekSheet}
-      >
-        <Stack row justify="between" gap="sm" style={styles.noteRow} testID="plan-note">
-          <Txt role="caption" tone="secondary" numberOfLines={1}>
+      <View testID="plan-note">
+        <Row
+          testID="plan-note-press"
+          behaviour="navigate"
+          inset="none"
+          accessibilityLabel={t('plan.weekNote')}
+          onPress={openWeekSheet}
+        >
+          <Txt role="caption" tone="secondary" fit>
             {t('plan.weekNote')}
           </Txt>
-          <Txt
-            role="body"
-            numberOfLines={1}
-            style={styles.fill}
+          <NameText
+            style={[textStyle('body', 'primary', isDark), styles.fill]}
             accessibilityLabel={note ? undefined : t('common.noData')}
           >
             {note ? note.name : ABSENT}
-          </Txt>
-        </Stack>
-      </PressTarget>
+          </NameText>
+        </Row>
+      </View>
     </Stack>
   );
 
   const bar = (
     <Stack row gap="sm" style={[styles.bar, surface('page', isDark)]} testID="plan-bar">
-      <IconButton
+      <StepArrow
+        direction="previous"
         testID="plan-previous"
         accessibilityLabel={t('weekPlan.previousWeek')}
         onPress={() => step(shiftWeek(monday, -1))}
-      >
-        <IconButton.Glyph name="chevron-left" size={iconSize.md} />
-      </IconButton>
+      />
       <Button
         testID="plan-this-week-button"
         label={t('weekPlan.thisWeek')}
@@ -405,13 +408,12 @@ function PlanScreen() {
         disabled={monday === thisMonday}
         onPress={() => step(thisMonday)}
       />
-      <IconButton
+      <StepArrow
+        direction="next"
         testID="plan-next"
         accessibilityLabel={t('weekPlan.nextWeek')}
         onPress={() => step(shiftWeek(monday, 1))}
-      >
-        <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-      </IconButton>
+      />
       <View style={styles.fill} />
       <Button
         testID="plan-add"
@@ -430,7 +432,7 @@ function PlanScreen() {
         variant="ghost"
         onPress={cancelArrange}
       />
-      <Txt role="bodyBold" numberOfLines={1} style={styles.fill} testID="plan-arrange-title">
+      <Txt role="bodyBold" fit style={styles.fill} testID="plan-arrange-title">
         {t('plan.arrange.title')}
       </Txt>
       <Button testID="plan-arrange-done" label={t('common.done')} onPress={finishArrange} />
@@ -444,13 +446,7 @@ function PlanScreen() {
       : `${formatWeekdayName(day, 'short')} ${Number(day.slice(8))}`;
 
   const figureCell = (text: string, spoken?: string) => (
-    <Txt
-      role="caption"
-      tone="secondary"
-      numberOfLines={1}
-      style={styles.cell}
-      accessibilityLabel={spoken}
-    >
+    <Txt role="caption" tone="secondary" fit style={styles.cell} accessibilityLabel={spoken}>
       {text}
     </Txt>
   );
@@ -893,7 +889,6 @@ const styles = StyleSheet.create({
   switcher: { paddingHorizontal: layout.screenPadding, paddingTop: spacing.sm },
   top: { paddingHorizontal: layout.screenPadding, paddingTop: spacing.sm },
   figure: { flex: 1 },
-  noteRow: { minHeight: layout.minTapTarget, alignItems: 'center' },
   list: { paddingHorizontal: layout.screenPadding, paddingTop: spacing.sm },
   fixedRow: { paddingLeft: layout.minTapTarget, paddingRight: layout.minTapTarget * 2 },
   cell: { width: layout.minTapTarget + spacing.sm, textAlign: 'right' },

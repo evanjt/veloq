@@ -1165,6 +1165,11 @@ pub fn engine_install() -> u64 {
     ENGINE_INSTALL.load(Ordering::Acquire)
 }
 
+/// The install a write on the engine its caller holds carries. The counter
+/// never reaches it and the install guard never refuses it: the engine in hand
+/// is the one the write lands in, whichever library the process has open.
+pub(crate) const HELD_ENGINE: u64 = u64::MAX;
+
 /// Invalidate work captured before an account wipe starts.
 pub fn invalidate_engine_install() {
     {

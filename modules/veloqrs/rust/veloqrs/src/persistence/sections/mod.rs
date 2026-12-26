@@ -23,6 +23,9 @@ mod catalogue;
 pub(crate) mod changes;
 pub(crate) use catalogue::wipe_detected_sections;
 #[cfg(test)]
+#[path = "tests/demo_arrivals.rs"]
+mod demo_arrivals_tests;
+#[cfg(test)]
 #[path = "tests/catalogue_write_lock.rs"]
 mod catalogue_write_lock_tests;
 #[cfg(test)]

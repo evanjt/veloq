@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { FfiSectionWaiting } from 'veloqrs';
 import { useMetricSystem, useTheme } from '@/shared/app';
-import { Button, Txt } from '@/shared/ui';
+import { Button, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { colors, darkColors, iconSize, spacing } from '@/theme';
 import { sectionWaitingLines } from '../../lib/sectionWaitingCopy';
@@ -29,12 +29,12 @@ export function SectionWaitingNotice({ waiting, onUnpin }: SectionWaitingNoticeP
   return (
     <View style={styles.notice} testID="section-waiting">
       {lines.map((line) => (
-        <View key={line.key} style={styles.line} testID={`section-waiting-${line.key}`}>
+        <Stack row gap="xs" key={line.key} testID={`section-waiting-${line.key}`}>
           <Icon name={line.held ? 'pin-outline' : 'timer-sand'} size={iconSize.xs} color={tint} />
           <Txt role="caption" tone="secondary" style={styles.text}>
             {line.text}
           </Txt>
-        </View>
+        </Stack>
       ))}
       {offersUnpin ? (
         <Button
@@ -52,7 +52,6 @@ export function SectionWaitingNotice({ waiting, onUnpin }: SectionWaitingNoticeP
 
 const styles = StyleSheet.create({
   notice: { paddingHorizontal: spacing.md, gap: spacing.xs },
-  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   text: { flex: 1 },
   unpin: { alignSelf: 'flex-start' },
 });

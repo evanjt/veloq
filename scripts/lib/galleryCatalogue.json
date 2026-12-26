@@ -206,6 +206,10 @@
     "selected",
     "disabled"
   ],
+  "step-arrow": [
+    "previous",
+    "next"
+  ],
   "dot": [
     "sm",
     "unset"

@@ -10,6 +10,7 @@ import { Sparkline } from '@/shared/charts';
 import { Button } from '@/shared/ui/Button';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { FitText } from '@/shared/ui/FitText';
 import { Icon } from '@/shared/ui/Icon';
 import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
 import { PressTarget } from '@/shared/ui/PressTarget';
@@ -185,20 +186,18 @@ export function StrengthHeaderTitle({
             { backgroundColor: recording[isDark ? 'dark' : 'light'], opacity: pulse },
           ]}
         />
-        <Text
+        <FitText
           testID="strength-header-clock"
           maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-          numberOfLines={1}
           style={[styles.clock, { color: palette.textPrimary }]}
         >
           {elapsed}
-        </Text>
+        </FitText>
         {watch ? <WatchBadge mark={watch} onPress={onWatchPress} /> : null}
         {holdsBpm ? <HeartRateTrace values={heartRateTrace ?? []} /> : null}
       </Stack>
-      <Text
+      <FitText
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-        numberOfLines={1}
         style={[styles.caption, { color: palette.textSecondary }]}
       >
         <Text testID="strength-header-sets">{sets}</Text>
@@ -213,7 +212,7 @@ export function StrengthHeaderTitle({
             })}`}
           </Text>
         ) : null}
-      </Text>
+      </FitText>
     </View>
   );
 }

@@ -65,6 +65,11 @@ const LIST_CHANNELS = [
   'streamBackfillPhase',
   'cutoverSettled',
   'requestBudgetChanged',
+  // Every job's end announces this once its running flag reads false.
+  'jobsChanged',
+  // The heatmap pass and the regroup announce only these when they end.
+  'tilesGenerated',
+  'groupsChanged',
 ] as const;
 
 /**
@@ -210,14 +215,7 @@ export function useJobDetail(job: string): {
   const focused = useIsFocused();
   const [tick, setTick] = useState(0);
   const readEngine = useEngineRead(
-    [
-      'activities',
-      'detectionApplied',
-      'backfillPhase',
-      'streamBackfillPhase',
-      'cutoverSettled',
-      'requestBudgetChanged',
-    ],
+    [...LIST_CHANNELS],
     [syncState, tick, job]
   );
   const data = useMemo(

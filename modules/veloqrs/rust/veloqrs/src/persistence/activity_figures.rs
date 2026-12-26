@@ -76,6 +76,7 @@ impl Drop for Part {
     fn drop(&mut self) {
         if PARTS.fetch_sub(1, Ordering::SeqCst) == 1 {
             SET_OUT.store(0, Ordering::SeqCst);
+            crate::observer::jobs_changed();
         }
     }
 }

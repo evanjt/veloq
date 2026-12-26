@@ -14,6 +14,8 @@ const TABULAR: TextStyle = { fontVariant: ['tabular-nums'] };
 type ChartLabelProps = Omit<TextProps, 'style' | 'role'> & {
   children: React.ReactNode;
   strong?: boolean;
+  /** A tick or label in a box of fixed width: held to one line and shrunk to fit. */
+  fit?: boolean;
   style?: StyleProp<TextStyle>;
 };
 

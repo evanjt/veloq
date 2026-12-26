@@ -3,7 +3,7 @@ title: 五分钟了解体能
 description: 体能标签页、它的四个页面，以及一个能说明你看到的是谁的数字的核心想法。
 sidebar:
   order: 2
-translatedFrom: 03c5f06898462946321bcda6efd0b1bcd316dabf
+translatedFrom: aacfcb1cb6d99daf5515c51a1d3348852b293a88
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx

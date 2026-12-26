@@ -74,3 +74,39 @@ fn test_regroup_over_an_unreadable_signature_table_keeps_routes_and_names() {
     engine.db.execute_batch("DROP TABLE signatures").unwrap();
     assert_untouched(&mut engine, &route_id, 20);
 }
+
+/// Scenario: a read regroups a standalone engine's library while the
+/// process-wide engine is cleared, restored or opened again.
+///
+/// Expected behaviour: the regroup commits. The engine in hand is the one it
+/// writes, so an install it does not belong to never refuses it.
+#[test]
+fn test_regroup_commits_while_the_process_install_moves() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("standalone.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    for i in 0..3 {
+        engine
+            .add_activity(format!("a{i}"), ride(), "Ride".into())
+            .unwrap();
+    }
+    let (entered, resume) = crate::persistence::regroup::pause_next_group_write_on(&path);
+    let reader = std::thread::spawn(move || {
+        let groups = engine.get_groups().to_vec();
+        (engine, groups)
+    });
+    entered
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the regroup reached its write");
+    crate::persistence::invalidate_engine_install();
+    resume.send(()).unwrap();
+    let (engine, groups) = reader.join().unwrap();
+
+    assert_eq!(groups.len(), 1, "the three rides form no route");
+    assert_eq!(groups[0].activity_ids.len(), 3);
+    assert!(
+        !engine.groups_are_dirty(),
+        "the committed regroup stays owed"
+    );
+}

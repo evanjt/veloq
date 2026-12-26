@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { fitness } from 'veloqrs';
 
 import { entriesForActivity, lineName, shiftWeek, weekOf, weekRange } from '@/features/fitness';
+import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { sportIcon } from '@/shared/activity/sportIcon';
 import { formatWeekdayName } from '@/shared/format/format';
-import { Icon, IconButton, Row, SheetHeader, Stack, Txt } from '@/shared/ui';
+import { Icon, NameText, Row, SheetHeader, Stack, StepArrow, textStyle, Txt } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { iconSize, layout, spacing } from '@/theme';
 
@@ -20,6 +21,7 @@ import { iconSize, layout, spacing } from '@/theme';
  */
 export function PlanForActivitySheet() {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const { input, resolve } = useSheetRequest<'sheets/plan-for-activity'>();
   const [shown, setShown] = useState<string | null>(null);
   const subject = input?.subject;
@@ -44,23 +46,21 @@ export function PlanForActivitySheet() {
       />
       <View style={styles.body}>
         <Stack row gap="sm" justify="between" style={styles.bar}>
-          <IconButton
+          <StepArrow
+            direction="previous"
             testID="plan-for-activity-previous"
             accessibilityLabel={t('weekPlan.previousWeek')}
             onPress={() => step(-1)}
-          >
-            <IconButton.Glyph name="chevron-left" size={iconSize.md} />
-          </IconButton>
-          <Txt role="bodyBold" numberOfLines={1} testID="plan-for-activity-range">
+          />
+          <Txt role="bodyBold" fit testID="plan-for-activity-range">
             {weekRange(monday, t)}
           </Txt>
-          <IconButton
+          <StepArrow
+            direction="next"
             testID="plan-for-activity-next"
             accessibilityLabel={t('weekPlan.nextWeek')}
             onPress={() => step(1)}
-          >
-            <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-          </IconButton>
+          />
         </Stack>
         {entries && entries.length === 0 ? (
           <Txt role="body" tone="secondary" testID="plan-for-activity-empty">
@@ -85,15 +85,15 @@ export function PlanForActivitySheet() {
               <Stack gap="xs" style={styles.cell}>
                 <Stack row gap="sm">
                   <Icon name={sportIcon(entry.sport).glyph} size={iconSize.sm} />
-                  <Txt role="bodyBold" numberOfLines={1} style={styles.cell}>
+                  <NameText style={[textStyle('bodyBold', 'primary', isDark), styles.cell]}>
                     {name}
-                  </Txt>
+                  </NameText>
                 </Stack>
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary" fit>
                   {when}
                 </Txt>
                 {/* Held open so an entry with an activity is the height of one without. */}
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary" fit>
                   {has || ' '}
                 </Txt>
               </Stack>
@@ -106,7 +106,7 @@ export function PlanForActivitySheet() {
           accessibilityLabel={t('weekPlan.newFromActivity')}
           onPress={() => resolve({ kind: 'new' })}
         >
-          <Txt role="bodyBold" numberOfLines={1}>
+          <Txt role="bodyBold" fit>
             {t('weekPlan.newFromActivity')}
           </Txt>
         </Row>
@@ -117,7 +117,7 @@ export function PlanForActivitySheet() {
             accessibilityLabel={t('weekPlan.notInPlan')}
             onPress={() => resolve({ kind: 'none' })}
           >
-            <Txt role="bodyBold" numberOfLines={1}>
+            <Txt role="bodyBold" fit>
               {t('weekPlan.notInPlan')}
             </Txt>
           </Row>

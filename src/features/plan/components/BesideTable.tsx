@@ -77,11 +77,11 @@ export function BesideTable({
       <View style={styles.row}>
         <View style={styles.label} />
         {beside.showPlanned ? (
-          <Txt role="caption" tone="secondary" style={styles.cell} numberOfLines={1}>
+          <Txt role="caption" tone="secondary" style={styles.cell} fit>
             {t('weekPlan.planned')}
           </Txt>
         ) : null}
-        <Txt role="caption" tone="secondary" style={styles.cell} numberOfLines={1}>
+        <Txt role="caption" tone="secondary" style={styles.cell} fit>
           {t('weekPlan.done')}
         </Txt>
       </View>
@@ -90,30 +90,30 @@ export function BesideTable({
           key={`${row.kind}-${row.category ?? ''}-${row.exerciseName ?? ''}-${index}`}
           style={styles.row}
         >
-          <Txt role="caption" tone="secondary" style={styles.label} numberOfLines={1}>
+          <Txt role="caption" tone="secondary" style={styles.label} fit>
             {rowLabel(row, t)}
           </Txt>
           {beside.showPlanned ? (
-            <Txt role="body" style={styles.cell} numberOfLines={1}>
+            <Txt role="body" style={styles.cell} fit>
               {besideFigureText(row.planned, isMetric)}
             </Txt>
           ) : null}
-          <Txt role="body" style={styles.cell} numberOfLines={1}>
+          <Txt role="body" style={styles.cell} fit>
             {besideFigureText(row.done, isMetric)}
           </Txt>
         </View>
       ))}
       {lines.map((line) => (
         <View key={`step-${line.key}`} testID={`${testID}-step-${line.key}`} style={styles.row}>
-          <Txt role="caption" tone="secondary" style={styles.label} numberOfLines={1}>
+          <Txt role="caption" tone="secondary" style={styles.label} fit>
             {line.title}
           </Txt>
           {beside.showPlanned ? (
-            <Txt role="body" style={styles.cell} numberOfLines={1}>
+            <Txt role="body" style={styles.cell} fit>
               {line.planned}
             </Txt>
           ) : null}
-          <Txt role="body" style={styles.cell} numberOfLines={1}>
+          <Txt role="body" style={styles.cell} fit>
             {line.done}
           </Txt>
         </View>

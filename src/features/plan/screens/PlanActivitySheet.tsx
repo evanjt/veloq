@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { fitness, FfiPlanOwner } from 'veloqrs';
 
 import { lineName, shiftWeek, weekRange } from '@/features/fitness';
+import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
@@ -11,7 +12,7 @@ import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { sportIcon } from '@/shared/activity/sportIcon';
 import { ABSENT } from '@/shared/format/absent';
 import { formatDistance, formatDuration, formatWeekdayName } from '@/shared/format/format';
-import { Icon, IconButton, Row, SheetHeader, Stack, Txt } from '@/shared/ui';
+import { Icon, NameText, Row, SheetHeader, Stack, StepArrow, textStyle, Txt } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { iconSize, layout, spacing } from '@/theme';
 
@@ -22,6 +23,7 @@ import { iconSize, layout, spacing } from '@/theme';
  */
 export function PlanActivitySheet() {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const { input, resolve } = useSheetRequest<'sheets/plan-activity'>();
   const [shown, setShown] = useState<string | null>(null);
@@ -49,23 +51,21 @@ export function PlanActivitySheet() {
       />
       <View style={styles.body}>
         <Stack row gap="sm" justify="between" style={styles.bar}>
-          <IconButton
+          <StepArrow
+            direction="previous"
             testID="plan-activity-previous"
             accessibilityLabel={t('weekPlan.previousWeek')}
             onPress={() => step(-1)}
-          >
-            <IconButton.Glyph name="chevron-left" size={iconSize.md} />
-          </IconButton>
-          <Txt role="bodyBold" numberOfLines={1} testID="plan-activity-range">
+          />
+          <Txt role="bodyBold" fit testID="plan-activity-range">
             {weekRange(week, t)}
           </Txt>
-          <IconButton
+          <StepArrow
+            direction="next"
             testID="plan-activity-next"
             accessibilityLabel={t('weekPlan.nextWeek')}
             onPress={() => step(1)}
-          >
-            <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-          </IconButton>
+          />
         </Stack>
         {read && read.candidates.length === 0 ? (
           <Txt role="body" tone="secondary" testID="plan-activity-empty">
@@ -99,15 +99,15 @@ export function PlanActivitySheet() {
               <Stack gap="xs" style={styles.cell}>
                 <Stack row gap="sm">
                   <Icon name={sportIcon(candidate.sportType).glyph} size={iconSize.sm} />
-                  <Txt role="bodyBold" numberOfLines={1} style={styles.cell}>
+                  <NameText style={[textStyle('bodyBold', 'primary', isDark), styles.cell]}>
                     {candidate.name}
-                  </Txt>
+                  </NameText>
                 </Stack>
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary" fit>
                   {figures}
                 </Txt>
                 {/* Held open so a row on another entry is the height of one on none. */}
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary" fit>
                   {where || ' '}
                 </Txt>
               </Stack>

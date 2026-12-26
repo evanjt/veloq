@@ -3,7 +3,7 @@ title: Plan 画面
 description: 1週間のプランとやったことを並べて見る画面。開き方、週への追加の仕方、ほかの週のコピーの仕方。
 sidebar:
   order: 10
-translatedFrom: e6c6289f53f60d0b635a9acbd1408386e408c2fd
+translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx

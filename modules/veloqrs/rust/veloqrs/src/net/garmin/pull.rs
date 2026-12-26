@@ -346,6 +346,7 @@ impl PullStore for InstallStore {
             log::warn!("veloqrs: [garmin] the pull's end did not write");
         }
         crate::observer::notify(crate::observer::Announcement::SyncSettled);
+        crate::observer::jobs_changed();
     }
 
     fn completed(&self, listed: &[ListedActivity]) -> HashSet<i64> {

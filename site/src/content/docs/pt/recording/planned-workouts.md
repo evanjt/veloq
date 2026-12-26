@@ -3,7 +3,7 @@ title: Treinos planejados e rotas
 description: Começar um treino pelo seu calendário do intervals.icu, como as etapas funcionam e seguir uma rota salva enquanto você grava.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Abra **{{label recording.startActivity}}**. Os treinos planejados de hoje aparec
 O Veloq copia o plano quando você começa. Se você alterar o treino no intervals.icu no meio, a gravação fica com a cópia com que começou. A atividade concluída é associada ao evento do calendário quando é enviada.
 
 ## Começar por uma linha do seu plano semanal
+
+Uma linha nova de corrida, pedal ou natação pode receber passos de **{{label weekPlan.buildSteps}}** antes de ser salva. Se você mudar os passos de um treino salvo, o Veloq lista as entradas futuras que têm uma cópia dele, cada uma com um interruptor. Ative as que devem receber a mudança e toque em aplicar. Um único Desfazer volta tudo como estava. Cópias que você editou depois e dias que já passaram não aparecem na lista.
 
 As sessões e corridas do seu próprio plano semanal para hoje, e as que não têm dia, aparecem abaixo dos treinos do calendário com o mesmo **{{label recording.startWithPlan}}**. Uma nota, um tempo livre ou uma meta é algo para ler, não para começar, então nunca aparece. Uma linha com um treino de força começa pela própria cópia dele, feita quando você pôs o treino na linha, então mudar ou apagar depois o treino salvo nunca toca numa linha já planejada. Uma sessão copiada começa pelas suas séries, e qualquer outra linha inicia uma gravação simples do esporte dela, ou do esporte que você escolheu da mesma família, como acima. Ao salvar, a atividade fica ligada à linha, e uma linha da qual você já gravou não é oferecida de novo. Descartar a gravação deixa a linha como estava. A linha fica no Veloq, a menos que você ligue **{{label planExchange.switch}}** na página **{{label planReminder.pageTitle}}**. Com a chave ligada, a linha é enviada com o dia, o esporte, as palavras, o tempo, a distância, as etapas e a nota, e o pareamento também pode ir. Com ela desligada, só o número de um treino do calendário vai com o envio, como antes. Veja [trocar planos](../../sources/exchanging-plans/).
 

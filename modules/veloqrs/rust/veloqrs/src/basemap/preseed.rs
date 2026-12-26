@@ -564,6 +564,7 @@ struct RunningGuard;
 impl Drop for RunningGuard {
     fn drop(&mut self) {
         GROUND_PASS.release();
+        crate::observer::jobs_changed();
     }
 }
 

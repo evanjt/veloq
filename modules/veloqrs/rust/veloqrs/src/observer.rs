@@ -84,6 +84,9 @@ pub trait EngineObserver: Send + Sync {
     /// no payload: the reader takes a budget snapshot. The governor announces at
     /// most once a second, and the last change in a burst always goes out.
     fn request_budget_changed(&self);
+    /// A background job's run ended and its running flag already reads false.
+    /// Carries no payload: the jobs list reads again.
+    fn jobs_changed(&self);
     /// A linked browser changed something the phone shows. `kind` names the
     /// fact that moved, the channel a screen re-reads: `sections`, `groups`,
     /// `activities` or `settings`.
@@ -126,6 +129,7 @@ pub(crate) enum Announcement {
     RecordingsChanged,
     UploadPermissionRefused,
     RequestBudgetChanged,
+    JobsChanged,
     RemoteWrote(String),
     RemoteConnectionsChanged,
 }
@@ -157,6 +161,7 @@ impl Announcement {
             Self::RecordingsChanged => observer.recordings_changed(),
             Self::UploadPermissionRefused => observer.upload_permission_refused(),
             Self::RequestBudgetChanged => observer.request_budget_changed(),
+            Self::JobsChanged => observer.jobs_changed(),
             Self::RemoteWrote(kind) => observer.remote_wrote(kind.clone()),
             Self::RemoteConnectionsChanged => observer.remote_connections_changed(),
         }
@@ -186,6 +191,7 @@ impl Announcement {
             Self::RecordingsChanged => "recordings_changed",
             Self::UploadPermissionRefused => "upload_permission_refused",
             Self::RequestBudgetChanged => "request_budget_changed",
+            Self::JobsChanged => "jobs_changed",
             Self::RemoteWrote(_) => "remote_wrote",
             Self::RemoteConnectionsChanged => "remote_connections_changed",
         }
@@ -483,6 +489,12 @@ pub(crate) fn notify(announcement: Announcement) {
     }
 }
 
+/// A job's run ended. Called after the running flag clears, so the jobs list
+/// reads the job as done when it hears this.
+pub(crate) fn jobs_changed() {
+    notify(Announcement::JobsChanged);
+}
+
 /// Block until every queued announcement has been delivered.
 ///
 /// A test that emits and then reads what the observer was told needs this: the
@@ -706,6 +718,9 @@ pub(crate) mod recorder {
         }
         fn request_budget_changed(&self) {
             self.push("request_budget_changed");
+        }
+        fn jobs_changed(&self) {
+            self.push("jobs_changed");
         }
         fn remote_wrote(&self, kind: String) {
             self.push(&format!("remote_wrote:{kind}"));

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { fitness, FfiWeekPlanCommand, type FfiWeekPlanLine } from 'veloqrs';
 
@@ -35,6 +35,7 @@ import { engineErrorMessage } from '@/shared/native/engineError';
 import { showNotice } from '@/shared/ui/Notice';
 import {
   Button,
+  Row,
   SheetActions,
   SheetHeader,
   Stack,
@@ -452,15 +453,18 @@ export function PlanStepsSheet() {
           ) : null}
           {items.map((item, i) =>
             item.type === 'step' ? (
-              <Pressable
+              <Row
                 key={i}
                 testID={`plan-steps-row-${i}`}
-                accessibilityRole="button"
+                behaviour="navigate"
+                inset="none"
+                accessibilityLabel={rowText(item)}
                 onPress={() => setEditing({ i, j: null })}
-                style={styles.row}
               >
-                <Txt role="body">{rowText(item)}</Txt>
-              </Pressable>
+                <Txt role="body" style={styles.fill}>
+                  {rowText(item)}
+                </Txt>
+              </Row>
             ) : (
               <Stack key={i} gap="xs" testID={`plan-steps-repeat-${i}`}>
                 <Stepper
@@ -478,15 +482,19 @@ export function PlanStepsSheet() {
                   }
                 />
                 {item.steps.map((s, j) => (
-                  <Pressable
-                    key={j}
-                    testID={`plan-steps-row-${i}-${j}`}
-                    accessibilityRole="button"
-                    onPress={() => setEditing({ i, j })}
-                    style={[styles.row, styles.inRepeat]}
-                  >
-                    <Txt role="body">{rowText(s)}</Txt>
-                  </Pressable>
+                  <View key={j} style={styles.inRepeat}>
+                    <Row
+                      testID={`plan-steps-row-${i}-${j}`}
+                      behaviour="navigate"
+                      inset="none"
+                      accessibilityLabel={rowText(s)}
+                      onPress={() => setEditing({ i, j })}
+                    >
+                      <Txt role="body" style={styles.fill}>
+                        {rowText(s)}
+                      </Txt>
+                    </Row>
+                  </View>
                 ))}
               </Stack>
             )
@@ -517,6 +525,6 @@ export function PlanStepsSheet() {
 const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, paddingBottom: spacing.md },
   bar: { flexDirection: 'row', height: BAR_HEIGHT, gap: spacing.xxs },
-  row: { paddingVertical: spacing.sm },
   inRepeat: { paddingLeft: spacing.md },
+  fill: { flex: 1 },
 });

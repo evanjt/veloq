@@ -471,10 +471,11 @@ export function ExerciseTable({
                     ].filter((part) => part != null);
                     const value = parts.join(' · ');
                     return (
-                      <PressTarget
+                      <Button
                         testID={`exercise-set-offer-${set.setOrder}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('strength.watchOffer', { value })}
+                        label={t('strength.watchOffer', { value })}
+                        variant="ghost"
+                        size="sm"
                         onPress={() =>
                           edit.mutate({
                             kind: 'Values',
@@ -483,12 +484,7 @@ export function ExerciseTable({
                             ...(offer.weightKg != null ? { weightKg: offer.weightKg } : {}),
                           })
                         }
-                        hitSlop={SET_ROW_SLOP}
-                      >
-                        <Txt role="caption" tone="secondary" numberOfLines={1}>
-                          {t('strength.watchOffer', { value })}
-                        </Txt>
-                      </PressTarget>
+                      />
                     );
                   })()}
                   {set.side === 'left' || set.side === 'right' ? (

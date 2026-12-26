@@ -48,6 +48,9 @@ tags:
     visible:
       id: "backup-settings-screen"
     timeout: 10000
+# The activity switch and the server are on the Destinations page.
+- tapOn:
+    id: "backup-destinations-row"
 
 # A backup carries names and settings only while activities are off, which is the restore that
 # came back with no rides. Android starts with the scope on and iOS off, so the switch is tapped
@@ -102,6 +105,14 @@ tags:
       - runFlow:
           file: helpers/go-back.yaml
 
+- repeat:
+    while:
+      notVisible:
+        id: "backup-settings-screen"
+    times: 3
+    commands:
+      - runFlow:
+          file: helpers/go-back.yaml
 - extendedWaitUntil:
     visible:
       id: "backup-settings-screen"

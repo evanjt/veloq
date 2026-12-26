@@ -9,7 +9,7 @@ import { demoGpsCandidates } from '@/features/routes/lib/demoGpsCandidates';
 import { readFeedCards } from '@/features/activity/light';
 
 import { fetchApiGps, fetchDemoGps } from '@/features/routes/lib/gpsFetch';
-import { splitDemoArrivals } from '@/features/routes/lib/demoLateArrivals';
+import { splitDemoArrivals, untilDetected } from '@/features/routes/lib/demoLateArrivals';
 import { getActivity as getDemoActivity } from '@/shared/demo/activity';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import { i18n } from '@/i18n';
@@ -220,8 +220,9 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
       // upstream, not on the device, not refused for good or given up on.
       // Demo mode pulls no census, so the fixtures say it themselves.
       const { oldest, newest } = trackPassRange();
+      const demoCards = isDemo ? readFeedCards(oldest, newest) : [];
       const candidates = isDemo
-        ? demoGpsCandidates(readFeedCards(oldest, newest), new Set(activities.getActivityIds()))
+        ? demoGpsCandidates(demoCards, new Set(activities.getActivityIds()))
         : activities.getGpsFetchCandidates(oldest, newest);
       const engineActivityCount = activities.getActivityCount();
       const withGps = headFirst(candidates, feedHeadIds(), (c) => c.activityId);
@@ -407,22 +408,41 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
           updateProgress,
         };
         // A first demo sync lands in two arrivals so the detector meets late
-        // tracks over sections it has already cut.
-        const arrivals =
-          engineActivityCount === 0
-            ? splitDemoArrivals(
-                withGps,
-                (id) =>
-                  (getDemoActivity(id) as { _routeId?: string | null } | undefined)?._routeId ??
-                  null,
-                getRouteCoordinates
-              )
-            : null;
-        if (arrivals && arrivals.late.length > 0) {
-          await fetchDemoGps(arrivals.first, fetchDeps);
-          if (!abortController.signal.aborted) {
-            await fetchDemoGps(arrivals.late, fetchDeps, arrivals.reshape);
-          }
+        // tracks over sections it has already cut. The split is taken over the
+        // whole window, so a relaunch that stored only the first arrival still
+        // holds back the same tracks. Once any held track is stored, as after a
+        // wider range, the batch lands whole.
+        const split = splitDemoArrivals(
+          demoGpsCandidates(demoCards, new Set()),
+          (id) =>
+            (getDemoActivity(id) as { _routeId?: string | null } | undefined)?._routeId ?? null,
+          getRouteCoordinates
+        );
+        const owed = new Set(withGps.map((c) => c.activityId));
+        const staged = split.late.length > 0 && split.late.every((c) => owed.has(c.activityId));
+        if (staged) {
+          const late = new Set(split.late.map((c) => c.activityId));
+          const first = withGps.filter((c) => !late.has(c.activityId));
+          const held = withGps.filter((c) => late.has(c.activityId));
+          if (first.length > 0) await fetchDemoGps(first, fetchDeps);
+          const owns = () => isMountedRef.current && !abortController.signal.aborted;
+          await untilDetected(
+            {
+              awaiting: () => {
+                try {
+                  return detection.sectionDetectionAwaiting();
+                  // empty-on-error: null is the gate's "cannot say", so the wait goes on the running flag and its budget.
+                } catch {
+                  return null;
+                }
+              },
+              running: () => detection.getSectionDetectionProgress() != null,
+              start: () => void detection.startSectionDetection(),
+            },
+            owns,
+            DETECTION_FOREGROUND_MS
+          );
+          if (owns()) await fetchDemoGps(held, fetchDeps, split.reshape);
         } else {
           await fetchDemoGps(withGps, fetchDeps);
         }

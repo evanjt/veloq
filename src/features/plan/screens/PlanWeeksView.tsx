@@ -8,9 +8,9 @@ import { useTheme } from '@/shared/app';
 import { ABSENT } from '@/shared/format/absent';
 import { formatDurationHuman, formatMonthYear, formatShortDate } from '@/shared/format/format';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { Button, IconButton, PressTarget, Stack, Txt } from '@/shared/ui';
+import { Button, NameText, PressTarget, Row, Stack, StepArrow, textStyle, Txt } from '@/shared/ui';
 import { useLargeText } from '@/shared/ui/useLargeText';
-import { iconSize, layout, spacing, surface } from '@/theme';
+import { layout, spacing, surface } from '@/theme';
 
 import {
   barShare,
@@ -176,7 +176,7 @@ export function PlanWeeksView({
     if (!race) {
       return (
         <Stack row justify="between" gap="sm" style={styles.raceLine} testID="plan-weeks-race">
-          <Txt role="body" tone="secondary" numberOfLines={1} style={styles.fill}>
+          <Txt role="body" tone="secondary" fit style={styles.fill}>
             {t('plan.weeks.noRace')}
           </Txt>
           <Button
@@ -193,21 +193,22 @@ export function PlanWeeksView({
       race.daysAway === 0 ? t('plan.race.today') : t('plan.weeks.days', { count: race.daysAway })
     }`;
     return (
-      <PressTarget
-        testID="plan-weeks-race-press"
-        accessibilityRole="button"
-        accessibilityLabel={`${named}, ${when}`}
-        onPress={() => onOpenRace(race)}
-      >
-        <Stack row justify="between" gap="sm" style={styles.raceLine} testID="plan-weeks-race">
-          <Txt role="bodyBold" numberOfLines={1} style={styles.fill}>
+      <View style={styles.raceRow} testID="plan-weeks-race">
+        <Row
+          testID="plan-weeks-race-press"
+          behaviour="navigate"
+          inset="none"
+          accessibilityLabel={`${named}, ${when}`}
+          onPress={() => onOpenRace(race)}
+        >
+          <NameText style={[textStyle('bodyBold', 'primary', isDark), styles.fill]}>
             {named}
-          </Txt>
-          <Txt role="caption" tone="secondary" numberOfLines={1}>
+          </NameText>
+          <Txt role="caption" tone="secondary" fit>
             {when}
           </Txt>
-        </Stack>
-      </PressTarget>
+        </Row>
+      </View>
     );
   };
 
@@ -215,7 +216,7 @@ export function PlanWeeksView({
     if (item.kind === 'month') {
       return (
         <View style={[styles.month, { height: monthHeight }]}>
-          <Txt role="captionBold" tone="secondary" numberOfLines={1}>
+          <Txt role="captionBold" tone="secondary" fit>
             {item.month}
           </Txt>
         </View>
@@ -246,6 +247,7 @@ export function PlanWeeksView({
       .filter(Boolean)
       .join(', ');
     return (
+      // press-area: a week of the virtualised list, drawn at the fixed height its layout reads
       <PressTarget
         testID={`plan-weeks-row-${row.week}`}
         accessibilityRole={selecting ? 'checkbox' : 'button'}
@@ -259,13 +261,13 @@ export function PlanWeeksView({
         ]}
       >
         <Stack row justify="between" gap="sm">
-          <Txt role="bodyBold" numberOfLines={1}>
+          <Txt role="bodyBold" fit>
             {selecting ? `${on ? '✓ ' : '○ '}${range}` : range}
           </Txt>
           <Txt
             role="caption"
             tone="secondary"
-            numberOfLines={1}
+            fit
             style={styles.fill}
             testID={`plan-weeks-words-${row.week}`}
           >
@@ -295,10 +297,10 @@ export function PlanWeeksView({
               />
             </View>
           )}
-          <Txt role="caption" tone="secondary" numberOfLines={1}>
+          <Txt role="caption" tone="secondary" fit>
             {figures}
           </Txt>
-          <Txt role="caption" tone="secondary" numberOfLines={1}>
+          <Txt role="caption" tone="secondary" fit>
             {count}
           </Txt>
         </Stack>
@@ -376,26 +378,24 @@ export function PlanWeeksView({
         </>
       ) : (
         <>
-          <IconButton
+          <StepArrow
+            direction="previous"
             testID="plan-weeks-previous"
             accessibilityLabel={t('plan.weeks.previous')}
             onPress={() => stepTo(top.current - screenful)}
-          >
-            <IconButton.Glyph name="chevron-left" size={iconSize.md} />
-          </IconButton>
+          />
           <Button
             testID="plan-weeks-this-week"
             label={t('weekPlan.thisWeek')}
             variant="ghost"
             onPress={() => stepTo(thisIndex)}
           />
-          <IconButton
+          <StepArrow
+            direction="next"
             testID="plan-weeks-next"
             accessibilityLabel={t('plan.weeks.next')}
             onPress={() => stepTo(top.current + screenful)}
-          >
-            <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-          </IconButton>
+          />
           <View style={styles.fill} />
           <Button
             testID="plan-weeks-select"
@@ -443,6 +443,7 @@ const styles = StyleSheet.create({
     minHeight: layout.minTapTarget,
     alignItems: 'center',
   },
+  raceRow: { paddingHorizontal: layout.screenPadding },
   heldFrom: { paddingHorizontal: layout.screenPadding },
   month: { justifyContent: 'flex-end', paddingHorizontal: layout.screenPadding },
   row: { paddingHorizontal: layout.screenPadding, justifyContent: 'center', gap: spacing.xs },

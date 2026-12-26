@@ -99599,6 +99599,11 @@ export interface EngineObserver {
    */
   requestBudgetChanged(): void;
   /**
+   * A background job's run ended and its running flag already reads false.
+   * Carries no payload: the jobs list reads again.
+   */
+  jobsChanged(): void;
+  /**
    * A linked browser changed something the phone shows. `kind` names the
    * fact that moved, the channel a screen re-reads: `sections`, `groups`,
    * `activities` or `settings`.
@@ -99963,6 +99968,22 @@ export class EngineObserverImpl
     uniffiCaller.rustCall(
       /*caller:*/ (callStatus) => {
         nativeModule().ubrn_uniffi_veloqrs_fn_method_engineobserver_request_budget_changed(
+          uniffiTypeEngineObserverImplObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * A background job's run ended and its running flag already reads false.
+   * Carries no payload: the jobs list reads again.
+   */
+  jobsChanged(): void {
+    uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_engineobserver_jobs_changed(
           uniffiTypeEngineObserverImplObjectFactory.clonePointer(this),
           callStatus,
         );
@@ -100481,6 +100502,25 @@ const uniffiCallbackInterfaceEngineObserver: {
       const uniffiMakeCall = (): void => {
         const jsCallback = FfiConverterTypeEngineObserver.lift(uniffiHandle);
         return jsCallback.requestBudgetChanged();
+      };
+      const uniffiResult = UniffiResult.ready<void>();
+      const uniffiHandleSuccess = (obj: any) => {};
+      const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+        UniffiResult.writeError(uniffiResult, code, errBuf);
+      };
+      uniffiTraitInterfaceCall(
+        /*makeCall:*/ uniffiMakeCall,
+        /*handleSuccess:*/ uniffiHandleSuccess,
+        /*handleError:*/ uniffiHandleError,
+        /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+        /*alloc:*/ nativeModule().rustbuffer_alloc,
+      );
+      return uniffiResult;
+    },
+    jobs_changed: (uniffiHandle: bigint) => {
+      const uniffiMakeCall = (): void => {
+        const jsCallback = FfiConverterTypeEngineObserver.lift(uniffiHandle);
+        return jsCallback.jobsChanged();
       };
       const uniffiResult = UniffiResult.ready<void>();
       const uniffiHandleSuccess = (obj: any) => {};
@@ -123257,8 +123297,16 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_jobs_changed() !==
+    7287
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_engineobserver_jobs_changed",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_wrote() !==
-    63330
+    7214
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_remote_wrote",
@@ -123266,7 +123314,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_connections_changed() !==
-    65119
+    20871
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_engineobserver_remote_connections_changed",

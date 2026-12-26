@@ -23,7 +23,7 @@ appId: ${APP_ID}
 - runFlow:
     file: layer.yaml
     env: { LAYER: "heatmap", ON: "true" }
-- tapOn: { point: "26%, 38%", optional: true }
+- tapOn: { point: "27%, 30%", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-section-chooser", ID: "section-chooser" }
@@ -40,14 +40,14 @@ appId: ${APP_ID}
     file: layer.yaml
     env: { LAYER: "sections", ON: "false" }
 # One zoom step closer, past the zoom the map draws per-activity detail at; the point stays put.
-- doubleTapOn: { point: "26%, 38%", optional: true }
+- doubleTapOn: { point: "27%, 30%", optional: true }
 - waitForAnimationToEnd:
     timeout: 4000
 - runFlow:
     when:
       notVisible: { id: "under-point" }
     commands:
-      - tapOn: { point: "26%, 38%", optional: true }
+      - tapOn: { point: "27%, 30%", optional: true }
 - extendedWaitUntil:
     visible: { id: "under-point" }
     timeout: 15000

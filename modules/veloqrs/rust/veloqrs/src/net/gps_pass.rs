@@ -336,6 +336,7 @@ impl GpsPassService {
         if let Some(until) = wake {
             (self.wake_at)(until);
         }
+        crate::observer::jobs_changed();
         self.start_owed();
     }
 

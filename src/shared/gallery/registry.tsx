@@ -54,6 +54,7 @@ import {
   Spinner,
   StatTile,
   StatusLine,
+  StepArrow,
   Stepper,
   Switch,
   SwitchRow,
@@ -283,6 +284,7 @@ type ProgressFixture = { done: number; total: number; label?: string };
 type StatusLineFixture = React.ComponentProps<typeof StatusLine>;
 type TextLinkFixture = Omit<React.ComponentProps<typeof TextLink>, 'onPress'>;
 type IconButtonFixture = { variant?: ButtonVariant; disabled?: boolean; selected?: boolean };
+type StepArrowFixture = { direction: 'previous' | 'next' };
 type SearchFixture = { value: string };
 type SectionTitleFixture = React.ComponentProps<typeof SectionTitle>;
 type SpinnerFixture = React.ComponentProps<typeof Spinner>;
@@ -964,6 +966,22 @@ const sharedEntries: GalleryEntry[] = [
       { name: 'ghost', props: {} },
       { name: 'selected', props: { selected: true } },
       { name: 'disabled', props: { disabled: true } },
+    ],
+  }),
+  entry<StepArrowFixture>({
+    id: 'step-arrow',
+    title: 'StepArrow',
+    source: 'src/shared/ui/StepArrow.tsx',
+    render: ({ direction }) => (
+      <StepArrow
+        direction={direction}
+        accessibilityLabel={direction === 'next' ? 'Next week' : 'Previous week'}
+        onPress={noop}
+      />
+    ),
+    variants: [
+      { name: 'previous', props: { direction: 'previous' } },
+      { name: 'next', props: { direction: 'next' } },
     ],
   }),
   entry<DotFixture>({

@@ -1,10 +1,9 @@
 import React, { useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiStepRow, FfiWeekPlanStep } from 'veloqrs';
 import { useMetricSystem } from '@/shared/app';
-import { Card, CardHeader, Row } from '@/shared/ui';
+import { Card, CardHeader, FitText, Row } from '@/shared/ui';
 import { textStyle } from '@/shared/ui/Txt';
 import { spacing, typography, themedStyles, type Palette } from '@/theme';
 import { planStepLines, plannedStepLines } from '../lib/planStepRows';
@@ -39,15 +38,13 @@ export function ActivityPlanSteps({ steps, swim, isDark }: ActivityPlanStepsProp
           {lines.map((line) => (
             <Row key={line.key} testID={`activity-plan-step-${line.key}`}>
               <View style={frameStyles.text}>
-                <Text style={textStyle('bodyBold', 'primary', isDark)} numberOfLines={1}>
-                  {line.title}
-                </Text>
-                <Text style={styles.detail} numberOfLines={1}>
+                <FitText style={textStyle('bodyBold', 'primary', isDark)}>{line.title}</FitText>
+                <FitText style={styles.detail}>
                   {plannedLabel} {line.planned}
-                </Text>
-                <Text style={styles.detail} numberOfLines={1}>
+                </FitText>
+                <FitText style={styles.detail}>
                   {doneLabel} {line.done}
-                </Text>
+                </FitText>
               </View>
             </Row>
           ))}
@@ -84,12 +81,10 @@ export function ActivityPlannedSteps({ steps, isDark }: ActivityPlannedStepsProp
           {lines.map((line) => (
             <Row key={line.key} testID={`activity-planned-step-${line.key}`}>
               <View style={frameStyles.text}>
-                <Text style={textStyle('bodyBold', 'primary', isDark)} numberOfLines={1}>
-                  {line.title}
-                </Text>
-                <Text style={styles.detail} numberOfLines={1}>
+                <FitText style={textStyle('bodyBold', 'primary', isDark)}>{line.title}</FitText>
+                <FitText style={styles.detail}>
                   {plannedLabel} {line.length}
-                </Text>
+                </FitText>
               </View>
             </Row>
           ))}

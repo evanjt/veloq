@@ -149,7 +149,7 @@ export function PlanExchangeGroup() {
           <Txt
             role="caption"
             tone="secondary"
-            numberOfLines={1}
+            fit
             style={styles.line}
             testID="plan-settings-exchange-services"
           >

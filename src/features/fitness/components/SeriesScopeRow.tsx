@@ -28,7 +28,7 @@ export function SeriesScopeRow({ scope, onChange, reach, testID }: SeriesScopeRo
         ]}
       />
       {/* Held at one line in both states so the choice never moves the sheet. */}
-      <Txt role="caption" tone="secondary" numberOfLines={1} testID={`${testID}-count`}>
+      <Txt role="caption" tone="secondary" fit testID={`${testID}-count`}>
         {scope === 'later' && reach === 'unknown'
           ? ' '
           : t('weekPlan.scopeCount', { count: scope === 'later' ? reach : 1 })}

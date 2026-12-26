@@ -3,7 +3,7 @@ title: Geplande trainingen en routes
 description: Een training starten vanuit je intervals.icu-kalender, hoe de stappen lopen en een opgeslagen route volgen terwijl je opneemt.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Open **{{label recording.startActivity}}**. De geplande trainingen van vandaag s
 Veloq kopieert het plan als je start. Wijzig je de training halverwege in intervals.icu, dan houdt de opname de kopie waarmee hij begon. De voltooide activiteit wordt bij het uploaden gekoppeld aan het kalenderitem.
 
 ## Starten vanuit een regel van je weekplan
+
+Een nieuwe hardloop-, fiets- of zwemregel kan stappen uit **{{label weekPlan.buildSteps}}** halen voordat hij wordt opgeslagen. Wijzig je de stappen van een opgeslagen training, dan toont Veloq de komende items die er een kopie van hebben, elk met een schakelaar. Zet de items aan die de wijziging moeten krijgen en tik op toepassen. Eén keer Ongedaan maken zet ze terug. Kopieën die je sindsdien hebt bewerkt en dagen die al voorbij zijn, staan er niet tussen.
 
 De sessies en wedstrijden van je eigen weekplan voor vandaag, en die op geen enkele dag, staan onder de trainingen van de kalender met dezelfde **{{label recording.startWithPlan}}**. Een notitie, tijd weg of een doel lees je en start je niet, dus die staat er nooit. Een regel met een krachttraining start vanuit zijn eigen kopie ervan, gemaakt toen je de training op de regel zette. De opgeslagen training later wijzigen of verwijderen raakt een al geplande regel dus nooit. Een gekopieerde sessie start vanuit zijn sets, en elke andere regel start een gewone opname van zijn sport, of van de sport uit dezelfde familie die je hebt gekozen, zoals hierboven. Als je opslaat wordt de activiteit aan de regel gekoppeld, en een regel waarvan al is opgenomen wordt niet opnieuw aangeboden. De opname weggooien laat de regel zoals hij was. De regel blijft in Veloq tenzij je **{{label planExchange.switch}}** aanzet op de pagina **{{label planReminder.pageTitle}}**. Met de schakelaar aan wordt de regel verstuurd met zijn dag, sport, woorden, tijd, afstand, stappen en notitie, en kan de koppeling ook mee. Met de schakelaar uit gaat alleen het nummer van een kalendertraining mee met de upload, zoals voorheen. Zie [plannen uitwisselen](../../sources/exchanging-plans/).
 

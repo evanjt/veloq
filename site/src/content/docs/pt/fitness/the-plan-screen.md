@@ -3,7 +3,7 @@ title: A tela Plano
 description: Uma semana do seu plano ao lado do que você fez, como abri-la e como acrescentar à semana ou copiar outra.
 sidebar:
   order: 10
-translatedFrom: e6c6289f53f60d0b635a9acbd1408386e408c2fd
+translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx

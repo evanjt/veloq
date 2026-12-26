@@ -3,7 +3,7 @@ title: "Zaplanowane treningi i trasy"
 description: "Start treningu z kalendarza intervals.icu, jak przebiegają kroki i podążanie za zapisaną trasą podczas nagrywania."
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Otwórz **{{label recording.startActivity}}**. Są tam wylistowane dzisiejsze za
 Veloq kopiuje plan, gdy zaczynasz. Jeśli zmienisz trening w intervals.icu w połowie, nagranie zachowuje kopię, z którą się zaczęło. Zakończona aktywność jest sparowana z wydarzeniem w kalendarzu, gdy się wysyła.
 
 ## Start z linii planu tygodnia
+
+Nowa linia biegu, jazdy lub pływania może wziąć kroki z **{{label weekPlan.buildSteps}}**, zanim zostanie zapisana. Gdy zmienisz kroki zapisanego treningu, Veloq pokaże nadchodzące wpisy, które mają jego kopię, każdy z przełącznikiem. Włącz te, które mają dostać zmianę, i naciśnij zastosuj. Jedno Cofnij przywraca je z powrotem. Kopie, które od tamtej pory edytowałeś, i dni, które już minęły, nie są pokazywane.
 
 Sesje i wyścigi twojego własnego planu tygodnia na dziś i te bez dnia są wylistowane pod treningami kalendarza z tym samym **{{label recording.startWithPlan}}**. Notatka, czas wolny albo cel to coś do przeczytania, a nie do startu, więc nigdy nie są oferowane. Linia z treningiem siłowym startuje z jego własnej kopii, zrobionej, gdy położyłeś trening na linii, więc późniejsza zmiana albo usunięcie zapisanego treningu nigdy nie rusza linii już zaplanowanej. Skopiowana sesja startuje ze swoich serii, a każda inna linia startuje zwykłe nagrywanie swojego sportu albo sportu, który wybrałeś z tej samej rodziny, jak wyżej. Gdy zapisujesz, aktywność jest łączona z linią, a linia, z której już nagrywano, nie jest oferowana ponownie. Odrzucenie nagrania zostawia linię taką, jaka była. Linia zostaje w Veloq, chyba że włączysz **{{label planExchange.switch}}** na stronie **{{label planReminder.pageTitle}}**. Z nim linia jest wysyłana z dniem, sportem, słowami, czasem, dystansem, krokami i notatką, a może iść też parowanie. Bez niego z wysyłaniem idzie tylko numer treningu z kalendarza, jak dawniej. Zobacz [wymianę planów](../../sources/exchanging-plans/).
 

@@ -5,9 +5,15 @@
  * Expected behaviour: over the real demo library no reshaped track jumps more
  * than a kilometre between neighbouring points, and no stable `demo-test-*`
  * fixture is reshaped, so the feed maps and section flows keep their tracks.
+ * The held loop tracks all stop at one place, the terminus the detector ends a
+ * section at, and the late arrival waits for the first one's detect.
  */
-import { splitDemoArrivals } from '@/features/routes/lib/demoLateArrivals';
-import { fixtures, getActivity } from '@/shared/demo/activity';
+import {
+  RECUT_ROUTE_ID,
+  splitDemoArrivals,
+  untilDetected,
+} from '@/features/routes/lib/demoLateArrivals';
+import { fixtures, getActivity, getActivityMap } from '@/shared/demo/activity';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import { activityStartEpoch } from '@/shared/activity/streamWindow';
 import type { ActivitySportMapping } from 'veloqrs';
@@ -50,5 +56,49 @@ describe('splitDemoArrivals over the demo library', () => {
       const coords = split.reshape(c.activityId, getRouteCoordinates(route));
       expect(jumpM(coords)).toBeLessThan(1000);
     }
+  });
+
+  it('stops every held loop track at one place', () => {
+    const ends = split.late
+      .filter((c) => routeOf(c.activityId) === RECUT_ROUTE_ID)
+      .map((c) => split.reshape(c.activityId, getActivityMap(c.activityId)?.latlngs ?? []).at(-1)!);
+    expect(ends.length).toBeGreaterThan(4);
+    for (const end of ends) expect(jumpM([ends[0]!, end])).toBeLessThan(25);
+  });
+});
+
+describe('untilDetected', () => {
+  const noWait = () => Promise.resolve();
+
+  it.each([
+    // [awaiting per read, running per read, settles, starts asked]
+    [[0], [false], true, 0],
+    [[3, 3, 0], [true, true, false], true, 0],
+    [[2, 2, 2, 0], [false, true, true, false], true, 1],
+    [[null, null, 0], [false, false, false], true, 0],
+    [[5, 5, 5, 5, 5, 5], [false, false, false, false, false, false], false, 1],
+  ] as const)(
+    'stores the late arrival only after the first is detected (%j, %j)',
+    async (awaiting, running, settles, starts) => {
+      let read = 0;
+      let asked = 0;
+      const at = <T>(xs: readonly T[]) => xs[Math.min(read, xs.length - 1)]!;
+      const gate = {
+        awaiting: () => at(awaiting),
+        running: () => at(running),
+        start: () => void asked++,
+      };
+      const sleep = () => {
+        read++;
+        return noWait();
+      };
+      await expect(untilDetected(gate, () => true, 1000, sleep)).resolves.toBe(settles);
+      expect(asked).toBe(starts);
+    }
+  );
+
+  it('stops waiting once the sync no longer owns the run', async () => {
+    const gate = { awaiting: () => 4, running: () => true, start: () => {} };
+    await expect(untilDetected(gate, () => false, 60_000, noWait)).resolves.toBe(false);
   });
 });

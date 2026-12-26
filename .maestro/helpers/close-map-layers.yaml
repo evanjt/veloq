@@ -1,7 +1,7 @@
 # Close the Map tab's layers menu when it is open. The layer toggles leave it
-# open, so a shot taken after one shows the menu over the map. A tap on the
-# layers control closes an open menu, and a tap lost while the map draws leaves
-# it open, so the tap is made again until the menu has gone.
+# open, so a shot taken after one shows the menu over the map. The open menu
+# covers its own button, so Back closes it on Android and a tap on the map
+# outside the menu closes it on iOS, which has no Back.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -9,16 +9,20 @@ appId: ${APP_ID}
       visible:
         id: "map-layers-menu"
     commands:
-      - tapOn:
-          id: "map-layers"
       - runFlow:
           when:
-            visible:
-              id: "map-layers-menu"
+            platform: Android
+          commands:
+            - back
+      - runFlow:
+          when:
+            platform: iOS
           commands:
             - tapOn:
-                id: "map-layers"
+                point: "10%,50%"
 - extendedWaitUntil:
     notVisible:
       id: "map-layers-menu"
     timeout: 10000
+- assertVisible:
+    id: "map-layers"

@@ -257,7 +257,7 @@ export function PlanDaySheet() {
     return (
       <Stack key={entry.key} gap="xs" testID={`plan-day-entry-${entry.key}`}>
         <Txt role="bodyBold">{entry.startsAt ? `${entry.startsAt} \u00B7 ${name}` : name}</Txt>
-        <Txt role="caption" tone="secondary" numberOfLines={1}>
+        <Txt role="caption" tone="secondary" fit>
           {[
             entry.race ? raceLabel(entry.priority, t) : '',
             own ? t('weekPlan.yours') : t('weekPlan.source'),
@@ -269,7 +269,7 @@ export function PlanDaySheet() {
         <Txt
           role="caption"
           tone="secondary"
-          numberOfLines={1}
+          fit
           style={styles.exchange}
           testID={`plan-day-exchange-${entry.key}`}
         >
@@ -319,12 +319,7 @@ export function PlanDaySheet() {
               ) : null}
             </Stack>
             {recorded.sourcePaired ? (
-              <Txt
-                role="caption"
-                tone="secondary"
-                numberOfLines={1}
-                testID={`plan-day-paired-${recorded.id}`}
-              >
+              <Txt role="caption" tone="secondary" fit testID={`plan-day-paired-${recorded.id}`}>
                 {t('weekPlan.pairedOnSource')}
               </Txt>
             ) : null}
@@ -339,12 +334,7 @@ export function PlanDaySheet() {
           />
         ) : null}
         {!activity && !canChooseActivity(entry, day, week, today) ? (
-          <Txt
-            role="body"
-            tone="secondary"
-            numberOfLines={1}
-            testID={`plan-day-no-activity-${entry.key}`}
-          >
+          <Txt role="body" tone="secondary" fit testID={`plan-day-no-activity-${entry.key}`}>
             {ABSENT}
           </Txt>
         ) : null}

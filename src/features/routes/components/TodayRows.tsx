@@ -13,7 +13,7 @@ import { formatDuration, formatLoad } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
 import { colors, darkColors, iconSize, spacing, typography, stroke } from '@/theme';
-import { PressTarget, Row, Txt } from '@/shared/ui';
+import { Row, Txt } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -88,50 +88,52 @@ export const TodayRows = React.memo(function TodayRows({
   const rows = (
     <>
       {workout ? (
-        <PressTarget
-          style={styles.row}
+        <Row
           testID="insights-workout-row"
-          accessibilityRole="button"
+          behaviour="navigate"
           accessibilityLabel={workout.name}
           onPress={() => openDayOf(workout.day)}
         >
-          <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
-          {!isTomorrow ? (
-            <Txt role="caption" tone="secondary" testID="insights-workout-owner">
-              {t('weekPlan.source')}
-            </Txt>
-          ) : null}
-          {!isTomorrow && prCount > 0 && (
-            <SectionPrRow
-              count={prCount}
-              sport={sportType}
-              days={recentRecordDays}
-              isDark={isDark}
-            />
-          )}
-        </PressTarget>
+          <View style={styles.fill}>
+            <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
+            {!isTomorrow ? (
+              <Txt role="caption" tone="secondary" testID="insights-workout-owner">
+                {t('weekPlan.source')}
+              </Txt>
+            ) : null}
+            {!isTomorrow && prCount > 0 && (
+              <SectionPrRow
+                count={prCount}
+                sport={sportType}
+                days={recentRecordDays}
+                isDark={isDark}
+              />
+            )}
+          </View>
+        </Row>
       ) : null}
       {todayLines.map((line) => (
-        <PressTarget
+        <Row
           key={line.id}
-          style={styles.row}
           testID={`insights-plan-line-${line.id}`}
-          accessibilityRole="button"
+          behaviour="navigate"
           accessibilityLabel={lineName(line, t)}
           onPress={() => openDayOf(line.day ?? today)}
         >
-          <Txt role="bodyBold">
-            <SportIcon
-              type={line.sport}
-              size={iconSize.md}
-              color={isDark ? darkColors.textPrimary : colors.textPrimary}
-            />{' '}
-            {lineName(line, t)}
-          </Txt>
-          <Txt role="caption" tone="secondary">
-            {t('weekPlan.own')}
-          </Txt>
-        </PressTarget>
+          <View style={styles.fill}>
+            <Txt role="bodyBold">
+              <SportIcon
+                type={line.sport}
+                size={iconSize.md}
+                color={isDark ? darkColors.textPrimary : colors.textPrimary}
+              />{' '}
+              {lineName(line, t)}
+            </Txt>
+            <Txt role="caption" tone="secondary">
+              {t('weekPlan.own')}
+            </Txt>
+          </View>
+        </Row>
       ))}
     </>
   );
@@ -238,10 +240,7 @@ const SectionPrRow = React.memo(function SectionPrRow({
 });
 
 const styles = StyleSheet.create({
-  row: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
+  fill: { flex: 1 },
   textSecondary: {
     color: darkColors.textSecondary,
   },

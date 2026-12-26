@@ -454,6 +454,9 @@ pub(crate) fn settle_ended_run(
     {
         *guard = None;
         record_run_outcome(slot, verdict);
+        drop(guard);
+        // `DetectionApplied` can come before the slot clears, so the end says so again.
+        crate::observer::jobs_changed();
     }
 }
 

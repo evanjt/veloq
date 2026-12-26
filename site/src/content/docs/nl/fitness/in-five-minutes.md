@@ -3,7 +3,7 @@ title: Fitness in vijf minuten
 description: De tab Fitness, zijn vier pagina's en het ene idee dat uitlegt van wie het cijfer is waar je naar kijkt.
 sidebar:
   order: 2
-translatedFrom: 03c5f06898462946321bcda6efd0b1bcd316dabf
+translatedFrom: aacfcb1cb6d99daf5515c51a1d3348852b293a88
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx

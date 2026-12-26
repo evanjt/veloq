@@ -3,10 +3,12 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { type FfiActivityPlanEntry, FfiPlanStay } from 'veloqrs';
 
+import { useTheme } from '@/shared/app';
 import { formatWeekdayName } from '@/shared/format/format';
+import { NameText } from '@/shared/ui/NameText';
 import { Row } from '@/shared/ui/Row';
 import { Stack } from '@/shared/ui/Stack';
-import { Txt } from '@/shared/ui/Txt';
+import { textStyle, Txt } from '@/shared/ui/Txt';
 import { layout } from '@/theme';
 
 interface ActivityPlanRowProps {
@@ -19,6 +21,7 @@ interface ActivityPlanRowProps {
 /** The plan entry the activity answers, under its labels. A tap opens that day's sheet. */
 export function ActivityPlanRow({ entry, onOpen }: ActivityPlanRowProps) {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const when = entry.day ? formatWeekdayName(entry.day, 'short') : t('weekPlan.anyDay');
   return (
     <Row
@@ -31,10 +34,10 @@ export function ActivityPlanRow({ entry, onOpen }: ActivityPlanRowProps) {
         <Txt role="caption" tone="secondary">
           {t('weekPlan.planRow')}
         </Txt>
-        <Txt role="bodyBold" numberOfLines={1} style={styles.name}>
+        <NameText style={[textStyle('bodyBold', 'primary', isDark), styles.name]}>
           {entry.name}
-        </Txt>
-        <Txt role="caption" tone="secondary" numberOfLines={1}>
+        </NameText>
+        <Txt role="caption" tone="secondary" fit>
           {when}
         </Txt>
       </Stack>
@@ -53,13 +56,7 @@ const STAY_KEYS = {
 export function ActivityPlanStay({ stay }: { stay: FfiPlanStay }) {
   const { t } = useTranslation();
   return (
-    <Txt
-      testID="activity-plan-stay"
-      role="caption"
-      tone="secondary"
-      numberOfLines={1}
-      style={styles.stay}
-    >
+    <Txt testID="activity-plan-stay" role="caption" tone="secondary" fit style={styles.stay}>
       {t(STAY_KEYS[stay])}
     </Txt>
   );

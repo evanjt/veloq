@@ -19,7 +19,7 @@
     "sites": 1,
     "reason": "the zone chart's placeholder height"
   },
-  "src/features/fitness/components/sections/FitnessTrendSections.tsx": {
+  "src/features/fitness/components/sections/FitnessThresholdSections.tsx": {
     "sites": 1,
     "reason": "the length of the rule between two threshold figures"
   },
@@ -110,5 +110,9 @@
   "src/features/insights/components/content/SectionTrendContent.tsx": {
     "sites": 3,
     "reason": "the time, traversal and change columns of the section trend table, each as wide as its longest figure"
+  },
+  "src/composition/gallery/strengthEntries.tsx": {
+    "sites": 1,
+    "reason": "the frame the gallery draws the full-screen paused card in"
   }
 }

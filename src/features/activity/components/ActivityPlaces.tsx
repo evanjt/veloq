@@ -171,9 +171,7 @@ export function ActivityPlacesRow({ activityId, summary, onPairingChanged }: Row
       }
       onPress={() => void open()}
     >
-      <Txt role="body" numberOfLines={1}>
-        {t('activity.places.title')}
-      </Txt>
+      <Txt role="body">{t('activity.places.title')}</Txt>
     </Row>
   );
 }

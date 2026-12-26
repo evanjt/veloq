@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { shiftWeek, weekRange } from '@/features/fitness';
+import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { ABSENT } from '@/shared/format/absent';
@@ -10,12 +11,14 @@ import { formatDuration, formatShortDateWithWeekday } from '@/shared/format/form
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import {
   Button,
-  PressTarget,
+  NameText,
   SheetActions,
   SheetHeader,
   Stack,
   Stepper,
   TextField,
+  textStyle,
+  ToggleButton,
   Txt,
 } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
@@ -45,6 +48,7 @@ function daysOf(monday: string): string[] {
  */
 export function PlanStandInSheet() {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const { input, resolve } = useSheetRequest<'sheets/plan-stand-in'>();
   const [week, setWeek] = useState(input?.week ?? '');
   const [day, setDay] = useState<string | null>(input?.day ?? null);
@@ -90,11 +94,9 @@ export function PlanStandInSheet() {
       />
       <View style={styles.body}>
         <Stack gap="sm">
-          <Txt role="bodyBold" numberOfLines={1}>
-            {entry.name}
-          </Txt>
+          <NameText style={textStyle('bodyBold', 'primary', isDark)}>{entry.name}</NameText>
           {/* Held at one line so the sheet does not move as the choice changes. */}
-          <Txt role="caption" tone="secondary" numberOfLines={1} testID="plan-stand-in-help">
+          <Txt role="caption" tone="secondary" fit testID="plan-stand-in-help">
             {originalDay
               ? t('weekPlan.standInMoveHelp', { day: formatShortDateWithWeekday(originalDay) })
               : ' '}
@@ -118,17 +120,17 @@ export function PlanStandInSheet() {
                   onPress={() => setWeek(shiftWeek(week, 1))}
                 />
               </Stack>
-              {days.map((d) => (
-                <PressTarget
-                  key={d}
-                  testID={`plan-stand-in-day-${d}`}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: day === d }}
-                  onPress={() => setDay(d)}
-                >
-                  <Txt role={day === d ? 'bodyBold' : 'body'}>{formatShortDateWithWeekday(d)}</Txt>
-                </PressTarget>
-              ))}
+              <Stack row wrap gap="sm">
+                {days.map((d) => (
+                  <ToggleButton
+                    key={d}
+                    testID={`plan-stand-in-day-${d}`}
+                    label={formatShortDateWithWeekday(d)}
+                    selected={day === d}
+                    onPress={() => setDay(d)}
+                  />
+                ))}
+              </Stack>
             </>
           ) : (
             <Stack gap="md">

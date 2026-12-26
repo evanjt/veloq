@@ -81,6 +81,8 @@ impl<L> Drop for RunSlot<L> {
         if held.as_ref().is_some_and(|(run, _)| *run == self.run) {
             *held = None;
         }
+        drop(held);
+        crate::observer::jobs_changed();
     }
 }
 

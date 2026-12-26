@@ -454,14 +454,14 @@ export function PlanLineSheet() {
               </View>
             </Stack>
           ) : null}
-          <View style={styles.heading}>
+          <Stack row gap="xs">
             <Txt role="captionBold" tone="secondary">
               {t('weekPlan.sport')}
             </Txt>
             <Txt role="captionBold" tone="secondary" testID="plan-line-sport-name">
               {sportName(form.sport || DEFAULT_LINE_SPORT, t)}
             </Txt>
-          </View>
+          </Stack>
           <SportIconRow
             cells={sports.map((sport) => ({
               family: getActivityCategory(sport),
@@ -813,5 +813,4 @@ export function PlanLineSheet() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, paddingBottom: spacing.md },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
 });

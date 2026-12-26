@@ -11,7 +11,8 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { showNotice } from '@/shared/ui/Notice';
 import {
   Button,
-  Card,
+  Divider,
+  Row,
   SheetActions,
   SheetHeader,
   Stack,
@@ -284,9 +285,10 @@ export function StrengthBuildSheet() {
             </Txt>
           ) : null}
           {state.exercises.map((exercise, index) => (
-            <Card key={`${index}-${exercise.category}-${exercise.name ?? ''}`} variant="flat">
+            <Stack key={`${index}-${exercise.category}-${exercise.name ?? ''}`} gap="md">
+              {index > 0 ? <Divider /> : null}
               <Stack gap="sm" testID={`strength-build-exercise-${index}`}>
-                <View style={styles.header}>
+                <Stack row align="center" gap="xs">
                   <Txt role="bodyBold" style={styles.title}>
                     {exercise.label}
                   </Txt>
@@ -328,37 +330,42 @@ export function StrengthBuildSheet() {
                   >
                     <Icon name="close" size={iconSize.md} color={palette.textSecondary} />
                   </IconButton>
-                </View>
-                {exercise.sets.map((set, setIndex) => (
-                  <View key={setIndex} style={styles.setRow}>
-                    <Button
+                </Stack>
+                {exercise.sets.map((set, setIndex) => {
+                  const isOpen = open?.exercise === index && open.set === setIndex;
+                  return (
+                    <Row
+                      key={setIndex}
                       testID={`strength-build-set-${index}-${setIndex}`}
-                      variant={
-                        open?.exercise === index && open.set === setIndex ? 'secondary' : 'ghost'
-                      }
-                      label={`${set.warmUp ? t('strength.recorder.warmUp') : setIndex + 1} · ${setReading(index, setIndex)}`}
+                      behaviour="act"
+                      inset="none"
+                      dense
                       accessibilityLabel={t('strength.build.editSet', { n: setIndex + 1 })}
                       onPress={() => {
-                        const same = open?.exercise === index && open.set === setIndex;
-                        setOpen(same ? null : { exercise: index, set: setIndex });
+                        setOpen(isOpen ? null : { exercise: index, set: setIndex });
                         setField(set.durationSecs != null ? 'time' : 'reps');
                       }}
-                      style={styles.setButton}
-                    />
-                    <IconButton
-                      testID={`strength-build-remove-set-${index}-${setIndex}`}
-                      compact
-                      variant="ghost"
-                      accessibilityLabel={t('strength.recorder.removeSet')}
-                      onPress={() => {
-                        setOpen(null);
-                        change(removeSet(state, index, setIndex));
-                      }}
+                      accessory={
+                        <IconButton
+                          testID={`strength-build-remove-set-${index}-${setIndex}`}
+                          compact
+                          variant="ghost"
+                          accessibilityLabel={t('strength.recorder.removeSet')}
+                          onPress={() => {
+                            setOpen(null);
+                            change(removeSet(state, index, setIndex));
+                          }}
+                        >
+                          <Icon name="minus" size={iconSize.md} color={palette.textSecondary} />
+                        </IconButton>
+                      }
                     >
-                      <Icon name="minus" size={iconSize.md} color={palette.textSecondary} />
-                    </IconButton>
-                  </View>
-                ))}
+                      <Txt role={isOpen ? 'bodyBold' : 'body'} style={styles.title}>
+                        {`${set.warmUp ? t('strength.recorder.warmUp') : setIndex + 1} · ${setReading(index, setIndex)}`}
+                      </Txt>
+                    </Row>
+                  );
+                })}
                 {open?.exercise === index && editing ? (
                   <Stack gap="md">
                     <SwitchRow
@@ -422,7 +429,7 @@ export function StrengthBuildSheet() {
                   </Stack>
                 ) : null}
               </Stack>
-            </Card>
+            </Stack>
           ))}
           <Button
             testID="strength-build-add-exercise"
@@ -452,8 +459,5 @@ export function StrengthBuildSheet() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, paddingBottom: spacing.md },
-  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   title: { flex: 1 },
-  setRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  setButton: { flex: 1 },
 });

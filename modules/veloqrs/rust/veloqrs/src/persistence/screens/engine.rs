@@ -264,11 +264,13 @@ impl crate::persistence::PersistentEngine {
     }
 
     /// Bring the stored ground pairs level with the catalogue, the work the
-    /// background worker does, and say how many passes wrote.
+    /// background worker does, and say how many passes wrote. The pairs land
+    /// in this engine's library, so an install that moves meanwhile never
+    /// refuses them.
     #[doc(hidden)]
     pub fn level_retired_pairs(&self) -> rusqlite::Result<usize> {
         crate::persistence::sections::retired_map::level_at(
-            crate::persistence::engine_install(),
+            crate::persistence::HELD_ENGINE,
             &self.db_path,
         )
     }

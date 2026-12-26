@@ -14,8 +14,13 @@ import { Text, type TextProps } from 'react-native-paper';
 /** How far a value shrinks before it gives up and ellipsises. */
 export const FIT_MIN_FONT_SCALE = 0.75;
 
+/** What holds a value to one line and shrinks it, for a text that draws through another owner. */
+export const FIT_PROPS = {
+  numberOfLines: 1,
+  adjustsFontSizeToFit: true,
+  minimumFontScale: FIT_MIN_FONT_SCALE,
+} as const;
+
 export function FitText(props: Omit<TextProps<never>, 'ref'>) {
-  return (
-    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={FIT_MIN_FONT_SCALE} {...props} />
-  );
+  return <Text {...FIT_PROPS} {...props} />;
 }

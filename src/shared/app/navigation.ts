@@ -79,7 +79,7 @@ export function navigateTab(path: Href): void {
   else returnTo(path);
 }
 
-const screenBacks: Array<() => void> = [];
+const screenBacks: (() => void)[] = [];
 
 /**
  * Names what a back control does while a screen is in front that owns its own back, as Android's

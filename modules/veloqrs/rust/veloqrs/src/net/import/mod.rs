@@ -267,7 +267,11 @@ pub(crate) fn published() -> Option<Snapshot> {
 }
 
 fn publish(snapshot: Snapshot) {
+    let ended = snapshot.state != State::Running;
     *SNAPSHOT.lock_recover() = Some(snapshot);
+    if ended {
+        crate::observer::jobs_changed();
+    }
 }
 
 /// Replaces a `Running` snapshot with `Stopped` when a job's thread ends
@@ -277,15 +281,18 @@ struct ShownState;
 
 impl Drop for ShownState {
     fn drop(&mut self) {
-        let mut held = SNAPSHOT.lock_recover();
-        if let Some(snapshot) = held.as_mut()
-            && snapshot.state == State::Running
         {
-            snapshot.state = State::Stopped(Halt::because(
-                HaltReason::EndedUnexpectedly,
-                "the import ended unexpectedly",
-            ));
+            let mut held = SNAPSHOT.lock_recover();
+            if let Some(snapshot) = held.as_mut()
+                && snapshot.state == State::Running
+            {
+                snapshot.state = State::Stopped(Halt::because(
+                    HaltReason::EndedUnexpectedly,
+                    "the import ended unexpectedly",
+                ));
+            }
         }
+        crate::observer::jobs_changed();
     }
 }
 

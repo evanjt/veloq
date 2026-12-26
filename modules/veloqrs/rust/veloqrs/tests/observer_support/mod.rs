@@ -131,6 +131,9 @@ impl EngineObserver for Recorder {
     fn request_budget_changed(&self) {
         self.push("request_budget_changed".into());
     }
+    fn jobs_changed(&self) {
+        self.push("jobs_changed".into());
+    }
     fn remote_wrote(&self, kind: String) {
         self.push(format!("remote_wrote:{kind}"));
     }

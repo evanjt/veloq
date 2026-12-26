@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
-import { Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
+import { FitText, NameText, Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { sameAnswer } from '../lib/planAnswer';
 import { colors, darkColors, spacing, typography } from '@/theme';
 
@@ -51,12 +51,8 @@ export function PlanEntrySheet() {
             onPress={() => resolve(entry.answer)}
           >
             <View style={styles.text}>
-              <Text style={[styles.label, { color: textPrimary }]} numberOfLines={1}>
-                {entry.name}
-              </Text>
-              <Text style={[styles.detail, { color: textSecondary }]} numberOfLines={1}>
-                {entry.detail}
-              </Text>
+              <NameText style={[styles.label, { color: textPrimary }]}>{entry.name}</NameText>
+              <FitText style={[styles.detail, { color: textSecondary }]}>{entry.detail}</FitText>
             </View>
           </Row>
         ))}

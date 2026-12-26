@@ -34,12 +34,15 @@ export type EngineEvent =
   | 'settings'
   | 'calendar'
   | 'detectionApplied'
+  | 'groupsChanged'
+  | 'tilesGenerated'
   | 'backfillPhase'
   | 'streamBackfillPhase'
   | 'fitParsed'
   | 'gpsTrackStored'
   | 'cutoverSettled'
   | 'requestBudgetChanged'
+  | 'jobsChanged'
   | 'remoteConnections';
 
 /**

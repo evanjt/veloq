@@ -28,6 +28,33 @@ tags:
       id: "section-row-0"
     timeout: 300000
 
+# The list opens on Nearby once the phone knows where it is, and on Most
+# visited until then. The changed section is the most visited one, so the
+# order is chosen here and not left to the device's last position. Name goes
+# first, so Most visited is on screen once, in the menu.
+- tapOn:
+    id: "sections-filters"
+- extendedWaitUntil:
+    visible:
+      id: "sections-sort"
+    timeout: 10000
+- tapOn:
+    id: "sections-sort"
+- tapOn: "Name A-Z"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: "sections-sort"
+- tapOn: "Most visited"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: "sections-filters"
+- extendedWaitUntil:
+    notVisible:
+      id: "sections-sort"
+    timeout: 10000
+
 # The first row, not the first id match: a regex can pick a row drawn under the
 # translucent tab bar, where the tap lands on a tab.
 - tapOn:

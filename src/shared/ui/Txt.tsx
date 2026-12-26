@@ -20,6 +20,7 @@ import { useTheme } from '@/shared/app';
 import { spacing, themePalette, typography } from '@/theme';
 
 import { DENSE_TEXT_SCALE } from './DenseText';
+import { FIT_PROPS } from './FitText';
 import { scaleTextStyle, useTextScaleOverride } from './TextScaleOverride';
 
 export type TextRole = keyof typeof typography;
@@ -60,6 +61,8 @@ type TxtProps = Omit<TextProps, 'style' | 'role'> & {
   tone?: TextTone;
   /** Caps the system text size on a surface that cannot reflow, as `DenseText` does. */
   dense?: boolean;
+  /** A value, unit, date or control label: held to one line and shrunk to fit, as `FitText` does. */
+  fit?: boolean;
   style?: StyleProp<TextStyle>;
   /**
    * The native node, for a screen reader focus move. Paper's `Text` hands out an imperative handle
@@ -69,10 +72,21 @@ type TxtProps = Omit<TextProps, 'style' | 'role'> & {
   ref?: React.RefObject<TextInstance | null>;
 };
 
-export function Txt({ role = 'body', tone = 'primary', dense, style, ref, ...props }: TxtProps) {
+export function Txt({
+  role = 'body',
+  tone = 'primary',
+  dense,
+  fit,
+  style,
+  ref,
+  ...props
+}: TxtProps) {
   const { isDark } = useTheme();
   const override = useTextScaleOverride();
-  const cap = dense ? { maxFontSizeMultiplier: DENSE_TEXT_SCALE } : undefined;
+  const cap = {
+    ...(dense && { maxFontSizeMultiplier: DENSE_TEXT_SCALE }),
+    ...(fit && FIT_PROPS),
+  };
   const base = [textStyle(role, tone, isDark), style];
   const drawn = override === null ? base : scaleTextStyle(base, override);
   const fixed = override === null ? undefined : { allowFontScaling: false };

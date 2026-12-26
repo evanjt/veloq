@@ -173,15 +173,15 @@ export function SectionHistoryPanel({
                 testID={`section-version-${v.version}`}
               >
                 <View style={styles.versionText}>
-                  <Text style={[styles.versionTitle, isDark && styles.textDark]} numberOfLines={1}>
+                  <Txt role="bodySmall" fit>
                     {t('sectionHistory.version', { version: v.version })}
                     {isCurrent ? ` · ${t('sectionHistory.current')}` : ''}
                     {isPinned ? ` · ${t('sections.pinned')}` : ''}
-                  </Text>
+                  </Txt>
                   <Txt
                     role="bodySmall"
                     tone="secondary"
-                    numberOfLines={1}
+                    fit
                     testID={`section-version-${v.version}-facts`}
                   >
                     {versionFacts(v)}
@@ -369,10 +369,6 @@ const styles = StyleSheet.create({
   versionText: {
     flex: 1,
   },
-  versionTitle: {
-    ...typography.bodySmall,
-    color: colors.textPrimary,
-  },
   lineAction: {
     alignSelf: 'flex-start',
     marginTop: spacing.xs,
@@ -390,9 +386,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     marginBottom: spacing.sm,
-  },
-  textDark: {
-    color: darkColors.textPrimary,
   },
   textSecondaryDark: {
     color: darkColors.textSecondary,

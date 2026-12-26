@@ -255,7 +255,7 @@ export function ZoneTimeBars({
                 return (
                   <ChartLabel
                     key={index}
-                    numberOfLines={1}
+                    fit
                     style={[styles.label, { left: x - X_LABEL_WIDTH / 2 }]}
                   >
                     {text}

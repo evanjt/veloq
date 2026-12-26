@@ -7,7 +7,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { formatDuration, formatWeekdayName } from '@/shared/format/format';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
-import { CardHeader, Icon, IconButton, NavRow, Stack, textTone, Txt } from '@/shared/ui';
+import { CardHeader, Icon, NavRow, Stack, StepArrow, textTone, Txt } from '@/shared/ui';
 import { useLargeText } from '@/shared/ui/useLargeText';
 import { useTheme } from '@/shared/app';
 import { iconSize, spacing } from '@/theme';
@@ -70,20 +70,18 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
 
   const arrows = (
     <Stack row gap="xs">
-      <IconButton
+      <StepArrow
+        direction="previous"
         testID="week-plan-previous"
         accessibilityLabel={t('weekPlan.previousWeek')}
         onPress={() => setWeeksOn((n) => n - 1)}
-      >
-        <IconButton.Glyph name="chevron-left" size={iconSize.md} />
-      </IconButton>
-      <IconButton
+      />
+      <StepArrow
+        direction="next"
         testID="week-plan-next"
         accessibilityLabel={t('weekPlan.nextWeek')}
         onPress={() => setWeeksOn((n) => n + 1)}
-      >
-        <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-      </IconButton>
+      />
     </Stack>
   );
 
@@ -141,7 +139,7 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
         trailing={
           <>
             {more > 0 ? (
-              <Txt role="caption" tone="secondary" numberOfLines={1}>
+              <Txt role="caption" tone="secondary" fit>
                 {`+${more}`}
               </Txt>
             ) : null}
@@ -149,7 +147,7 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
               <Txt
                 role="caption"
                 tone="secondary"
-                numberOfLines={1}
+                fit
                 testID={`week-plan-recorded-${joined[0]?.id}`}
               >
                 {formatDuration(moving)}

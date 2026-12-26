@@ -12,7 +12,7 @@ interface GpsWarning {
   actions: readonly StatusAction[];
 }
 
-export interface GpsWarningOptions {
+interface GpsWarningOptions {
   opensSettings?: boolean;
   detail?: string;
   actions?: readonly StatusAction[];

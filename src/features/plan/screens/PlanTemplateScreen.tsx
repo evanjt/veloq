@@ -5,12 +5,23 @@ import { useTranslation } from 'react-i18next';
 import { fitness, strength, type FfiPlanTemplateWeek, type FfiWeekPlanLine } from 'veloqrs';
 
 import { lineName, useWeekPlanActions, useWeekPlanVersion, weekOf } from '@/features/fitness';
+import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatDuration, formatWeekdayName } from '@/shared/format/format';
 import { engineErrorMessage } from '@/shared/native/engineError';
 import { formatLocalDate } from '@/shared/time/localDay';
-import { Button, Divider, EmptyState, IconButton, PressTarget, Stack, Txt } from '@/shared/ui';
+import {
+  Button,
+  Divider,
+  EmptyState,
+  IconButton,
+  NameText,
+  Row,
+  Stack,
+  textStyle,
+  Txt,
+} from '@/shared/ui';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { confirmAction } from '@/shared/ui/dialog';
 import { showNotice } from '@/shared/ui/Notice';
@@ -30,6 +41,7 @@ function strengthWorkouts() {
 
 function PlanTemplateScreen() {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const openSheet = useSheetOpener();
   const { id } = useLocalSearchParams<{ id: string }>();
   const today = formatLocalDate(new Date());
@@ -178,7 +190,7 @@ function PlanTemplateScreen() {
         {plan.weeks.map((week) => (
           <View key={week.number} testID={`plan-template-week-${week.number}`}>
             <Stack row justify="between" align="center" style={styles.weekHead}>
-              <Txt role="bodyBold" numberOfLines={1}>
+              <Txt role="bodyBold" fit>
                 {t('planLibrary.weekOf', { number: week.number, count })}
               </Txt>
               {plan.readable ? (
@@ -195,28 +207,32 @@ function PlanTemplateScreen() {
                 {t('planLibrary.emptyWeek')}
               </Txt>
             ) : (
-              week.lines.map((line) => (
-                <PressTarget
-                  key={line.id}
-                  testID={`plan-template-entry-${line.id}`}
-                  accessibilityRole="button"
-                  disabled={!plan.readable}
-                  onPress={() => void openEntry(week, line)}
-                  style={styles.entry}
-                >
-                  <Stack row gap="sm" align="center">
-                    <Txt role="caption" tone="secondary" numberOfLines={1} style={styles.day}>
+              week.lines.map((line) => {
+                const time = line.plannedSeconds != null ? formatDuration(line.plannedSeconds) : '';
+                return (
+                  <Row
+                    key={line.id}
+                    testID={`plan-template-entry-${line.id}`}
+                    behaviour="navigate"
+                    inset="none"
+                    disabled={!plan.readable}
+                    accessibilityLabel={[dayOf(line), lineName(line, t), time]
+                      .filter(Boolean)
+                      .join(', ')}
+                    onPress={() => void openEntry(week, line)}
+                  >
+                    <Txt role="caption" tone="secondary" fit style={styles.day}>
                       {dayOf(line)}
                     </Txt>
-                    <Txt role="body" numberOfLines={1} style={styles.fill}>
+                    <NameText style={[textStyle('body', 'primary', isDark), styles.fill]}>
                       {lineName(line, t)}
+                    </NameText>
+                    <Txt role="caption" tone="secondary" fit>
+                      {time}
                     </Txt>
-                    <Txt role="caption" tone="secondary" numberOfLines={1}>
-                      {line.plannedSeconds != null ? formatDuration(line.plannedSeconds) : ''}
-                    </Txt>
-                  </Stack>
-                </PressTarget>
-              ))
+                  </Row>
+                );
+              })
             )}
             <Divider />
           </View>

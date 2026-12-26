@@ -3,7 +3,7 @@ title: Séances planifiées et parcours
 description: Démarrer une séance depuis ton calendrier intervals.icu, comment les étapes se déroulent, et suivre un parcours enregistré pendant que tu enregistres.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Ouvre **{{label recording.startActivity}}**. Les séances planifiées du jour y 
 Veloq copie le plan au démarrage. Si tu modifies la séance dans intervals.icu en cours de route, l'enregistrement garde la copie avec laquelle il a commencé. L'activité terminée est associée à l'événement du calendrier au moment de l'envoi.
 
 ## Partir d'une ligne de ton plan de la semaine
+
+Une nouvelle ligne de course, de vélo ou de natation peut prendre des étapes depuis **{{label weekPlan.buildSteps}}** avant d'être enregistrée. Si tu modifies les étapes d'une séance enregistrée, Veloq liste les entrées à venir qui en gardent une copie, chacune avec un interrupteur. Active celles qui doivent recevoir la modification et appuie sur appliquer. Un seul Annuler les remet comme avant. Les copies que tu as modifiées depuis et les jours déjà passés ne sont pas listés.
 
 Les séances et les courses de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une note, une absence ou un objectif se lit et ne se démarre pas, donc il n'y est jamais. Une ligne qui porte une séance de musculation démarre à partir de sa propre copie, faite quand tu l'as planifiée : modifier ou supprimer ensuite la séance enregistrée ne touche jamais une ligne déjà planifiée. Une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport, ou du sport de la même famille que tu as choisi, comme plus haut. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne reste dans Veloq, sauf si tu actives **{{label planExchange.switch}}** sur la page **{{label planReminder.pageTitle}}**. Activé, la ligne est envoyée avec son jour, son sport, son texte, sa durée, sa distance, ses étapes et sa note, et l'appariement peut partir aussi. Désactivé, seul le numéro d'une séance du calendrier part avec l'envoi, comme avant. Voir [échanger les plans](../../sources/exchanging-plans/).
 

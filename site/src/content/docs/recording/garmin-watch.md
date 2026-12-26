@@ -68,9 +68,19 @@ Garmin records the activity. Veloq does not.
 
 The watch writes the entry you followed into the activity. When the activity reaches Veloq it is joined to that entry, and the entry reads as done. If the entry cannot be found, or two match, nothing is joined and the activity stays unpaired. Give it to an entry yourself, as [Planned workouts](../planned-workouts/) describes.
 
+## Choosing the sections
+
+**{{label garminWatch.sections.listTitle}}** on the **{{label garminWatch.title}}** page lists the sections the watch holds, each with its best time. A row says when a newer best waits to go to the watch. Each row has **{{label garminWatch.sections.alwaysInclude}}** and **{{label garminWatch.sections.leaveOut}}**. A section you always include is sent first. A section you leave out is never sent. Tap the choice again to hand the section back to Veloq. Your choices are kept in a backup and cleared on sign-out.
+
 ## Settings
 
-Two settings control the watch, and they sit in different places.
+Three settings sit on the **{{label garminWatch.title}}** page under **{{label garminWatch.settings.title}}**. The watch reads **{{label garminWatch.settings.waiting}}** until it confirms each one.
+
+- **{{label garminWatch.settings.show_sections}}** turns sections on or off during runs.
+- **{{label garminWatch.settings.buzz_finish}}** buzzes the watch at a finish.
+- **{{label garminWatch.settings.buzz_rest}}** buzzes the watch when a rest ends.
+
+Two more settings sit elsewhere.
 
 - **{{label garminWatch.watchPlan.switch}}** is on the **{{label garminWatch.title}}** page, and sends the plan to the watch.
 - **{{label planReminder.vibrateSwitch}}** is on the **{{label planReminder.pageTitle}}** page. It buzzes the watch at each step, and the phone too.

@@ -984,10 +984,20 @@ fn ids(engine: &mut PersistentEngine) -> Ids {
 type Read = fn(&mut PersistentEngine, &Ids) -> Lowered;
 
 fn map(engine: &PersistentEngine, route_lines: bool, sections: bool) -> FfiMapScreenData {
+    map_over(engine, 365, route_lines, sections)
+}
+
+/// The map read over the `days` days to now.
+fn map_over(
+    engine: &PersistentEngine,
+    days: i64,
+    route_lines: bool,
+    sections: bool,
+) -> FfiMapScreenData {
     engine.map_screen_data(
         &veloqrs::FfiMapFilter {
             is_metric: true,
-            ..veloqrs::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+            ..veloqrs::FfiMapFilter::window(NOW - days * DAY, NOW)
         },
         route_lines,
         sections,
@@ -1072,10 +1082,15 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 performance,
             )
         }),
-        // The map folds its window into counts, bounds and the newest few
-        // results, so its work follows the library and not the rows it lists.
-        ("map_screen_data", Shape::Fold, |e, _| {
+        // Counts, kept box, heatmap and marks cover every activity in the
+        // window, so the work follows the window; the week read below holds it there.
+        (MAP_BASE, Shape::Fold, |e, _| {
             measure(|| map(e, false, false), map_screen)
+        }),
+        // A week holds the same activities in either library, so the work stays
+        // level unless something reads past the window.
+        ("map_screen_data_over_a_week", Shape::Listing, |e, _| {
+            measure(|| map_over(e, 7, false, false), map_screen)
         }),
         ("map_screen_data_with_route_lines", Shape::Fold, |e, _| {
             measure(|| map(e, true, false), map_screen)
@@ -1699,6 +1714,57 @@ fn no_read_steps_through_more_rows_than_the_rows_it_returns() {
              blocks the JavaScript thread for every step.",
             pair.name, pair.small.steps, pair.large.steps
         );
+    }
+}
+
+/// The map read with no layer: the window fold every layered read pays too.
+const MAP_BASE: &str = "map_screen_data";
+
+/// The map reads that add a layer of route lines or sections to the base read.
+const MAP_LAYERED: &[&str] = &[
+    "map_screen_data_with_route_lines",
+    "map_screen_data_with_sections",
+    "map_screen_data_with_both",
+];
+
+#[test]
+fn a_map_layer_works_no_faster_than_the_lines_it_lists() {
+    let _alone = exclusive();
+    let pairs = measured();
+    let base = pairs
+        .iter()
+        .find(|p| p.name == MAP_BASE)
+        .expect("the base map read is measured");
+    for pair in pairs.iter().filter(|p| MAP_LAYERED.contains(&p.name)) {
+        // The base read folds the window, so what the layer adds over it is
+        // the layer's own work, and a layer is a listing.
+        let growth = row_growth(pair) * MARGIN;
+        let added = |of: fn(&Measured) -> usize| {
+            (
+                of(&pair.small).saturating_sub(of(&base.small)),
+                of(&pair.large).saturating_sub(of(&base.large)),
+            )
+        };
+        for (what, (small, large)) in [
+            ("steps of SQLite", added(|m| m.steps)),
+            ("allocations", added(|m| m.allocations)),
+        ] {
+            assert!(
+                small > 0,
+                "{} adds no {what} over {MAP_BASE} against {SMALL} activities, so its \
+                 layer is not read and this rule holds nothing",
+                pair.name
+            );
+            let allowed = small as f64 * growth;
+            assert!(
+                large as f64 <= allowed,
+                "{} adds {small} {what} over {MAP_BASE} against {SMALL} activities and \
+                 {large} against {LARGE}, over the {allowed:.0} its lines allow. The layer \
+                 reads the library rather than the lines it lists, and the map pays for it \
+                 on every read.",
+                pair.name
+            );
+        }
     }
 }
 

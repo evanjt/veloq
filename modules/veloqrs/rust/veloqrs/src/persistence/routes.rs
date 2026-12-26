@@ -1115,7 +1115,7 @@ impl PersistentEngine {
         };
         let (_, save) = super::regroup::recompute_and_save_groups(
             &self.db,
-            super::engine_install(),
+            super::HELD_ENGINE,
             &self.match_config,
             &held,
         );

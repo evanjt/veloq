@@ -7,8 +7,9 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
+import { stackStyle } from '@/shared/ui/Stack';
 import { useDragLift } from '@/shared/ui/useDragLift';
-import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
+import { colors, darkColors, iconSize, layout } from '@/theme';
 
 interface ArrangeRowProps {
   entryKey: string;
@@ -65,7 +66,7 @@ export function ArrangeRow({
   ];
 
   return (
-    <Animated.View testID={`plan-arrange-${entryKey}`} style={[styles.row, lift]}>
+    <Animated.View testID={`plan-arrange-${entryKey}`} style={[ROW, lift]}>
       {showHandle ? (
         <GestureDetector gesture={drag}>
           <View
@@ -106,8 +107,9 @@ export function ArrangeRow({
   );
 }
 
+const ROW = stackStyle({ row: true, gap: 'xs' });
+
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   handle: {
     minWidth: layout.minTapTarget,
     minHeight: layout.minTapTarget,

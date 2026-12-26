@@ -64,6 +64,64 @@ BEGIN
     ));
 END;";
 
+/// Number the sections of one apply that hold no number, in the order their
+/// rides would have formed them: the start date of the earliest dated member
+/// ride, then that ride's id, then the section's place along that ride. A
+/// section with no dated member goes last and the id closes a tie. Each takes
+/// one more than the highest number held, so the insert trigger finds them
+/// numbered and a held number never moves.
+pub(crate) fn mint_formation_numbers(
+    conn: &Connection,
+    sections: &[&tracematch::FrequentSection],
+) -> SqlResult<()> {
+    let mut held = conn.prepare_cached("SELECT 1 FROM section_numbers WHERE section_id = ?1")?;
+    let mut owed: Vec<&tracematch::FrequentSection> = Vec::new();
+    for section in sections {
+        if !held.exists([&section.id])? {
+            owed.push(section);
+        }
+    }
+    if owed.is_empty() {
+        return Ok(());
+    }
+    let mut date = conn.prepare_cached("SELECT start_date FROM activities WHERE id = ?1")?;
+    type Key = Option<(i64, String, u32)>;
+    let mut keyed: Vec<(Key, &str)> = Vec::with_capacity(owed.len());
+    for section in owed {
+        let mut earliest: Key = None;
+        for ride in &section.activity_ids {
+            let Some(start) = date
+                .query_row([ride], |row| row.get::<_, Option<i64>>(0))
+                .optional()?
+                .flatten()
+            else {
+                continue;
+            };
+            let place = section
+                .activity_portions
+                .iter()
+                .filter(|p| &p.activity_id == ride)
+                .map(|p| p.start_index)
+                .min()
+                .unwrap_or(0);
+            let key = (start, ride.clone(), place);
+            if earliest.as_ref().is_none_or(|best| key < *best) {
+                earliest = Some(key);
+            }
+        }
+        keyed.push((earliest, section.id.as_str()));
+    }
+    keyed.sort_by(|a, b| (a.0.is_none(), &a.0, a.1).cmp(&(b.0.is_none(), &b.0, b.1)));
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO section_numbers (section_id, number)
+         VALUES (?1, (SELECT COALESCE(MAX(number), 0) + 1 FROM section_numbers))",
+    )?;
+    for (_, id) in keyed {
+        insert.execute([id])?;
+    }
+    Ok(())
+}
+
 /// The label a section with no name of its own is shown under.
 pub(crate) fn numbered_label(section_word: &str, number: u32) -> String {
     format!("{section_word} {number}")

@@ -88,7 +88,9 @@ share_ride() {
     echo "restore-backup-run: the media store never listed $file" >&2
     exit 1
   }
-  adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t application/gpx+xml \
+  # The read grant covers the intent's data, and an EXTRA_STREAM sent from the shell carries none.
+  adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND \
+    -d "content://media/external/file/$id" -t application/gpx+xml \
     --eu android.intent.extra.STREAM "content://media/external/file/$id" --grant-read-uri-permission >/dev/null
   sleep 8
 }
@@ -97,7 +99,8 @@ mkdir -p screenshots
 flow() {
   name=$1
   shift
-  scripts/with-maestro.sh test -e "APP_ID=$pkg" "$@" ".maestro/$name.yaml" >"$work/$name.log" 2>&1 || {
+  scripts/with-maestro.sh test --debug-output "$work/debug-$name" -e "APP_ID=$pkg" "$@" \
+    ".maestro/$name.yaml" >"$work/$name.log" 2>&1 || {
     cat "$work/$name.log" >&2
     echo "restore-backup-run: $name failed" >&2
     exit 1
@@ -113,7 +116,10 @@ while [ "$n" -le "$rides" ]; do
 done
 
 flow restore-backup-seal -e "WEBDAV_URL=$url" -e "WEBDAV_USER=$user" -e "WEBDAV_PASS=$pass"
-key=$(sed -n 's/.*recovery key //p' "$work/restore-backup-seal.log" | tail -n 1 | tr -d '\r')
+# Maestro logs the line that prints the key as well as the key, so only the key's own shape is read.
+# Its last group can be short.
+key=$(grep -rhE 'recovery key ' "$work/debug-restore-backup-seal" "$work/restore-backup-seal.log" | tr -d '\r' |
+  sed -nE 's/.*recovery key ([0-9A-Z]{4}( [0-9A-Z]{4})+( [0-9A-Z]{1,3})?).*/\1/p' | tail -n 1)
 [ -n "$key" ] || {
   echo "restore-backup-run: the seal flow logged no recovery key" >&2
   exit 1

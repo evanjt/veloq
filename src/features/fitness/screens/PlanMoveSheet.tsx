@@ -21,7 +21,7 @@ import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { formatShortDateWithWeekday } from '@/shared/format/format';
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
-import { Button, PressTarget, SheetActions, SheetHeader, Stack, Txt } from '@/shared/ui';
+import { Button, SheetActions, SheetHeader, Stack, ToggleButton, Txt } from '@/shared/ui';
 import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { layout, spacing } from '@/theme';
 
@@ -131,30 +131,25 @@ export function PlanMoveSheet() {
               onPress={() => setWeek(shiftWeek(week, 1))}
             />
           </Stack>
-          {(weeks ? [] : days).map((day) => {
-            const on = copying ? picked.includes(day) : moveHere === day;
-            return (
-              <PressTarget
+          <Stack row wrap gap="sm">
+            {(weeks ? [] : days).map((day) => (
+              <ToggleButton
                 key={day}
                 testID={`plan-move-day-${day}`}
-                accessibilityRole={copying ? 'checkbox' : 'radio'}
-                accessibilityState={{ checked: on }}
+                label={formatShortDateWithWeekday(day)}
+                selected={copying ? picked.includes(day) : moveHere === day}
                 onPress={() => (copying ? toggle(day) : setMoveDay(day))}
-              >
-                <Txt role={on ? 'bodyBold' : 'body'}>{formatShortDateWithWeekday(day)}</Txt>
-              </PressTarget>
-            );
-          })}
-          {copying || weeks || (seriesMove && line?.day != null) ? null : (
-            <PressTarget
-              testID="plan-move-any"
-              accessibilityRole="radio"
-              accessibilityState={{ checked: moveHere == null }}
-              onPress={() => setMoveDay(null)}
-            >
-              <Txt role={moveHere == null ? 'bodyBold' : 'body'}>{t('weekPlan.anyDay')}</Txt>
-            </PressTarget>
-          )}
+              />
+            ))}
+            {copying || weeks || (seriesMove && line?.day != null) ? null : (
+              <ToggleButton
+                testID="plan-move-any"
+                label={t('weekPlan.anyDay')}
+                selected={moveHere == null}
+                onPress={() => setMoveDay(null)}
+              />
+            )}
+          </Stack>
           {series ? (
             <SeriesScopeRow
               testID="plan-move-scope"

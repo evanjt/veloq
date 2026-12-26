@@ -37,9 +37,24 @@ tags:
 - tapOn:
     id: "backup-webdav-url"
 - inputText: ${WEBDAV_URL}
+# The http warning pushes the next fields under the keyboard.
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- scrollUntilVisible:
+    element:
+      id: "backup-webdav-username"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "backup-webdav-username"
 - inputText: ${WEBDAV_USER}
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- scrollUntilVisible:
+    element:
+      id: "backup-webdav-password"
+    direction: DOWN
+    centerElement: true
 - tapOn:
     id: "backup-webdav-password"
 - inputText: ${WEBDAV_PASS}
@@ -66,6 +81,32 @@ tags:
     visible: "Replace settings"
     timeout: 60000
 - tapOn: "Replace settings"
+# Signed out, the backup is held until the athlete signs in or starts without an account.
+- repeat:
+    while:
+      notVisible:
+        id: "login-start-without-account-button"
+    times: 10
+    commands:
+      - swipe:
+          start: 50%, 30%
+          end: 50%, 75%
+          duration: 400
+- tapOn:
+    id: "login-start-without-account-button"
+- extendedWaitUntil:
+    notVisible:
+      id: "login-start-without-account-button"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+# The start opens the system file picker over the app.
+- runFlow:
+    when:
+      notVisible:
+        id: "recovery-key-input|import-collection-screen|home-screen"
+    commands:
+      - back
 
 - extendedWaitUntil:
     visible:
@@ -78,6 +119,16 @@ tags:
     file: helpers/dismiss-keyboard.yaml
 - tapOn:
     id: "recovery-key-open"
+# The offer is a card on the feed, under the import page.
+- extendedWaitUntil:
+    notVisible:
+      id: "recovery-key-input"
+    timeout: 60000
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://"
+      TARGET: "home-screen"
 
 # The offer names the rides before anything is fetched.
 - extendedWaitUntil:

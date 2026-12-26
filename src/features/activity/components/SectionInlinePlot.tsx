@@ -630,7 +630,7 @@ export const SectionInlinePlot = memo(
                   drawnHeight={SECTION_CHANGE_LINE_HEIGHT}
                   accessibilityLabel={changeHeadline}
                 >
-                  <Txt role="caption" tone="secondary" numberOfLines={1} style={styles.changeLine}>
+                  <Txt role="caption" tone="secondary" fit style={styles.changeLine}>
                     {changeHeadline}
                   </Txt>
                 </Row>

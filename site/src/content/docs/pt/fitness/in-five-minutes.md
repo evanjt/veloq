@@ -3,7 +3,7 @@ title: Condicionamento em cinco minutos
 description: A aba Condicionamento, suas quatro páginas e a ideia que explica de quem é o número que você está vendo.
 sidebar:
   order: 2
-translatedFrom: 03c5f06898462946321bcda6efd0b1bcd316dabf
+translatedFrom: aacfcb1cb6d99daf5515c51a1d3348852b293a88
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx

@@ -90,6 +90,7 @@ type EngineEvent =
   | 'recordingsChanged'
   | 'uploadPermissionRefused'
   | 'requestBudgetChanged'
+  | 'jobsChanged'
   | 'remoteWrote'
   | 'remoteConnections';
 
@@ -1245,6 +1246,7 @@ class EngineClient implements DelegateHost {
       recordingsChanged: () => post('recordingsChanged'),
       uploadPermissionRefused: () => post('uploadPermissionRefused'),
       requestBudgetChanged: () => post('requestBudgetChanged'),
+      jobsChanged: () => post('jobsChanged'),
       // A linked browser changed a fact the phone shows. The kind is the
       // channel the screens that show it already follow, so they re-read on
       // that refresh. `remoteWrote` is for the link's own views, which name the

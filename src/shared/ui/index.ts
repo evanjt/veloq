@@ -81,6 +81,7 @@ export { Icon, hiddenFromScreenReader, type IconName, type IconProps } from './I
 export { TextSeparator } from './TextSeparator';
 export { secretReveal, type SecretReveal } from './secretReveal';
 export type { IconButtonProps } from './IconButton';
+export { StepArrow } from './StepArrow';
 export { Stepper, StepperControl, stepValue } from './Stepper';
 export type { StepperControlProps, StepperProps, StepperScale } from './Stepper';
 export { DatePicker } from './DatePicker';

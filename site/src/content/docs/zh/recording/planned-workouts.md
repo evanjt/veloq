@@ -3,7 +3,7 @@ title: 计划训练和路线
 description: 从你的 intervals.icu 日历开始一次训练，各个步骤如何运行，以及录制时如何跟随已保存的路线。
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ claims:
 Veloq 会在你开始时复制这份计划。如果你在录制中途去 intervals.icu 修改了训练，录制仍用它开始时的那份副本。完成的活动在上传时会与日历事件配对。
 
 ## 从每周计划的一行开始
+
+新的跑步、骑行或游泳行在保存前可以从 **{{label weekPlan.buildSteps}}** 取用步骤。修改已保存训练的步骤后，Veloq 会列出存有其副本的未来条目，每条配一个开关。打开需要同步修改的条目，然后点应用。点一次撤销即可全部恢复。你之后改过的副本和已经过去的日子不会列出。
 
 你自己每周计划里今天的训练和比赛，以及没有指定日期的那些，会列在日历训练的下方，同样带有 **{{label recording.startWithPlan}}**。备注、休假或目标是用来读的，不是用来开始的，所以它们不会出现。包含力量训练的一行，会从它自己的副本开始，那份副本是你把训练放到这一行上时取的，所以之后无论修改还是删除已保存的训练，都不会动到已经安排好的行。复制的训练会按它的组数开始，其他任何一行会开始一次对应运动的普通录制，或者你在同一类里选的那种运动，规则同上。保存时，活动会与这一行关联，已经录制过的行不会再次出现。放弃这次录制，这一行保持原样。除非你在 **{{label planReminder.pageTitle}}** 页面打开 **{{label planExchange.switch}}**，否则这一行只留在 Veloq 里。打开后，这一行会连同它的日期、运动、文字、时间、距离、步骤和备注一起发送，配对也可以一并发送。关闭时，上传只带上日历训练的编号，和以前一样。参见[交换计划](../../sources/exchanging-plans/)。
 

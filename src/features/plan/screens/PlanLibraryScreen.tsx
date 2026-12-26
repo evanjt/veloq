@@ -16,13 +16,22 @@ import {
   useWeekPlanVersion,
   weekOf,
 } from '@/features/fitness';
-import { useAthlete } from '@/shared/app';
+import { useAthlete, useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatShortDate } from '@/shared/format/format';
 import { engineErrorMessage } from '@/shared/native/engineError';
 import { formatLocalDate } from '@/shared/time/localDay';
-import { Button, EmptyState, PressTarget, SegmentedSwitch, Stack, Txt } from '@/shared/ui';
+import {
+  Button,
+  EmptyState,
+  NameText,
+  PressTarget,
+  SegmentedSwitch,
+  Stack,
+  textStyle,
+  Txt,
+} from '@/shared/ui';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { confirmAction } from '@/shared/ui/dialog';
 import { showNotice } from '@/shared/ui/Notice';
@@ -396,6 +405,7 @@ function LibraryRow({
   testID: string;
 }) {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const [open, setOpen] = useState(false);
   return (
     <MenuPopup
@@ -404,6 +414,7 @@ function LibraryRow({
       visible={open}
       onDismiss={() => setOpen(false)}
     >
+      {/* press-area: a library row whose hold opens its menu, which Row does not take */}
       <PressTarget
         testID={testID}
         accessibilityRole="button"
@@ -416,10 +427,8 @@ function LibraryRow({
         onLongPress={() => setOpen(true)}
         style={styles.row}
       >
-        <Txt role="bodyBold" numberOfLines={1}>
-          {title}
-        </Txt>
-        <Txt role="caption" tone="secondary" numberOfLines={1}>
+        <NameText style={textStyle('bodyBold', 'primary', isDark)}>{title}</NameText>
+        <Txt role="caption" tone="secondary" fit>
           {detail}
         </Txt>
       </PressTarget>

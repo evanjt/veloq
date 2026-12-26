@@ -441,6 +441,7 @@ impl Drop for CheckSlot {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&self.0);
+        crate::observer::jobs_changed();
     }
 }
 

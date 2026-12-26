@@ -3,7 +3,7 @@ title: Allenamenti pianificati e percorsi
 description: Avviare un allenamento dal tuo calendario intervals.icu, come girano i passi e seguire un percorso salvato mentre registri.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Apri **{{label recording.startActivity}}**. Gli allenamenti pianificati di oggi 
 Veloq copia il piano quando parti. Se a metà cambi l'allenamento in intervals.icu, la registrazione tiene la copia con cui è iniziata. L'attività finita viene abbinata all'evento del calendario quando viene caricata.
 
 ## Partire da una riga del tuo piano settimanale
+
+Una nuova riga di corsa, bici o nuoto può prendere i passi da **{{label weekPlan.buildSteps}}** prima di essere salvata. Se cambi i passi di un allenamento salvato, Veloq elenca le voci in arrivo che ne tengono una copia, ognuna con un interruttore. Attiva quelle che devono ricevere la modifica e premi applica. Un solo Annulla le rimette com'erano. Le copie che hai modificato nel frattempo e i giorni già passati non sono elencati.
 
 Le sessioni e le gare del tuo piano settimanale per oggi, e quelle senza giorno, sono elencate sotto gli allenamenti del calendario con lo stesso **{{label recording.startWithPlan}}**. Una nota, un tempo libero o un obiettivo è qualcosa da leggere, non da avviare, quindi non lo è mai. Una riga che contiene un allenamento di forza parte da una propria copia di esso, presa quando metti l'allenamento sulla riga, quindi cambiare o eliminare in seguito l'allenamento salvato non tocca mai una riga già pianificata. Una sessione copiata parte dalle sue serie e qualsiasi altra riga avvia una semplice registrazione del suo sport, o dello sport che hai scelto della stessa famiglia, come sopra. Quando salvi, l'attività viene unita alla riga, e una riga da cui hai già registrato non viene offerta di nuovo. Scartare la registrazione lascia la riga com'era. La riga resta in Veloq a meno che tu non accenda **{{label planExchange.switch}}** nella pagina **{{label planReminder.pageTitle}}**. Con l'interruttore acceso, la riga viene inviata con il suo giorno, sport, parole, ora, distanza, passi e nota, e può andare anche l'abbinamento. Con l'interruttore spento, col caricamento va solo il numero di un allenamento del calendario, come prima. Vedi [scambiare i piani](../../sources/exchanging-plans/).
 

@@ -1,6 +1,5 @@
 {
   "src/features/activity/components/ActivityDetailCard.tsx": 1,
-  "src/features/fitness/components/sections/WeekPlanCard.tsx": 3,
   "src/features/fitness/screens/PlanFillSheet.tsx": 1,
   "src/features/recording/components/StrengthFocusView.tsx": 1,
   "src/features/recording/components/StrengthLiveHeader.tsx": 1,

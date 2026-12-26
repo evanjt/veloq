@@ -39,6 +39,8 @@ impl Drop for RegroupClaim {
     fn drop(&mut self) {
         REGROUP_SLOT.0.lock_recover().remove(&self.0);
         REGROUP_SLOT.1.notify_all();
+        // The regroup's own `GroupsChanged` can come before this claim drops.
+        crate::observer::jobs_changed();
     }
 }
 

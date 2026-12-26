@@ -206,6 +206,8 @@ impl JobSlot {
 impl Drop for JobSlot {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
+        // After the flag, so the list the announcement wakes reads the job done.
+        crate::observer::jobs_changed();
     }
 }
 

@@ -13,9 +13,9 @@ import {
   ICON_BUTTON_GAP,
   IconButton,
   ScreenSafeAreaView,
-  PressTarget,
   useBottomClearance,
   Spinner,
+  ToggleButton,
 } from '@/shared/ui';
 import { selectedChipPaint } from '@/shared/ui/Button';
 import { Stack as UiStack } from '@/shared/ui/Stack';
@@ -270,8 +270,7 @@ function RecordScreenContent() {
   const planRowSport = (planned: string) => planStartSport(chosenSport, toActivityType(planned));
   const sportNameOf = (type: ActivityType) => t(`activityTypes.${type}` as never, type) as string;
 
-  const chipPaint = selectedChipPaint(isDark);
-  const chipPalette = isDark ? darkColors : colors;
+  const chipInk = selectedChipPaint(isDark).ink;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
@@ -462,31 +461,19 @@ function RecordScreenContent() {
             <UiStack row align="stretch" gap="xs" testID="record-sport-row" style={styles.chipRow}>
               {chips.map((type) => {
                 const selected = type === sport;
-                const name = sportNameOf(type);
                 return (
-                  <PressTarget
+                  <ToggleButton
                     key={type}
                     testID={`record-type-${type}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={name}
-                    accessibilityState={{ selected }}
-                    fade={false}
+                    label={sportNameOf(type)}
+                    size="md"
+                    selected={selected}
                     onPress={() => setChosenSport(type)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? chipPaint.fill : chipPalette.fillNeutral,
-                        borderColor: selected ? chipPaint.outline : 'transparent',
-                      },
-                    ]}
-                  >
-                    <SportIcon
-                      type={type}
-                      size={iconSize.md}
-                      color={selected ? chipPaint.ink : sportMarkColour(type, isDark)}
-                      ground={selected ? chipPaint.fill : chipPalette.fillNeutral}
-                    />
-                  </PressTarget>
+                    // The sport's own colour is part of how its chip is told apart.
+                    icon={{ sport: type, ink: selected ? chipInk : sportMarkColour(type, isDark) }}
+                    iconOnly
+                    style={styles.chip}
+                  />
                 );
               })}
             </UiStack>
@@ -745,11 +732,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
-    minHeight: layout.minTapTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: layout.borderRadiusMd,
-    borderWidth: stroke.one,
   },
   startButton: {
     flexShrink: 0,

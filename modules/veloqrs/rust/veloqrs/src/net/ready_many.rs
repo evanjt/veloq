@@ -287,6 +287,7 @@ pub(crate) fn start(ids: Vec<String>) -> Result<(), String> {
                 crate::observer::notify(crate::observer::Announcement::SyncProgress);
             })
             .await;
+        crate::observer::jobs_changed();
     });
     Ok(())
 }

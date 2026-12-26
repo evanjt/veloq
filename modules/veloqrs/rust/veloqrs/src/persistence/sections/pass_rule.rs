@@ -42,10 +42,13 @@ impl RecountRunning {
 
 impl Drop for RecountRunning {
     fn drop(&mut self) {
-        let mut running = RECOUNTING.lock_recover();
-        if let Some(at) = running.iter().position(|path| *path == self.0) {
-            running.swap_remove(at);
+        {
+            let mut running = RECOUNTING.lock_recover();
+            if let Some(at) = running.iter().position(|path| *path == self.0) {
+                running.swap_remove(at);
+            }
         }
+        crate::observer::jobs_changed();
     }
 }
 

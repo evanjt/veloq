@@ -168,10 +168,10 @@ function PlanAssignScreen() {
                 onPress={() => void choose(row)}
               >
                 <Stack gap="xs" style={styles.cell}>
-                  <Txt role="bodyBold" numberOfLines={1}>
+                  <Txt role="bodyBold" fit>
                     {title}
                   </Txt>
-                  <Txt role="caption" tone="secondary" numberOfLines={1}>
+                  <Txt role="caption" tone="secondary" fit>
                     {' '}
                   </Txt>
                 </Stack>
@@ -195,10 +195,10 @@ function PlanAssignScreen() {
               onPress={() => toggle(key)}
             >
               <Stack gap="xs" style={styles.cell}>
-                <Txt role="bodyBold" numberOfLines={1}>
+                <Txt role="bodyBold" fit>
                   {title}
                 </Txt>
-                <Txt role="caption" tone="secondary" numberOfLines={1}>
+                <Txt role="caption" tone="secondary" fit>
                   {`${activity.name} \u00B7 ${figures}`}
                 </Txt>
               </Stack>

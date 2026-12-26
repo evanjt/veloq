@@ -368,11 +368,15 @@ const BADGE_OWNERS = new Set(['src/shared/ui/Badge.tsx', 'src/shared/ui/Floating
  * shape's own half-extents and no line is stroked, so no stroke token applies.
  */
 /**
- * The file that derives the widget palette. A codegen script runs it outside the
- * React Native runtime, so it reads the two pure theme modules directly and not
- * the index, which pulls in the native component library.
+ * The files that run outside the React Native runtime, so they read the pure
+ * theme modules directly and not the index, which pulls in the native component
+ * library: the widget palette, which a codegen script derives, and the map
+ * icons, which the Connect web page bundles.
  */
-const THEME_MODULE_OWNERS = new Set(['src/shared/theme/widgetTheme.ts']);
+const THEME_MODULE_OWNERS = new Set([
+  'src/shared/theme/widgetTheme.ts',
+  'src/features/maps/lib/mapIcons.ts',
+]);
 
 const BORDER_SHAPE_OWNERS = new Set(['src/shared/ui/CompassArrow.tsx']);
 

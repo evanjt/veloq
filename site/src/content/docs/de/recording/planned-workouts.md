@@ -3,7 +3,7 @@ title: Geplantes Training und Routen
 description: Ein Training aus deinem intervals.icu-Kalender starten, wie die Schritte ablaufen und wie du beim Aufzeichnen einer gespeicherten Route folgst.
 sidebar:
   order: 4
-translatedFrom: bd5894a931e3df04435a71c0cd08a8af2fda2f12
+translatedFrom: 23049c78fc949a0acd8c50a158b32f59358ac15b
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -52,6 +52,8 @@ Wenn du dein Training in intervals.icu planst, kann Veloq den Plan für dich sta
 Veloq kopiert den Plan, wenn du startest. Änderst du das Training in intervals.icu mittendrin, behält die Aufzeichnung die Kopie, mit der sie begonnen hat. Die fertige Aktivität wird beim Hochladen dem Kalendereintrag zugeordnet.
 
 ## Aus einer Zeile deines Wochenplans starten
+
+Eine neue Lauf-, Rad- oder Schwimmzeile kann Schritte aus **{{label weekPlan.buildSteps}}** übernehmen, bevor sie gespeichert wird. Änderst du die Schritte eines gespeicherten Trainings, listet Veloq die kommenden Einträge mit einer Kopie davon auf, jeden mit einem Schalter. Schalte die ein, die die Änderung übernehmen sollen, und tippe auf Anwenden. Ein einziges Rückgängig stellt sie wieder her. Kopien, die du inzwischen bearbeitet hast, und schon vergangene Tage stehen nicht in der Liste.
 
 Die Einheiten und Rennen deines eigenen Wochenplans für heute und die, die auf keinem Tag stehen, werden unter dem Kalendertraining mit demselben **{{label recording.startWithPlan}}** aufgelistet. Eine Notiz, eine Auszeit oder ein Ziel liest man und startet man nicht, darum steht es nie dort. Eine Zeile mit einem Krafttraining startet mit ihrer eigenen Kopie davon, die beim Einplanen entstanden ist. Änderst oder löschst du das gespeicherte Training später, bleibt eine schon geplante Zeile unberührt. Eine kopierte Einheit startet mit ihren Sätzen, und jede andere Zeile startet eine schlichte Aufzeichnung ihrer Sportart oder der Sportart aus derselben Familie, die du gewählt hast, wie oben. Wenn du speicherst, wird die Aktivität mit der Zeile verbunden, und eine Zeile, aus der schon aufgezeichnet wurde, wird nicht noch einmal angeboten. Verwirfst du die Aufzeichnung, bleibt die Zeile, wie sie war. Die Zeile bleibt in Veloq, es sei denn, du schaltest **{{label planExchange.switch}}** auf der Seite **{{label planReminder.pageTitle}}** ein. Ist er an, wird die Zeile mit Tag, Sportart, Worten, Zeit, Distanz, Schritten und Notiz gesendet, und die Zuordnung kann mitgehen. Ist er aus, geht wie zuvor nur die Nummer eines Kalendertrainings mit dem Upload. Siehe [Pläne austauschen](../../sources/exchanging-plans/).
 

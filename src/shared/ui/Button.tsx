@@ -256,6 +256,7 @@ export function Button({
     console.error(`[MidWordBreak] button label "${label}" broke inside "${word}"`);
   };
   const glyphSize = GLYPH_SIZE[size];
+  const hasSibling = icon !== undefined || expanded !== undefined || opensMenu;
   // A destructive button acts on press, so it carries the weight of the act itself.
   const handlePress =
     variant === 'destructive' && !opensConfirm
@@ -297,7 +298,7 @@ export function Button({
         row
         gap="xs"
         testID={testID ? `${testID}-content` : undefined}
-        style={loading ? styles.hidden : undefined}
+        style={[styles.content, loading && styles.hidden]}
       >
         {icon !== undefined ? (
           <Glyph glyph={icon} size={glyphSize} color={skin.color} />
@@ -310,7 +311,7 @@ export function Button({
           {...(dense ? { maxFontSizeMultiplier: DENSE_TEXT_SCALE } : {})}
           style={[
             size === 'md' ? styles.labelMd : styles.labelSm,
-            styles.label,
+            hasSibling ? styles.labelBeside : styles.label,
             { color: skin.color },
           ]}
         >
@@ -392,6 +393,11 @@ export interface ToggleButtonProps {
   onPress?: (() => void) | undefined;
   /** Drawn in the label's ink at the size's icon rung, as on `Button`. */
   icon?: ButtonGlyph;
+  /**
+   * The icon alone stands for the option, for a row whose glyphs tell its options apart. The label
+   * is still what a screen reader reads.
+   */
+  iconOnly?: boolean;
   selected?: boolean;
   disabled?: boolean;
   size?: ChipSize;
@@ -456,6 +462,7 @@ export function ToggleButton({
   label,
   onPress,
   icon,
+  iconOnly = false,
   selected = false,
   disabled = false,
   size = 'sm',
@@ -562,23 +569,25 @@ export function ToggleButton({
         {icon !== undefined ? (
           <Glyph glyph={icon} size={GLYPH_SIZE[size]} color={labelInk} />
         ) : null}
-        <FitText
-          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-          testID={testID ? `${testID}-label` : undefined}
-          style={[styles.chipLabel, { color: labelInk }]}
-        >
-          {label}
-          {count !== undefined && (
-            <Text
-              maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-              testID={testID ? `${testID}-count` : undefined}
-              style={[styles.chipCount, { color: labelInk }]}
-            >
-              {' '}
-              {count}
-            </Text>
-          )}
-        </FitText>
+        {iconOnly && icon !== undefined ? null : (
+          <FitText
+            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+            testID={testID ? `${testID}-label` : undefined}
+            style={[styles.chipLabel, { color: labelInk }]}
+          >
+            {label}
+            {count !== undefined && (
+              <Text
+                maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                testID={testID ? `${testID}-count` : undefined}
+                style={[styles.chipCount, { color: labelInk }]}
+              >
+                {' '}
+                {count}
+              </Text>
+            )}
+          </FitText>
+        )}
         {expanded !== undefined ? (
           <DisclosureChevron expanded={expanded} size={glyphSize} color={labelInk} />
         ) : null}
@@ -714,9 +723,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // A label wraps and the button grows at large text sizes rather than cutting
-  // its words; shrinking inside the row is what lets it wrap beside an icon.
+  // A label alone wraps against the button's own width, never against a shrink share: a share one
+  // sub-pixel under the measured text dropped the last word out of the button.
+  content: {
+    maxWidth: '100%',
+  },
   label: {
+    textAlign: 'center',
+  },
+  // Beside a glyph the label shrinks, which is what lets it wrap at large text sizes.
+  labelBeside: {
     flexShrink: 1,
     textAlign: 'center',
   },

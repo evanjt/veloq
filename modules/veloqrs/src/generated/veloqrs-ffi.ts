@@ -944,6 +944,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_engineobserver_jobs_changed(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_engineobserver_remote_wrote(
     uniffiSelf: bigint,
     kind: Uint8Array,
@@ -3432,6 +3436,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_recordings_changed(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_upload_permission_refused(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_request_budget_changed(): number;
+  ubrn_uniffi_veloqrs_checksum_method_engineobserver_jobs_changed(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_wrote(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_remote_connections_changed(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_answer_plan_entry(): number;
@@ -4058,9 +4063,12 @@ type UniffiCallbackInterfaceVeloqrsEngineObserverMethod19 = (
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod20 = (
   uniffiHandle: bigint,
-  kind: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod21 = (
+  uniffiHandle: bigint,
+  kind: Uint8Array,
+) => UniffiResult<void>;
+type UniffiCallbackInterfaceVeloqrsEngineObserverMethod22 = (
   uniffiHandle: bigint,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceCloneVeloqrsEngineObserver = (
@@ -4092,8 +4100,9 @@ export type UniffiVTableCallbackInterfaceVeloqrsEngineObserver = {
   recordings_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod17;
   upload_permission_refused: UniffiCallbackInterfaceVeloqrsEngineObserverMethod18;
   request_budget_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod19;
-  remote_wrote: UniffiCallbackInterfaceVeloqrsEngineObserverMethod20;
-  remote_connections_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod21;
+  jobs_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod20;
+  remote_wrote: UniffiCallbackInterfaceVeloqrsEngineObserverMethod21;
+  remote_connections_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod22;
 };
 
 // UniffiRustFutureContinuationCallback is generated as part of the component interface's

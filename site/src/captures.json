@@ -1335,8 +1335,8 @@
     }
   },
   "fitness-calendar": {
-    "sha": "fb46db4ebf",
-    "build": "fb46db4ebf+705da091",
+    "sha": "a1b1b303d5",
+    "build": "a1b1b303d5+25cbeef6",
     "theme": "light",
     "walk": {
       "steps": [
@@ -1347,14 +1347,18 @@
         {
           "tap": "tab-calendar",
           "label": "fitnessScreen.places.calendar"
+        },
+        {
+          "scroll": "week-plan-card"
         }
       ],
       "route": "fitness"
     },
     "sources": {
       "src/app/(tabs)/fitness/index.tsx": "2d0ca924acddc5b643669c560a32f283cb39f39a",
-      "src/i18n/locales/en-GB.json": "5feb08c18317040a1a1c9f972d52a616e2a91008",
-      "src/shared/app/screenHeaders.ts": "41ce811a109a85ff0e8534fc906cc4cc288f17f5",
+      "src/features/fitness/components/sections/WeekPlanCard.tsx": "ff836a5466de921c3b96a3f30a46d26690551105",
+      "src/i18n/locales/en-GB.json": "5095b7677abfbb0bff7a7cfef65b719216503660",
+      "src/shared/app/screenHeaders.ts": "78cb63f916bdd29f632bb812f58b27cdcc96b47e",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609",
       "src/shared/ui/SwipeableTabs.tsx": "86901f43b836c3c85278186fbb6e13d784111568"
     },
@@ -1367,7 +1371,7 @@
     "picture": "site/src/assets/walks/fitness-calendar.png",
     "dark": {
       "picture": "site/src/assets/walks/fitness-calendar--dark.png",
-      "build": "fb46db4ebf+705da091",
+      "build": "a1b1b303d5+25cbeef6",
       "bounds": {
         "left": 0,
         "top": 0,
@@ -1416,8 +1420,8 @@
     }
   },
   "fitness-plan": {
-    "sha": "fb46db4ebf",
-    "build": "fb46db4ebf+705da091",
+    "sha": "a1b1b303d5",
+    "build": "a1b1b303d5+25cbeef6",
     "theme": "light",
     "walk": {
       "steps": [
@@ -1440,8 +1444,8 @@
       "src/app/plan.tsx": "3038bdf48e90cf65ef9f504a502f4d5d00060f63",
       "src/features/fitness/components/FitnessHeaderMenu.tsx": "0a11fcffd28d1e2a863d6886a3b24f1bb9da6505",
       "src/features/recording/components/StrengthExerciseCard.tsx": "42431045a2e6a7d99f41746f449124e10498b6e7",
-      "src/i18n/locales/en-GB.json": "5feb08c18317040a1a1c9f972d52a616e2a91008",
-      "src/shared/app/screenHeaders.ts": "41ce811a109a85ff0e8534fc906cc4cc288f17f5",
+      "src/i18n/locales/en-GB.json": "5095b7677abfbb0bff7a7cfef65b719216503660",
+      "src/shared/app/screenHeaders.ts": "78cb63f916bdd29f632bb812f58b27cdcc96b47e",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
@@ -1453,7 +1457,7 @@
     "picture": "site/src/assets/walks/fitness-plan.png",
     "dark": {
       "picture": "site/src/assets/walks/fitness-plan--dark.png",
-      "build": "fb46db4ebf+705da091",
+      "build": "a1b1b303d5+25cbeef6",
       "bounds": {
         "left": 0,
         "top": 0,
