@@ -1348,6 +1348,7 @@ describe('BackgroundJobPage', () => {
         retired: 0,
         failed: 0,
         countsOwed: false,
+        phases: [],
       },
       ...(startedAt === undefined ? {} : { durationMs: finishedAt - startedAt }),
     });
@@ -1422,6 +1423,7 @@ describe('BackgroundJobPage', () => {
         retired: 0,
         failed: 0,
         countsOwed: false,
+        phases: [],
         ...over,
       },
       durationMs: 100_000,
@@ -1476,6 +1478,7 @@ describe('BackgroundJobPage', () => {
           changed: 18,
           retired: 0,
           failed: 2,
+          phases: [],
           endedBecause: new FfiRunEnd.DayShareSpent(),
           left: 40,
           countsOwed: false,
@@ -1647,6 +1650,7 @@ describe('BackgroundJobPage', () => {
         retired: 0,
         failed: 0,
         countsOwed: false,
+        phases: [],
       },
       ...(durationMs === undefined ? {} : { durationMs }),
     });

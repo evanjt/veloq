@@ -229,6 +229,9 @@ pub struct Table {
     /// that has not said, which `every_table_declares_an_owner` refuses; a
     /// table no link read reads says `feeds_none`.
     pub feeds: Option<&'static [Feed]>,
+    /// A column and the value that marks a row as the library's own
+    /// bookkeeping, which no linked read shows, so writing it marks nothing.
+    pub feeds_unless: Option<(&'static str, &'static str)>,
     /// The line of a loss report this table's unread rows count on, when the
     /// class alone does not say. See `Table::loss`.
     pub loss: Option<Loss>,
@@ -263,6 +266,17 @@ impl Table {
         self
     }
 
+    const fn feeds_unless(
+        mut self,
+        feeds: &'static [Feed],
+        column: &'static str,
+        value: &'static str,
+    ) -> Table {
+        self.feeds = Some(feeds);
+        self.feeds_unless = Some((column, value));
+        self
+    }
+
     const fn feeds_none(self) -> Table {
         self.feeds(&[])
     }
@@ -276,6 +290,7 @@ const fn t(name: &'static str, class: TableClass, reason: &'static str) -> Table
         record_part: None,
         claimed_when: None,
         feeds: None,
+        feeds_unless: None,
         loss: None,
         unrefillable: false,
     }
@@ -294,6 +309,7 @@ const fn mixed(
         record_part: Some(record_part),
         claimed_when: None,
         feeds: None,
+        feeds_unless: None,
         loss: None,
         unrefillable: false,
     }
@@ -312,6 +328,7 @@ const fn claimed(
         record_part: None,
         claimed_when: Some(claimed_when),
         feeds: None,
+        feeds_unless: None,
         loss: None,
         unrefillable: false,
     }
@@ -325,13 +342,13 @@ static TABLES: &[Table] = &[
     t(
         "link_clock",
         Meta,
-        "the change feed's epoch and revision, one row; the epoch changes whenever the library is replaced whole",
+        "the change feed's epoch, its revision and whether a browser is linked, one row; the epoch changes whenever the library is replaced whole or the first browser links",
     )
     .feeds_none(),
     t(
         "link_marks",
         Meta,
-        "what changed at which revision, a mark per domain and per item, with the items removed; a backup and an export never carry it, and a sign-out removes the item marks, which name the library that went, and keeps the domain marks",
+        "what changed at which revision, a mark per domain and per item, with the items removed, written only while a browser is linked; a backup and an export never carry it, and removing the last browser, as a sign-out does, removes every mark",
     )
     .feeds_none(),
     t(
@@ -1093,7 +1110,11 @@ static TABLES: &[Table] = &[
         "settings",
         Meta,
         "the store's own configuration, less the athlete id and detector keys a clear takes",
-    ).feeds(&[domain(Settings)]),
+    ).feeds_unless(
+        &[domain(Settings)],
+        "key",
+        crate::persistence::climb_bests::JUDGEMENT_OWED_KEY,
+    ),
     t("signatures", Derived, "computed from the tracks").feeds_none(),
     t(
         "activity_lines",

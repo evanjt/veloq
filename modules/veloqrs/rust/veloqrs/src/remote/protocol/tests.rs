@@ -3775,6 +3775,44 @@ fn restoring_a_merged_donor_hands_the_detected_kept_section_back_to_detection() 
     assert_eq!(superseded_by_of(&engine, "s1"), None);
 }
 
+/// Scenario: a merge is undone, the athlete then excludes the ride the merge
+/// carried on the kept section, deletes the donor and restores it again.
+///
+/// Expected behaviour: the second restore finds the donor's own deletion as
+/// its newest departure, not the merge undone before, so it leaves the kept
+/// section's exclusion standing.
+#[test]
+fn restoring_a_deleted_donor_leaves_the_kept_sections_own_exclusion() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let kept = create_a_section(&mut engine, 0, 40);
+    let donor = create_a_section(&mut engine, 5, 20);
+    engine
+        .set_section_exclusion(&donor, "r1", None, true)
+        .expect("exclude on the donor");
+
+    merge_then_restore(&mut engine, &kept, &donor);
+    assert_eq!(excluded_rows(&engine, &kept), 0);
+
+    engine
+        .set_section_exclusion(&kept, "r1", None, true)
+        .expect("exclude on the kept section");
+    assert!(excluded_rows(&engine, &kept) > 0);
+    let got = written(
+        &mut engine,
+        &format!(r#"{{"id":4,"method":"section.delete","params":{{"id":"{donor}"}}}}"#),
+    );
+    assert!(got.get("error").is_none(), "{got}");
+    assert!(!exists(&engine, &donor));
+
+    let got = written(
+        &mut engine,
+        &format!(r#"{{"id":5,"method":"section.restore","params":{{"id":"{donor}"}}}}"#),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+    assert!(exists(&engine, &donor));
+    assert!(excluded_rows(&engine, &kept) > 0);
+}
+
 /// Scenario: as above, with a drawn section that covers the whole detected
 /// one.
 ///
@@ -5235,6 +5273,9 @@ fn a_heart_rate_curve_over_a_pinned_window_is_stamped_with_its_end() {
 #[test]
 fn sync_changes_names_what_moved_since_a_revision_and_resets_another_epoch() {
     let mut engine = engine_with_rides();
+    // The feed is open while a browser is linked.
+    crate::persistence::linked_devices::add(&engine.db, "Desk", "fp-desk", None, 1)
+        .expect("link");
     let start = reply(
         &engine,
         r#"{"id":1,"method":"sync.changes","params":{"epoch":"","revision":0}}"#,

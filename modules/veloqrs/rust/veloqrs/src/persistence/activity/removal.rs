@@ -1182,8 +1182,8 @@ impl PersistentEngine {
         }
         // A copy of the library that went is not a copy of the next one, and
         // an item mark names an activity, section or route of the one that
-        // went. Those go last, since every delete above fed them; the domain
-        // marks name nothing and stay with the clock.
+        // went. Unlinking every browser above closed the feed and took the
+        // marks, and this holds the rule should a mark outlive that.
         tx.execute("DELETE FROM link_marks WHERE item <> ''", [])?;
         super::super::link_feed::mint_epoch(&tx)?;
         // The library that went took its id, and the empty one is another.

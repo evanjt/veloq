@@ -4430,6 +4430,7 @@
         "stopped": "已被停止",
         "appClosed": "运行期间应用已关闭",
         "outOfReach": "部分项目无法获取",
+        "storageFull": "为地图预留的存储空间已满",
         "error": "失败：{{reason}}",
         "unknown": "此次运行未记录"
       },

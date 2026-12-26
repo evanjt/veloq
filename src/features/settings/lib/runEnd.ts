@@ -12,6 +12,7 @@ const END_KEYS = {
   [FfiRunEnd_Tags.Stopped]: 'backgroundJobs.run.end.stopped',
   [FfiRunEnd_Tags.AppClosed]: 'backgroundJobs.run.end.appClosed',
   [FfiRunEnd_Tags.OutOfReach]: 'backgroundJobs.run.end.outOfReach',
+  [FfiRunEnd_Tags.StorageFull]: 'backgroundJobs.run.end.storageFull',
 } as const satisfies Record<Exclude<FfiRunEnd_Tags, FfiRunEnd_Tags.Error>, string>;
 
 /** Why a run ended, in a sentence. A run from before the engine kept it says so. */

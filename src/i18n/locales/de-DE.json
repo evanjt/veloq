@@ -4431,6 +4431,7 @@
         "stopped": "Er wurde angehalten",
         "appClosed": "Die App wurde während des Durchlaufs geschlossen",
         "outOfReach": "Einige Einträge sind nicht erreichbar",
+        "storageFull": "Der für Karten reservierte Speicher ist voll",
         "error": "Fehlgeschlagen: {{reason}}",
         "unknown": "Für diesen Durchlauf nicht erfasst"
       },

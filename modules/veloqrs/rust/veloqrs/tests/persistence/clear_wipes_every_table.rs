@@ -166,6 +166,12 @@ fn clear_wipes_every_table() {
         "clear() left rows behind, so the next athlete inherits them: {survived:?}"
     );
     for table in survivors() {
+        // The change feed's marks serve linked browsers, and a sign-out
+        // unlinks every one, which closes the feed and drops its marks.
+        if table == "link_marks" {
+            assert_eq!(count(&conn, table), 0, "a closed feed kept its marks");
+            continue;
+        }
         assert!(
             count(&conn, table) > 0,
             "{table} is meant to survive clear()"

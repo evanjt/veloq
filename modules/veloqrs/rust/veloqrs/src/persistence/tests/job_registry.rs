@@ -2860,7 +2860,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
             );
         },
         BackgroundJob::OfflineMap => |conn| {
-            crate::basemap::preseed::record_ground_run(
+            crate::basemap::preseed::record_map_run(
                 conn,
                 1_000,
                 12,
@@ -2868,6 +2868,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     fetched: 3,
                     ..Default::default()
                 },
+                crate::persistence::job_runs::RunPart::Ground,
             );
         },
         BackgroundJob::RouteGrouping => |conn| {
@@ -2883,6 +2884,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 &crate::persistence::regroup::GroupRun {
                     key,
                     started_at: 1_000,
+                    phases: Default::default(),
                 },
                 crate::persistence::regroup::GroupSave::Committed,
                 5,
@@ -2893,7 +2895,10 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 conn,
                 BackgroundJob::GpxExport,
                 1_000,
-                Ok(12),
+                Ok(crate::persistence::export::ArchiveWritten {
+                    items: 12,
+                    ..Default::default()
+                }),
             );
         },
         BackgroundJob::ActivityFigures => |conn| {

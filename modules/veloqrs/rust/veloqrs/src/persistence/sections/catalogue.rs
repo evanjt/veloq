@@ -1153,6 +1153,7 @@ impl PersistentEngine {
                     run.run.started_at,
                     key,
                     Some(&run.run.items(run.arrived)),
+                    None,
                 )?;
             }
             crate::persistence::job_runs::release_run_key(&tx)?;

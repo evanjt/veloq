@@ -13,8 +13,16 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::tables::Domain;
 use rusqlite::Connection;
 
-fn engine() -> PersistentEngine {
+/// A library with no browser linked, whose feed is closed.
+fn unlinked() -> PersistentEngine {
     PersistentEngine::in_memory().expect("in-memory engine")
+}
+
+/// A library with a browser linked, whose feed is open.
+fn engine() -> PersistentEngine {
+    let engine = unlinked();
+    link(&engine.db, "fp-desk");
+    engine
 }
 
 fn clock(db: &Connection) -> (String, i64) {
@@ -76,6 +84,148 @@ fn member(db: &Connection, section_id: &str, activity_id: &str) {
         [section_id, activity_id],
     )
     .expect("member");
+}
+
+/// Link a browser, which opens the feed: until one is linked no copy exists
+/// for the marks to serve.
+fn link(db: &Connection, fingerprint: &str) {
+    crate::persistence::linked_devices::add(db, "Desk", fingerprint, None, 1).expect("link");
+}
+
+fn total_changes(db: &Connection) -> i64 {
+    db.query_row("SELECT total_changes()", [], |row| row.get(0))
+        .expect("total changes")
+}
+
+/// Store an activity with ten section efforts, and count the rows written.
+fn store_with_efforts(engine: &mut PersistentEngine, id: &str) -> i64 {
+    let before = total_changes(&engine.db);
+    store(engine, id);
+    for n in 0..10 {
+        let section_id = format!("{id}-sec-{n}");
+        section(&engine.db, &section_id);
+        member(&engine.db, &section_id, id);
+    }
+    total_changes(&engine.db) - before
+}
+
+fn drop_feed_triggers(db: &Connection) {
+    let names: Vec<String> = db
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'
+             AND name LIKE 'link\\_feed\\_%' ESCAPE '\\'",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!names.is_empty());
+    for name in names {
+        db.execute_batch(&format!("DROP TRIGGER {name};")).unwrap();
+    }
+}
+
+fn marks_after(db: &Connection, revision: i64) -> i64 {
+    db.query_row(
+        "SELECT count(*) FROM link_marks WHERE revision > ?1",
+        [revision],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+/// The feed serves linked browsers, so a library none was ever linked to pays
+/// nothing for it, and a linked one pays one write a mark, however many rows
+/// a store writes that name the same item.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_unlinked_library_writes_no_mark_and_a_linked_one_writes_each_mark_once() {
+    let mut fed = unlinked();
+    let mut unfed = unlinked();
+    drop_feed_triggers(&unfed.db);
+
+    assert_eq!(
+        store_with_efforts(&mut fed, "act-1"),
+        store_with_efforts(&mut unfed, "act-1"),
+        "the feed wrote with no browser linked"
+    );
+    let marks: i64 = fed
+        .db
+        .query_row("SELECT count(*) FROM link_marks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(marks, 0);
+
+    link(&fed.db, "fp-desk");
+    link(&unfed.db, "fp-desk");
+    let before = settle(&fed.db);
+    let fed_writes = store_with_efforts(&mut fed, "act-2");
+    let unfed_writes = store_with_efforts(&mut unfed, "act-2");
+
+    assert_eq!(
+        fed_writes - unfed_writes,
+        marks_after(&fed.db, before.revision),
+        "a mark was written more than once"
+    );
+    let changes = since(&fed.db, before.revision);
+    assert_eq!(
+        domain_of(&changes, Domain::Activities).unwrap().items,
+        strings(&["act-2"])
+    );
+    let sections: Vec<String> = (0..10).map(|n| format!("act-2-sec-{n}")).collect();
+    assert_eq!(
+        domain_of(&changes, Domain::Sections).unwrap().items,
+        sections
+    );
+}
+
+/// A copy is kept only by a linked browser, so once the last one goes the
+/// marks name items nobody asks about, and a browser linked later starts from
+/// a full copy, since nothing was marked between.
+#[test]
+fn removing_the_last_browser_closes_the_feed_and_the_next_link_starts_a_new_copy() {
+    let mut engine = engine();
+    link(&engine.db, "fp-laptop");
+    store(&mut engine, "act-1");
+    let held = settle(&engine.db);
+    let id = |fingerprint: &str| -> String {
+        engine
+            .db
+            .query_row(
+                "SELECT id FROM linked_devices WHERE fingerprint = ?1",
+                [fingerprint],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap()
+            .to_string()
+    };
+
+    let laptop = id("fp-laptop");
+    crate::persistence::linked_devices::remove(&engine.db, &laptop).expect("remove one");
+    assert!(marks_after(&engine.db, -1) > 0, "a browser is still linked");
+
+    let desk = id("fp-desk");
+    crate::persistence::linked_devices::remove(&engine.db, &desk).expect("remove the last");
+    assert_eq!(marks_after(&engine.db, -1), 0);
+    store(&mut engine, "act-2");
+    assert_eq!(
+        marks_after(&engine.db, -1),
+        0,
+        "a closed feed marked a write"
+    );
+
+    link(&engine.db, "fp-desk");
+    let answer = changes_since(&engine.db, &held.epoch, held.revision).unwrap();
+    assert!(
+        answer.reset,
+        "a copy from before the closed spell was read as current"
+    );
+    store(&mut engine, "act-3");
+    let changes = since(&engine.db, answer.revision);
+    assert_eq!(
+        domain_of(&changes, Domain::Activities).unwrap().items,
+        strings(&["act-3"])
+    );
 }
 
 #[test]
@@ -447,6 +597,15 @@ fn removing_lapsed_links_sweeps_the_removal_marks_no_link_can_ask_for() {
         )
         .unwrap();
 
+    // A browser renewed at the sweep keeps the feed open.
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        "fp-laptop",
+        None,
+        1000 + LINK_TTL_SECS + 1,
+    )
+    .unwrap();
     crate::persistence::linked_devices::remove_lapsed(&engine.db, 1000 + LINK_TTL_SECS + 1)
         .unwrap();
 
@@ -478,6 +637,24 @@ fn the_migration_is_what_the_declarations_generate() {
         super::migration_sql(),
         "a table's feeds changed: the migration that made the feed is checksummed, so add a \
          migration that makes the triggers the declarations now call for and leave this one"
+    );
+}
+
+/// Write the migration while it is being made, with
+/// `UPDATE_LINK_FEED_MIGRATION=1 cargo test -p veloqrs --lib link_feed`.
+#[test]
+fn the_gate_migration_is_what_the_declarations_generate() {
+    let file = format!("src/migrations/{}", super::GATE_MIGRATION);
+    if std::env::var("UPDATE_LINK_FEED_MIGRATION").is_ok_and(|v| v == "1") {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&file);
+        std::fs::write(path, super::gate_migration_sql()).expect("write the migration");
+    }
+    let on_disk = include_str!("../../migrations/m20261225_200224_link_feed_gate.sql");
+    assert_eq!(
+        on_disk,
+        super::gate_migration_sql(),
+        "a table's feeds changed: {file} is checksummed, so add a migration that makes the \
+         triggers the declarations now call for and leave this one"
     );
 }
 

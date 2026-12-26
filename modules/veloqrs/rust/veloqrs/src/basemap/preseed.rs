@@ -595,6 +595,8 @@ pub fn seed_terrain_background(centres: Vec<(f64, f64)>) {
             return;
         }
         let Some(store) = super::store() else { return };
+        let started_at = crate::persistence::attempts::now_ms();
+        let install = crate::persistence::engine_install();
         let Some(pool_budget) = store.budget() else {
             return;
         };
@@ -632,6 +634,16 @@ pub fn seed_terrain_background(centres: Vec<(f64, f64)>) {
                 ""
             }
         );
+        let planned = u32::try_from(plan.len()).unwrap_or(u32::MAX);
+        let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+            record_map_run(
+                &engine.db,
+                started_at,
+                planned,
+                &outcome,
+                crate::persistence::job_runs::RunPart::Terrain,
+            );
+        });
         let _ = store.flush();
         if let Err(e) = store.enforce_budget() {
             log::warn!("[basemap] DEM pre-seed could not bring the store under its budget: {e}");
@@ -743,7 +755,13 @@ fn run_ground_pass() {
     );
     let planned = u32::try_from(plan.len()).unwrap_or(u32::MAX);
     let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
-        record_ground_run(&engine.db, started_at, planned, &outcome);
+        record_map_run(
+            &engine.db,
+            started_at,
+            planned,
+            &outcome,
+            crate::persistence::job_runs::RunPart::Ground,
+        );
     });
     // The pass pins as it goes, so the sidecars are already on disk. This
     // is for the read stamps the pins did not carry.
@@ -755,24 +773,26 @@ fn run_ground_pass() {
     }
 }
 
-/// Record a ground pass over `planned` tiles. Tiles past the byte budget are
-/// out of its reach; a tile the host would not answer is left for the next
-/// pass, which asks again.
-pub(crate) fn record_ground_run(
+/// Record a pass over `planned` tiles, of the ground or the terrain. Tiles
+/// past the byte budget are out of the storage set aside for maps, and the run
+/// keeps the bytes it stored. A tile the host would not answer is left for the
+/// next pass, which asks again.
+pub(crate) fn record_map_run(
     conn: &rusqlite::Connection,
     started_at: i64,
     planned: u32,
     outcome: &SeedOutcome,
+    part: crate::persistence::job_runs::RunPart,
 ) {
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+        BackgroundJob, FfiRunEnd, JobRun, RunDetail, RunOutcome, record_job_run_detail,
     };
     let ended_because = if outcome.cancelled {
         FfiRunEnd::Stopped
     } else if outcome.failed > 0 && crate::net::connectivity::is_offline() {
         FfiRunEnd::Offline
     } else if outcome.stopped_at_budget {
-        FfiRunEnd::OutOfReach
+        FfiRunEnd::StorageFull
     } else {
         FfiRunEnd::Finished
     };
@@ -783,7 +803,7 @@ pub(crate) fn record_ground_run(
     } else {
         RunOutcome::Partial
     };
-    record_job_run(
+    record_job_run_detail(
         conn,
         &JobRun {
             job: BackgroundJob::OfflineMap,
@@ -798,6 +818,7 @@ pub(crate) fn record_ground_run(
             left: Some(outcome.failed),
         },
         Some(started_at),
+        &RunDetail::part(part).with_bytes(outcome.bytes),
     );
 }
 
@@ -858,5 +879,32 @@ mod tests {
         slot.release();
         assert!(slot.begin());
         assert!(!slot.rerun_or_release());
+    }
+
+    /// Scenario: a pass stops at its byte budget with tiles stored.
+    /// Expected behaviour: the run keeps its bytes and its part, and ends on
+    /// the full storage rather than an unreachable item.
+    #[test]
+    fn a_pass_stopped_at_its_budget_keeps_its_bytes_and_ends_storage_full() {
+        use crate::persistence::PersistentEngine;
+        use crate::persistence::job_runs::{FfiRunEnd, RunOutcome, RunPart, job_run_history};
+        let engine = PersistentEngine::in_memory().unwrap();
+        let outcome = SeedOutcome {
+            fetched: 40,
+            kept: 2,
+            failed: 0,
+            bytes: 9_000_000,
+            stopped_at_budget: true,
+            cancelled: false,
+        };
+        record_map_run(&engine.db, 1_000, 90, &outcome, RunPart::Terrain);
+        let history = job_run_history(&engine.db, 5).unwrap();
+        let [entry] = history.as_slice() else {
+            panic!("one run, one row");
+        };
+        assert_eq!(entry.part, Some(RunPart::Terrain));
+        assert_eq!(entry.bytes, Some(crate::WholeNumber(9_000_000)));
+        assert_eq!(entry.outcome, RunOutcome::Partial);
+        assert_eq!(entry.ended_because, Some(FfiRunEnd::StorageFull));
     }
 }

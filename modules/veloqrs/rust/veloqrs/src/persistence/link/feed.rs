@@ -21,15 +21,25 @@
 //! when the tables are made and again by everything that replaces the library
 //! whole, and a read that asks with another epoch is told to drop its copy.
 //!
-//! The migration that makes the tables and the triggers is the output of
-//! [`migration_sql`], and a test regenerates it: a table that feeds a domain
-//! and has no trigger in the migration fails until a migration adds it.
+//! Only a linked browser keeps a copy, so the feed is open only while one is
+//! linked: `link_clock.linked` is set by the first browser linked and cleared
+//! with every mark by the last one removed, both by triggers on
+//! `linked_devices`, and the feed triggers write nothing while it is clear.
+//! Opening mints a new epoch, so a browser linked after a closed spell starts
+//! from a full copy and misses nothing the closed feed did not mark. A mark
+//! already at the next revision is left alone, so one store that writes many
+//! rows naming an item writes its mark once.
+//!
+//! The migration that made the tables and the first triggers is the output of
+//! [`migration_sql`], and the one that gated them is [`gate_migration_sql`].
+//! Tests regenerate both: a table that feeds a domain and has no trigger in a
+//! migration fails until a migration adds it.
 
 use std::fmt::Write;
 
 use rusqlite::{Connection, Result as SqlResult, params};
 
-use crate::persistence::tables::{Domain, Feed, declared_tables};
+use crate::persistence::tables::{Domain, Feed, Table, declared_tables};
 
 /// The prefix of every trigger the feed owns, so the schema can be asked how
 /// many of them it holds.
@@ -90,11 +100,29 @@ const HEADER: &str = "-- The library's change feed. `link_clock` holds the epoch
 -- from the feeds each table declares in `persistence/tables.rs`.
 ";
 
-fn domain_mark(domain: Domain) -> String {
+/// The trigger body a generator writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Body {
+    /// The body the feed was made with, which the migration that made it
+    /// holds: every write marks, and every row rewrites the marks it names.
+    Shipped,
+    /// Nothing is marked while no browser is linked, and a mark already at
+    /// the next revision is left as it is.
+    Gated,
+}
+
+/// Whether the feed is open, read by a gated trigger before it writes.
+const OPEN: &str = "(SELECT linked FROM link_clock)";
+
+fn domain_mark(domain: Domain, body: Body) -> String {
+    let guard = match body {
+        Body::Shipped => "",
+        Body::Gated => "\n    WHERE link_marks.revision IS NOT excluded.revision",
+    };
     format!(
         "    INSERT INTO link_marks (domain, item, revision)
     SELECT '{}', '', revision + 1 FROM link_clock WHERE true
-    ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision;\n",
+    ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision{guard};\n",
         domain.name()
     )
 }
@@ -108,7 +136,14 @@ enum Presence {
     Removed,
 }
 
-fn item_mark(feed: &Feed, column: &str, row: &str, presence: Presence, guard: &str) -> String {
+fn item_mark(
+    feed: &Feed,
+    column: &str,
+    row: &str,
+    presence: Presence,
+    guard: &str,
+    body: Body,
+) -> String {
     let (gone, gone_at, update) = match (feed.owns, presence) {
         (false, _) => ("0", "NULL", "revision = excluded.revision"),
         (true, Presence::Stored) => (
@@ -122,22 +157,31 @@ fn item_mark(feed: &Feed, column: &str, row: &str, presence: Presence, guard: &s
             "revision = excluded.revision, gone = 1, gone_at = excluded.gone_at",
         ),
     };
+    // A describing table never moves `gone`, so only the revision can differ.
+    let unchanged = match (body, feed.owns) {
+        (Body::Shipped, _) => "",
+        (Body::Gated, false) => "\n    WHERE link_marks.revision IS NOT excluded.revision",
+        (Body::Gated, true) => {
+            "\n    WHERE link_marks.revision IS NOT excluded.revision
+       OR link_marks.gone IS NOT excluded.gone"
+        }
+    };
     format!(
         "    INSERT INTO link_marks (domain, item, revision, gone, gone_at)
     SELECT '{domain}', CAST({row}.{column} AS TEXT), revision + 1, {gone}, {gone_at}
     FROM link_clock WHERE {row}.{column} IS NOT NULL{guard}
-    ON CONFLICT (domain, item) DO UPDATE SET {update};\n",
+    ON CONFLICT (domain, item) DO UPDATE SET {update}{unchanged};\n",
         domain = feed.domain.name(),
     )
 }
 
-fn domain_marks(feeds: &[Feed]) -> String {
+fn domain_marks(feeds: &[Feed], body: Body) -> String {
     let mut seen: Vec<Domain> = Vec::new();
     let mut sql = String::new();
     for feed in feeds {
         if !seen.contains(&feed.domain) {
             seen.push(feed.domain);
-            sql.push_str(&domain_mark(feed.domain));
+            sql.push_str(&domain_mark(feed.domain, body));
         }
     }
     sql
@@ -145,7 +189,7 @@ fn domain_marks(feeds: &[Feed]) -> String {
 
 /// The item marks of one row. With `moved` the marks are for the row an update
 /// left, and only where the column that names the item changed.
-fn item_marks(feeds: &[Feed], row: &str, presence: Presence, moved: bool) -> String {
+fn item_marks(feeds: &[Feed], row: &str, presence: Presence, moved: bool, body: Body) -> String {
     let mut sql = String::new();
     for feed in feeds {
         let Some(column) = feed.item else { continue };
@@ -154,84 +198,212 @@ fn item_marks(feeds: &[Feed], row: &str, presence: Presence, moved: bool) -> Str
         } else {
             String::new()
         };
-        sql.push_str(&item_mark(feed, column, row, presence, &guard));
+        sql.push_str(&item_mark(feed, column, row, presence, &guard, body));
     }
     sql
 }
 
-/// The three triggers of one table, as `CREATE TRIGGER IF NOT EXISTS`
-/// statements, or nothing for a table that feeds no domain.
-fn table_triggers(table: &str, feeds: &[Feed]) -> String {
+/// One trigger: its name, and its statement as `sqlite_master` holds it,
+/// which is the `CREATE TRIGGER` text without `IF NOT EXISTS` or the closing
+/// semicolon.
+struct Trigger {
+    name: String,
+    stored: String,
+}
+
+impl Trigger {
+    fn new(name: String, on: &str) -> Trigger {
+        let stored = format!("CREATE TRIGGER {name} {on}");
+        Trigger { name, stored }
+    }
+
+    /// The statement that makes it, skipped where it is already made.
+    fn create(&self) -> String {
+        let rest = &self.stored["CREATE TRIGGER ".len()..];
+        format!("CREATE TRIGGER IF NOT EXISTS {rest};\n\n")
+    }
+}
+
+/// The condition each of a table's triggers runs under: the feed is open, and
+/// for a table that names its own bookkeeping, the row is not that.
+fn when(unless: Option<(&str, &str)>, suffix: &str) -> String {
+    let Some((column, value)) = unless else {
+        return format!("WHEN {OPEN}\n");
+    };
+    let row = match suffix {
+        "ai" => format!("NEW.{column} <> '{value}'"),
+        "au" => format!("(NEW.{column} <> '{value}' OR OLD.{column} <> '{value}')"),
+        _ => format!("OLD.{column} <> '{value}'"),
+    };
+    format!("WHEN {row} AND {OPEN}\n")
+}
+
+/// The three triggers of one table, or none for a table that feeds no domain.
+fn table_triggers(
+    table: &str,
+    feeds: &[Feed],
+    unless: Option<(&str, &str)>,
+    body: Body,
+) -> Vec<Trigger> {
     if feeds.is_empty() {
-        return String::new();
+        return Vec::new();
     }
     let stored = format!(
         "{}{}",
-        domain_marks(feeds),
-        item_marks(feeds, "NEW", Presence::Stored, false)
+        domain_marks(feeds, body),
+        item_marks(feeds, "NEW", Presence::Stored, false, body)
     );
     // An update marks the row's item as it now stands and, when the column
     // that names the item moved, the item it left.
     let updated = format!(
         "{stored}{}",
-        item_marks(feeds, "OLD", Presence::Removed, true)
+        item_marks(feeds, "OLD", Presence::Removed, true, body)
     );
     let removed = format!(
         "{}{}",
-        domain_marks(feeds),
-        item_marks(feeds, "OLD", Presence::Removed, false)
+        domain_marks(feeds, body),
+        item_marks(feeds, "OLD", Presence::Removed, false, body)
     );
-    let mut sql = String::new();
-    for (suffix, event, body) in [
+    [
         ("ai", "INSERT", &stored),
         ("au", "UPDATE", &updated),
         ("ad", "DELETE", &removed),
-    ] {
-        let _ = write!(
-            sql,
-            "CREATE TRIGGER IF NOT EXISTS {TRIGGER_PREFIX}{table}_{suffix} AFTER {event} ON {table}
-BEGIN
-{body}END;
+    ]
+    .into_iter()
+    .map(|(suffix, event, statements)| {
+        let condition = match body {
+            Body::Shipped => String::new(),
+            Body::Gated => when(unless, suffix),
+        };
+        Trigger::new(
+            format!("{TRIGGER_PREFIX}{table}_{suffix}"),
+            &format!("AFTER {event} ON {table}\n{condition}BEGIN\n{statements}END"),
+        )
+    })
+    .collect()
+}
 
-"
-        );
-    }
-    sql
+fn declared_triggers(table: &Table, body: Body) -> Vec<Trigger> {
+    table
+        .feeds
+        .map(|feeds| table_triggers(table.name, feeds, table.feeds_unless, body))
+        .unwrap_or_default()
+}
+
+/// The two triggers that open the feed when the first browser is linked and
+/// close it when the last one goes. Opening mints an epoch, so no copy made
+/// before a closed spell is read as current. Closing drops every mark, which
+/// names items only a browser's copy could ask about.
+fn gate_triggers() -> Vec<Trigger> {
+    vec![
+        Trigger::new(
+            format!("{TRIGGER_PREFIX}linked_devices_ai"),
+            "AFTER INSERT ON linked_devices
+WHEN NOT (SELECT linked FROM link_clock)
+BEGIN
+    UPDATE link_clock SET linked = 1, epoch = lower(hex(randomblob(16)));
+END",
+        ),
+        Trigger::new(
+            format!("{TRIGGER_PREFIX}linked_devices_ad"),
+            "AFTER DELETE ON linked_devices
+WHEN NOT EXISTS (SELECT 1 FROM linked_devices)
+BEGIN
+    UPDATE link_clock SET linked = 0;
+    DELETE FROM link_marks;
+END",
+        ),
+    ]
+}
+
+/// Every trigger the feed holds now, in schema order, the gate's last.
+fn current_triggers() -> Vec<Trigger> {
+    let mut triggers: Vec<Trigger> = declared_tables()
+        .iter()
+        .flat_map(|t| declared_triggers(t, Body::Gated))
+        .collect();
+    triggers.extend(gate_triggers());
+    triggers
+}
+
+fn create_all(triggers: &[Trigger]) -> String {
+    triggers.iter().map(Trigger::create).collect()
 }
 
 /// Every feed trigger the declarations call for, in schema order.
 pub fn trigger_sql() -> String {
-    declared_tables()
-        .iter()
-        .filter_map(|t| t.feeds.map(|feeds| table_triggers(t.name, feeds)))
-        .collect()
+    create_all(&current_triggers())
 }
 
 /// How many feed triggers the declarations call for.
 pub fn expected_trigger_count() -> usize {
-    declared_tables()
-        .iter()
-        .filter(|t| t.feeds.is_some_and(|feeds| !feeds.is_empty()))
-        .count()
-        * 3
+    current_triggers().len()
 }
 
 /// The migration that made the feed, counted from one.
 const FEED_MIGRATION: usize = 114;
 
+/// The migration that gated the feed on a linked browser.
+pub const GATE_MIGRATION: &str = "m20261225_200224_link_feed_gate.sql";
+
 /// The text of the migration that makes the feed: the tables, an epoch, and the
 /// triggers the declarations call for on the tables the schema held when it
-/// ran. A migration is checksummed, so a change to what this writes is a new
-/// migration, never an edit to that one, and a feeding table a later
-/// migration makes carries its own [`table_trigger_sql`].
+/// ran, in the body they shipped with. A migration is checksummed, so a change
+/// to what this writes is a new migration, never an edit to that one.
 pub fn migration_sql() -> String {
     let held = &crate::persistence::PersistentEngine::tables_after_each()[FEED_MIGRATION - 1];
-    let triggers: String = declared_tables()
+    let triggers: Vec<Trigger> = declared_tables()
         .iter()
         .filter(|t| held.contains(t.name))
-        .filter_map(|t| t.feeds.map(|feeds| table_triggers(t.name, feeds)))
+        .flat_map(|t| declared_triggers(t, Body::Shipped))
         .collect();
-    format!("{HEADER}\n{TABLES_SQL}\n{}", triggers.trim_end()) + "\n"
+    format!(
+        "{HEADER}\n{TABLES_SQL}\n{}",
+        create_all(&triggers).trim_end()
+    ) + "\n"
+}
+
+const GATE_HEADER: &str =
+    "-- The change feed serves linked browsers, so it is open only while one is
+-- linked. `link_clock.linked` is set when the first browser is linked and
+-- cleared, with every mark, when the last one goes; the feed triggers write
+-- nothing while it is clear, and leave a mark already at the next revision
+-- as it is. A library with a browser linked keeps its epoch and its marks; one
+-- with none drops the marks nothing will read. Every feed trigger is made
+-- again with the new body. The text below is written by
+-- `link_feed::gate_migration_sql`.
+
+ALTER TABLE link_clock ADD COLUMN linked INTEGER NOT NULL DEFAULT 0;
+
+UPDATE link_clock SET linked = EXISTS (SELECT 1 FROM linked_devices);
+
+DELETE FROM link_marks WHERE NOT (SELECT linked FROM link_clock);
+";
+
+/// The text of the migration that gated the feed: the `linked` column, and
+/// every trigger on the tables the schema held when it ran, dropped and made
+/// with the gated body. A feeding table a later migration makes carries its
+/// own [`table_trigger_sql`].
+pub fn gate_migration_sql() -> String {
+    let at = crate::persistence::PersistentEngine::migration_names()
+        .iter()
+        .position(|name| *name == GATE_MIGRATION)
+        .expect("the gate migration is listed");
+    let held = &crate::persistence::PersistentEngine::tables_after_each()[at + 1];
+    let mut triggers: Vec<Trigger> = declared_tables()
+        .iter()
+        .filter(|t| held.contains(t.name))
+        .flat_map(|t| declared_triggers(t, Body::Gated))
+        .collect();
+    triggers.extend(gate_triggers());
+    let drops: String = triggers
+        .iter()
+        .map(|t| format!("DROP TRIGGER IF EXISTS {};\n", t.name))
+        .collect();
+    format!(
+        "{GATE_HEADER}\n{drops}\n{}",
+        create_all(&triggers).trim_end()
+    ) + "\n"
 }
 
 /// The feed triggers the declaration calls for on one table, empty for a
@@ -241,24 +413,37 @@ pub fn table_trigger_sql(table: &str) -> String {
     declared_tables()
         .iter()
         .find(|t| t.name == table)
-        .and_then(|t| t.feeds.map(|feeds| table_triggers(t.name, feeds)))
+        .map(|t| create_all(&declared_triggers(t, Body::Gated)))
         .unwrap_or_default()
 }
 
-/// Make the triggers the declarations call for, when the schema holds fewer
-/// than that. A copy-swap rebuild of a feeding table drops the triggers
-/// named on it with the old table, so every open asks.
+/// Make each feed trigger the schema lacks, or holds with another body. A
+/// copy-swap rebuild of a feeding table drops the triggers named on it with
+/// the old table, and a trigger a past build made may say something else, so
+/// every open asks.
 pub(in crate::persistence) fn ensure_triggers(conn: &Connection) -> SqlResult<()> {
-    let held: i64 = conn.query_row(
-        "SELECT count(*) FROM sqlite_master
-         WHERE type = 'trigger' AND name LIKE ?1 ESCAPE '\\'",
-        [format!("{}%", TRIGGER_PREFIX.replace('_', "\\_"))],
-        |row| row.get(0),
-    )?;
-    if usize::try_from(held).is_ok_and(|held| held >= expected_trigger_count()) {
+    let held: std::collections::HashMap<String, String> = conn
+        .prepare(
+            "SELECT name, sql FROM sqlite_master
+             WHERE type = 'trigger' AND name LIKE ?1 ESCAPE '\\'",
+        )?
+        .query_map(
+            [format!("{}%", TRIGGER_PREFIX.replace('_', "\\_"))],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+        .collect::<SqlResult<_>>()?;
+    let mut sql = String::new();
+    for trigger in current_triggers() {
+        if held.get(&trigger.name) == Some(&trigger.stored) {
+            continue;
+        }
+        let _ = writeln!(sql, "DROP TRIGGER IF EXISTS {};", trigger.name);
+        sql.push_str(&trigger.create());
+    }
+    if sql.is_empty() {
         return Ok(());
     }
-    conn.execute_batch(&trigger_sql())
+    conn.execute_batch(&sql)
 }
 
 /// Give the library an epoch no copy holds. Called by everything that replaces

@@ -1255,6 +1255,7 @@ fn a_detection_run_lists_the_sections_it_changed_and_not_an_edit_in_the_same_sec
         Some(finished - 41_000),
         &key,
         Some(&[]),
+        None,
     )
     .unwrap();
     release_run_key(&engine.db).unwrap();
@@ -1376,6 +1377,7 @@ fn a_run_lists_the_activity_whose_figure_it_changed_and_not_one_changed_outside_
         Some(1_796_133_700_000),
         &key,
         Some(&[]),
+        None,
     )
     .unwrap();
     release_run_key(&engine.db).unwrap();
@@ -1459,4 +1461,150 @@ fn a_garmin_pull_names_its_stored_and_given_up_rides_after_a_later_pull_stores_o
     assert_eq!(listed(crate::FfiRunRole::Failed), [garmin_source_key(202)]);
     assert_eq!(detail.failures.len(), 1);
     assert_eq!(detail.failures[0].reason, FfiJobFailureReason::Other);
+}
+
+/// Scenario: an export leaves one activity's unreadable original out.
+/// Expected behaviour: the run ends partial, counts that activity as failed,
+/// names it, and keeps the bytes it wrote.
+#[test]
+fn an_export_with_an_unreadable_original_ends_partial_and_names_the_activity() {
+    use super::{RunItemRole, job_run_items};
+    use crate::persistence::export::{ArchiveWritten, record_archive_run};
+    use crate::persistence::library_export::UnreadableOriginal;
+    let engine = PersistentEngine::in_memory().unwrap();
+    record_archive_run(
+        &engine.db,
+        BackgroundJob::GpxExport,
+        1_000,
+        Ok(ArchiveWritten {
+            items: 5,
+            part: None,
+            bytes: Some(4_096),
+            unreadable: vec![UnreadableOriginal {
+                key: "i1".into(),
+                source: "intervals".into(),
+                start: 1.0,
+            }],
+        }),
+    );
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let [entry] = history.as_slice() else {
+        panic!("one run, one row");
+    };
+    assert_eq!(entry.outcome, RunOutcome::Partial);
+    assert_eq!((entry.failed, entry.changed), (1, 5));
+    assert_eq!(entry.bytes, Some(crate::WholeNumber(4_096)));
+    let items = job_run_items(&engine.db, entry.id.0).unwrap().unwrap();
+    let failed: Vec<&str> = items
+        .items
+        .iter()
+        .filter(|item| item.role == RunItemRole::Failed)
+        .map(|item| item.id.as_str())
+        .collect();
+    assert_eq!(failed, ["i1"]);
+}
+
+/// Scenario: an activities backup and a wellness backup each finish.
+/// Expected behaviour: each run names its part and its bytes, and a run that
+/// failed keeps no bytes.
+#[test]
+fn a_backup_run_names_its_part_and_its_bytes() {
+    use super::RunPart;
+    use crate::persistence::export::{ArchiveWritten, record_archive_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    record_archive_run(
+        &engine.db,
+        BackgroundJob::Backup,
+        1_000,
+        Ok(ArchiveWritten {
+            items: 2,
+            part: Some(RunPart::Activities),
+            bytes: Some(12_000_000),
+            unreadable: Vec::new(),
+        }),
+    );
+    record_archive_run(
+        &engine.db,
+        BackgroundJob::Backup,
+        2_000,
+        Err("The destination refused the file"),
+    );
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let [failed, finished] = history.as_slice() else {
+        panic!("two runs, two rows");
+    };
+    assert_eq!(finished.part, Some(RunPart::Activities));
+    assert_eq!((finished.bytes, finished.changed), (Some(crate::WholeNumber(12_000_000)), 2));
+    assert_eq!(finished.outcome, RunOutcome::Complete);
+    assert_eq!((failed.part, failed.bytes), (None, None));
+}
+
+/// Scenario: a regroup run names the time its phases took, and a run written
+/// without detail reads as not recorded.
+/// Expected behaviour: the phases read back in order, sum to no more than the
+/// run's duration, and an unknown token or a ninth phase is not stored.
+#[test]
+fn a_runs_phases_read_back_and_sum_to_no_more_than_its_duration() {
+    use super::RunDetail;
+    use crate::persistence::regroup::{GroupRun, GroupSave, record_regroup_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let started = crate::persistence::attempts::now_ms() - 10_000;
+    let run = GroupRun {
+        key: super::RunKey::mint(),
+        started_at: started,
+        phases: Default::default(),
+    };
+    run.note_phase("signatures", 300);
+    run.note_phase("grouping", 400);
+    // A regroup that moved no route leaves no row, so this one retires a route.
+    engine
+        .db
+        .execute(
+            "INSERT INTO route_history (route_id, kind, run_key) VALUES ('r1', 'dissolved', ?1)",
+            [run.key.as_str()],
+        )
+        .unwrap();
+    record_regroup_run(&engine.db, &run, GroupSave::Committed, 3);
+    // A detection that changed nothing leaves no row, so this one adds a section.
+    record_job_run(&engine.db, &detection_run(1_791_000_000_000, 1, 1, 0), None);
+    let crowded = RunDetail {
+        phases: vec![("signatures", 1), ("nonsense", 2)]
+            .into_iter()
+            .chain(std::iter::repeat_n(("writing", 1), 9))
+            .collect(),
+        ..RunDetail::default()
+    };
+    super::record_job_run_detail(
+        &engine.db,
+        &elevation_run(),
+        Some(1_790_999_000_000),
+        &crowded,
+    );
+
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let regroup = history
+        .iter()
+        .find(|e| e.job == BackgroundJob::RouteGrouping)
+        .expect("the regroup run");
+    let named: Vec<(&str, u32)> = regroup
+        .phases
+        .iter()
+        .map(|p| (p.phase.as_str(), p.millis))
+        .collect();
+    assert_eq!(named, [("signatures", 300), ("grouping", 400)]);
+    let spent: i64 = regroup.phases.iter().map(|p| i64::from(p.millis)).sum();
+    assert!(spent <= regroup.finished_at.0 - regroup.started_at.unwrap().0);
+
+    let old = history
+        .iter()
+        .find(|e| e.job == BackgroundJob::Detection)
+        .unwrap();
+    assert_eq!((old.part, old.bytes, old.phases.len()), (None, None, 0));
+
+    let capped = history
+        .iter()
+        .find(|e| e.job == BackgroundJob::ElevationBackfill)
+        .unwrap();
+    assert_eq!(capped.phases.len(), 8);
+    assert!(capped.phases.iter().all(|p| p.phase != "nonsense"));
 }

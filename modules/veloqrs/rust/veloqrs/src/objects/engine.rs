@@ -507,7 +507,12 @@ impl VeloqEngine {
                     crate::persistence::job_runs::BackgroundJob::Backup,
                     started_at,
                     &outcome,
-                    |()| 1,
+                    |()| ArchiveWritten {
+                        items: 1,
+                        part: Some(RunPart::Record),
+                        bytes: None,
+                        ..ArchiveWritten::default()
+                    },
                 );
                 outcome
             })
@@ -570,7 +575,20 @@ impl VeloqEngine {
                     crate::persistence::job_runs::BackgroundJob::Backup,
                     started_at,
                     &outcome,
-                    |run| u32::try_from(run.staged.len()).unwrap_or(u32::MAX),
+                    |run| {
+                        let prefix = crate::persistence::seal::pack::pack_name_prefix(&seal.key_id);
+                        let months = run
+                            .staged
+                            .iter()
+                            .filter(|object| object.name.starts_with(&prefix))
+                            .count();
+                        ArchiveWritten {
+                            items: u32::try_from(months).unwrap_or(u32::MAX),
+                            part: Some(RunPart::Activities),
+                            bytes: Some(run.bytes.max(0.0) as u64),
+                            ..ArchiveWritten::default()
+                        }
+                    },
                 );
                 outcome
             })
@@ -629,7 +647,12 @@ impl VeloqEngine {
                     crate::persistence::job_runs::BackgroundJob::Backup,
                     started_at,
                     &outcome,
-                    |run| run.rows,
+                    |run| ArchiveWritten {
+                        items: run.rows,
+                        part: Some(RunPart::Wellness),
+                        bytes: Some(run.staged.iter().map(|o| o.bytes.max(0.0) as u64).sum()),
+                        ..ArchiveWritten::default()
+                    },
                 );
                 outcome
             })
@@ -1120,7 +1143,12 @@ impl VeloqEngine {
                     crate::persistence::job_runs::BackgroundJob::GpxExport,
                     started_at,
                     &outcome,
-                    |result| result.rides,
+                    |result| ArchiveWritten {
+                        items: result.rides,
+                        part: None,
+                        bytes: Some(result.total_bytes.max(0.0) as u64),
+                        unreadable: result.unreadable_originals.clone(),
+                    },
                 );
                 outcome
             })
@@ -1277,6 +1305,9 @@ enum ArchiveSecret {
     Platform(crate::persistence::seal::PlatformKey),
 }
 
+use crate::persistence::export::ArchiveWritten;
+use crate::persistence::job_runs::RunPart;
+
 /// Record an archive job's run in the library it started against, through
 /// [`crate::persistence::export::record_archive_run`]. `written` counts what
 /// a finished run wrote.
@@ -1285,7 +1316,7 @@ fn record_archive_end<T>(
     job: crate::persistence::job_runs::BackgroundJob,
     started_at: i64,
     outcome: &Result<T, String>,
-    written: impl FnOnce(&T) -> u32,
+    written: impl FnOnce(&T) -> ArchiveWritten,
 ) {
     let ended = match outcome {
         Ok(value) => Ok(written(value)),

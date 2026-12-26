@@ -4852,6 +4852,7 @@
         "stopped": "Został zatrzymany",
         "appClosed": "Aplikacja została zamknięta w trakcie",
         "outOfReach": "Niektóre elementy są poza zasięgiem",
+        "storageFull": "Miejsce przeznaczone na mapy jest pełne",
         "error": "Nie powiódł się: {{reason}}",
         "unknown": "Nie zapisano dla tego przebiegu"
       },

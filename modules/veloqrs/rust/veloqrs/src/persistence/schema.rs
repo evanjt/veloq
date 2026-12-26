@@ -329,6 +329,9 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261225_224251_plan_workouts.sql"),
     include_str!("../migrations/m20261225_235609_ride_upload_paired.sql"),
     include_str!("../migrations/m20261225_223959_plan_pairs.sql"),
+    include_str!("../migrations/m20261225_195000_run_detail.sql"),
+    include_str!("../migrations/m20261225_200224_link_feed_gate.sql"),
+    include_str!("../migrations/m20261225_225216_restored_intent_prefixes.sql"),
 ];
 }
 

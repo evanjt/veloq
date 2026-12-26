@@ -71,6 +71,8 @@ fn an_upgrade_from_the_first_0_4_release_keeps_every_row_and_starts_with_no_zone
     );
     assert_eq!(count(&conn, "zone_settings"), 0);
 
+    // A linked browser opens the change feed.
+    veloqrs::persistence::linked_devices::add(&conn, "Desk", "fp-desk", None, 1).unwrap();
     conn.execute("DELETE FROM link_marks WHERE domain = 'settings'", [])
         .unwrap();
     conn.execute(

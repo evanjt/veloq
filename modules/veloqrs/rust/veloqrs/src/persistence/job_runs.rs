@@ -298,6 +298,8 @@ pub enum FfiRunEnd {
     AppClosed,
     /// What is left cannot be reached: no file, no track, no stored source.
     OutOfReach,
+    /// The storage set aside for maps is full.
+    StorageFull,
     /// It failed, for the reason the failure reads as.
     Error {
         reason: super::job_failures::FfiJobFailureReason,
@@ -315,6 +317,7 @@ impl FfiRunEnd {
             Self::Stopped => "stopped".to_string(),
             Self::AppClosed => "appClosed".to_string(),
             Self::OutOfReach => "outOfReach".to_string(),
+            Self::StorageFull => "storageFull".to_string(),
             Self::Error { reason } => format!("error:{}", reason.token()),
         }
     }
@@ -333,6 +336,7 @@ impl FfiRunEnd {
             "stopped" => Self::Stopped,
             "appClosed" => Self::AppClosed,
             "outOfReach" => Self::OutOfReach,
+            "storageFull" => Self::StorageFull,
             _ => return None,
         })
     }
@@ -458,6 +462,145 @@ pub struct JobRunEntry {
     /// The counts are still owed to elevation, so the counts read as none
     /// until the run settles them.
     pub counts_owed: bool,
+    /// The part of the job that ran, `None` for a job with one part and for a
+    /// run written before parts were kept.
+    pub part: Option<RunPart>,
+    /// What the run wrote or fetched. `None` when not recorded.
+    /// Unit: byte.
+    pub bytes: Option<crate::WholeNumber>,
+    /// Where the run's time went, in the order the run took the phases. Empty
+    /// when not recorded.
+    pub phases: Vec<RunPhase>,
+}
+
+/// The part of a job a run took, for a job that runs in parts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiRunPart")]
+pub enum RunPart {
+    /// The backup of the record.
+    Record,
+    /// The backup of the activities.
+    Activities,
+    /// The backup of the wellness rows.
+    Wellness,
+    /// The offline map's base ground.
+    Ground,
+    /// The offline map's terrain.
+    Terrain,
+}
+
+impl RunPart {
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Record => "record",
+            Self::Activities => "activities",
+            Self::Wellness => "wellness",
+            Self::Ground => "ground",
+            Self::Terrain => "terrain",
+        }
+    }
+
+    pub fn from_token(token: &str) -> Option<Self> {
+        Some(match token {
+            "record" => Self::Record,
+            "activities" => Self::Activities,
+            "wellness" => Self::Wellness,
+            "ground" => Self::Ground,
+            "terrain" => Self::Terrain,
+            _ => return None,
+        })
+    }
+}
+
+/// The phases a run may name. A token outside this list is dropped, so a run
+/// never stores free text.
+pub const PHASE_TOKENS: [&str; 8] = [
+    "signatures",
+    "grouping",
+    "matching",
+    "writing",
+    "detection",
+    "refinement",
+    "naming",
+    "rebuild",
+];
+
+/// One phase of a run and the time it took.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiRunPhase")]
+pub struct RunPhase {
+    /// One of [`PHASE_TOKENS`].
+    pub phase: String,
+    /// Unit: millisecond.
+    pub millis: u32,
+}
+
+impl RunPhase {
+    fn from_text(text: Option<&str>) -> Vec<Self> {
+        text.into_iter()
+            .flat_map(|text| text.split(','))
+            .filter_map(|pair| {
+                let (phase, millis) = pair.split_once(':')?;
+                PHASE_TOKENS.contains(&phase).then_some(())?;
+                Some(Self {
+                    phase: phase.to_string(),
+                    millis: millis.parse().ok()?,
+                })
+            })
+            .take(PHASE_TOKENS.len())
+            .collect()
+    }
+}
+
+/// What a run says beyond its counts: which part of its job ran, how large it
+/// was and where its time went. Each is `None` or empty when the job has no
+/// measure of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunDetail {
+    pub part: Option<RunPart>,
+    pub bytes: Option<u64>,
+    /// Phase tokens from [`PHASE_TOKENS`] with milliseconds. Others are dropped.
+    pub phases: Vec<(&'static str, u64)>,
+}
+
+impl RunDetail {
+    pub fn part(part: RunPart) -> Self {
+        Self {
+            part: Some(part),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_bytes(mut self, bytes: u64) -> Self {
+        self.bytes = Some(bytes);
+        self
+    }
+
+    pub fn with_phase(mut self, phase: &'static str, millis: u128) -> Self {
+        self.phases
+            .push((phase, u64::try_from(millis).unwrap_or(u64::MAX)));
+        self
+    }
+
+    /// The stored form, `None` when no known phase was named.
+    fn phases_text(&self) -> Option<String> {
+        let text = self
+            .phases
+            .iter()
+            .filter(|(phase, _)| PHASE_TOKENS.contains(phase))
+            .take(PHASE_TOKENS.len())
+            .map(|(phase, millis)| format!("{phase}:{}", (*millis).min(u64::from(u32::MAX))))
+            .collect::<Vec<_>>()
+            .join(",");
+        (!text.is_empty()).then_some(text)
+    }
+}
+
+/// A byte count as the integer column holds it.
+fn stored_bytes(bytes: u64) -> i64 {
+    i64::try_from(bytes).unwrap_or(i64::MAX)
 }
 
 /// A run's durable name: 16 hex characters minted when the run starts.
@@ -529,8 +672,9 @@ pub(crate) fn write_keyed_run(
     started_at: Option<i64>,
     key: &RunKey,
     items: Option<&[RunItem]>,
+    detail: Option<&RunDetail>,
 ) -> SqlResult<()> {
-    write_run(conn, run, started_at, None, Some(key), items)
+    write_run(conn, run, started_at, None, Some(key), items, detail)
 }
 
 /// [`record_job_run`] for a run with a key: a second record under the same key
@@ -541,7 +685,30 @@ pub(crate) fn record_keyed_job_run(
     started_at: Option<i64>,
     key: &RunKey,
 ) {
-    record_run(conn, run, started_at, None, Some(key), None);
+    record_run(conn, run, started_at, None, Some(key), None, None);
+}
+
+/// [`record_keyed_job_run`] for a run that also says which part ran, how large
+/// it was and where its time went.
+pub(crate) fn record_keyed_job_run_detail(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+    detail: &RunDetail,
+) {
+    record_run(conn, run, started_at, None, Some(key), None, Some(detail));
+}
+
+/// [`record_job_run`] for a run that also says which part ran, how large it was
+/// and where its time went.
+pub fn record_job_run_detail(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    detail: &RunDetail,
+) {
+    record_run(conn, run, started_at, None, None, None, Some(detail));
 }
 
 /// Settle the counts and the end of a run already written under `key`, once
@@ -658,7 +825,7 @@ pub(crate) fn run_keys_of(conn: &Connection, job: BackgroundJob) -> SqlResult<Ve
 /// Never fails its caller: a summary that cannot be written is logged, and the
 /// job it describes has already done its work.
 pub fn record_job_run(conn: &Connection, run: &JobRun, started_at: Option<i64>) {
-    record_run(conn, run, started_at, None, None, None);
+    record_run(conn, run, started_at, None, None, None, None);
 }
 
 /// [`record_job_run`] for a run that names what it touched. The items are
@@ -671,7 +838,19 @@ pub fn record_job_run_items(
     started_at: Option<i64>,
     items: &[RunItem],
 ) {
-    record_run(conn, run, started_at, None, None, Some(items));
+    record_run(conn, run, started_at, None, None, Some(items), None);
+}
+
+/// [`record_job_run_items`] for a run that also says which part ran, how large
+/// it was and where its time went.
+pub fn record_job_run_full(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    items: &[RunItem],
+    detail: &RunDetail,
+) {
+    record_run(conn, run, started_at, None, None, Some(items), Some(detail));
 }
 
 /// [`record_job_run_items`] under `key`, which the run minted when it started,
@@ -683,7 +862,7 @@ pub(crate) fn record_keyed_job_run_items(
     key: &RunKey,
     items: &[RunItem],
 ) {
-    record_run(conn, run, started_at, None, Some(key), Some(items));
+    record_run(conn, run, started_at, None, Some(key), Some(items), None);
 }
 
 /// Store `run` as its job's last run and add no row to the history: a run
@@ -701,7 +880,7 @@ pub fn record_job_mark(conn: &Connection, run: &JobRun) {
 
 /// Store a sync's run, with when it started and what started it.
 pub fn record_sync_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: SyncCause) {
-    record_run(conn, run, started_at, Some(cause), None, None);
+    record_run(conn, run, started_at, Some(cause), None, None, None);
 }
 
 /// [`record_sync_run`] for a run that names what it touched, under the key
@@ -714,7 +893,7 @@ pub fn record_sync_run_items(
     key: &RunKey,
     items: &[RunItem],
 ) {
-    record_run(conn, run, started_at, Some(cause), Some(key), Some(items));
+    record_run(conn, run, started_at, Some(cause), Some(key), Some(items), None);
 }
 
 /// Whether `run` is worth a row in the history. A pass that added nothing,
@@ -781,10 +960,11 @@ fn record_run(
     cause: Option<SyncCause>,
     key: Option<&RunKey>,
     items: Option<&[RunItem]>,
+    detail: Option<&RunDetail>,
 ) {
     let written = conn
         .execute_batch("SAVEPOINT job_run")
-        .and_then(|()| write_run(conn, run, started_at, cause, key, items))
+        .and_then(|()| write_run(conn, run, started_at, cause, key, items, detail))
         .and_then(|()| conn.execute_batch("RELEASE job_run"));
     if let Err(e) = written {
         let _ = conn.execute_batch("ROLLBACK TO job_run; RELEASE job_run");
@@ -797,19 +977,20 @@ fn record_run(
 }
 
 fn write_mark(conn: &Connection, run: &JobRun) -> SqlResult<()> {
-    write_mark_counted(conn, run, None)
+    write_mark_counted(conn, run, None, None)
 }
 
 fn write_mark_counted(
     conn: &Connection,
     run: &JobRun,
     counts: Option<&RoleCounts>,
+    detail: Option<&RunDetail>,
 ) -> SqlResult<()> {
     conn.prepare_cached(
         "INSERT OR REPLACE INTO job_runs
              (job, finished_at, outcome, handled, added, changed, retired, failed,
-              ended_because, items_left, arrived, skipped)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              ended_because, items_left, arrived, skipped, part, bytes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )?
     .execute(params![
         run.job.token(),
@@ -824,6 +1005,8 @@ fn write_mark_counted(
         run.left,
         counts.map(|counts| counts.arrived),
         counts.map(|counts| counts.skipped),
+        detail.and_then(|d| d.part).map(RunPart::token),
+        detail.and_then(|d| d.bytes).map(stored_bytes),
     ])?;
     Ok(())
 }
@@ -835,10 +1018,11 @@ fn write_run(
     cause: Option<SyncCause>,
     key: Option<&RunKey>,
     items: Option<&[RunItem]>,
+    detail: Option<&RunDetail>,
 ) -> SqlResult<()> {
     let kept = items.map(|items| kept_items(items, run.job));
     let counts = kept.as_ref().map(|(counts, _)| counts);
-    write_mark_counted(conn, run, counts)?;
+    write_mark_counted(conn, run, counts, detail)?;
     if !worth_a_row(run) && key.is_none() {
         return Ok(());
     }
@@ -862,8 +1046,9 @@ fn write_run(
     conn.prepare_cached(
         "INSERT INTO job_run_log
              (job, started_at, finished_at, outcome, handled, added, changed, retired, failed,
-              cause, ended_because, items_left, run_key, arrived, skipped)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              cause, ended_because, items_left, run_key, arrived, skipped,
+              part, bytes, phases)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(run_key) DO UPDATE SET
              started_at = COALESCE(MIN(job_run_log.started_at, excluded.started_at),
                                    job_run_log.started_at, excluded.started_at),
@@ -878,7 +1063,10 @@ fn write_run(
              ended_because = excluded.ended_because,
              items_left = excluded.items_left,
              arrived = COALESCE(excluded.arrived, job_run_log.arrived),
-             skipped = COALESCE(excluded.skipped, job_run_log.skipped)",
+             skipped = COALESCE(excluded.skipped, job_run_log.skipped),
+             part = COALESCE(excluded.part, job_run_log.part),
+             bytes = COALESCE(excluded.bytes, job_run_log.bytes),
+             phases = COALESCE(excluded.phases, job_run_log.phases)",
     )?
     .execute(params![
         run.job.token(),
@@ -896,6 +1084,9 @@ fn write_run(
         key.map(RunKey::as_str),
         counts.map(|counts| counts.arrived),
         counts.map(|counts| counts.skipped),
+        detail.and_then(|d| d.part).map(RunPart::token),
+        detail.and_then(|d| d.bytes).map(stored_bytes),
+        detail.and_then(RunDetail::phases_text),
     ])?;
     if let (Some(key), Some((_, rows))) = (key, &kept) {
         write_items(conn, key, rows)?;
@@ -1003,7 +1194,7 @@ pub fn job_run_entry(conn: &Connection, id: i64) -> SqlResult<Option<JobRunEntry
 /// The columns [`entry_of`] reads, in its order.
 const ENTRY_COLUMNS: &str = "id, job, started_at, finished_at, outcome, handled, added, changed, \
                              retired, failed, cause, ended_because, items_left, arrived IS NOT NULL, \
-                             run_key";
+                             run_key, part, bytes, phases";
 
 /// A history row, `None` when this build does not know its job, outcome or
 /// cause, written by a newer one. `owed` is the key of the run whose counts
@@ -1044,6 +1235,11 @@ pub(crate) fn entry_of(
         left: row.get(12)?,
         counts_recorded: row.get::<_, bool>(13)? || job != BackgroundJob::RouteGrouping,
         counts_owed,
+        part: row
+            .get::<_, Option<String>>(15)?
+            .and_then(|token| RunPart::from_token(&token)),
+        bytes: row.get(16)?,
+        phases: RunPhase::from_text(row.get::<_, Option<String>>(17)?.as_deref()),
     }))
 }
 

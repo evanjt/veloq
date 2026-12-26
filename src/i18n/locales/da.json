@@ -4430,6 +4430,7 @@
         "stopped": "Den blev stoppet",
         "appClosed": "Appen lukkede, mens den kørte",
         "outOfReach": "Nogle elementer kan ikke nås",
+        "storageFull": "Lagringen sat af til kort er fuld",
         "error": "Den mislykkedes: {{reason}}",
         "unknown": "Ikke registreret for denne kørsel"
       },

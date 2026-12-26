@@ -139,14 +139,19 @@ describe('an advanced page with no German page', () => {
     expect(missingTranslations(root, 'de')).toEqual([`${PAGES}/trails/index.md`]);
   });
 
-  it('does not exist in the real tree: every advanced page is translated into German, Dutch and Portuguese', () => {
+  it('does not exist in the real tree: every advanced page is translated into German, Dutch, Portuguese and Polish', () => {
     expect(missingTranslations(ROOT, 'de', true)).toEqual([]);
     expect(missingTranslations(ROOT, 'nl', true)).toEqual([]);
     expect(missingTranslations(ROOT, 'pt', true)).toEqual([]);
+    expect(missingTranslations(ROOT, 'pl', true)).toEqual([]);
   });
 
   it('does not exist in the real tree: every advanced page is translated into French', () => {
     expect(missingTranslations(ROOT, 'fr', true)).toEqual([]);
+  });
+
+  it('does not exist in the real tree: every advanced page is translated into Danish', () => {
+    expect(missingTranslations(ROOT, 'da', true)).toEqual([]);
   });
 });
 
@@ -384,11 +389,11 @@ describe('the Portuguese diagram text', () => {
 });
 
 describe('the Danish diagram text', () => {
-  it('holds a string for every chart a basic page shows', () => {
+  it('holds a string for every chart any page shows', () => {
     const { texts } = readDiagrams(ROOT);
     const used = new Set(
       readPages(ROOT)
-        .filter((page) => !page.path.includes('/advanced/') && !/docs\/[a-z]{2}\//.test(page.path))
+        .filter((page) => !/docs\/[a-z]{2}\//.test(page.path))
         .flatMap((page) => [...page.body.matchAll(/\{\{diagram ([^}\s]+)\}\}/g)].map((m) => m[1]))
     );
     expect(used.size).toBeGreaterThan(0);
@@ -454,11 +459,11 @@ describe('the German diagram text', () => {
 });
 
 describe('the Polish diagram text', () => {
-  it('holds a string for every chart a basic page shows', () => {
+  it('holds a string for every chart any page shows', () => {
     const { texts } = readDiagrams(ROOT);
     const used = new Set(
       readPages(ROOT)
-        .filter((page) => !page.path.includes('/advanced/') && !/docs\/[a-z]{2}\//.test(page.path))
+        .filter((page) => !/docs\/[a-z]{2}\//.test(page.path))
         .flatMap((page) => [...page.body.matchAll(/\{\{diagram ([^}\s]+)\}\}/g)].map((m) => m[1]))
     );
     expect(used.size).toBeGreaterThan(0);

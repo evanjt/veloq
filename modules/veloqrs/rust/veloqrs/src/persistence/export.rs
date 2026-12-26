@@ -111,39 +111,81 @@ fn segments_for_export(
 /// the bindings carry it as its own variant rather than this text.
 pub const JOB_CANCELLED: &str = "Cancelled before it finished";
 
+/// What a finished archive job wrote.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ArchiveWritten {
+    /// Items the run wrote: months sealed, rows, or rides.
+    pub items: u32,
+    /// The part of a backup the run took.
+    pub part: Option<super::job_runs::RunPart>,
+    /// Bytes the run wrote, `None` when the job cannot measure them.
+    pub bytes: Option<u64>,
+    /// Rides whose kept original could not be read, so the archive lacks it.
+    pub unreadable: Vec<super::library_export::UnreadableOriginal>,
+}
+
 /// Record the run of a job that writes an archive, a backup or the library
-/// export, once it has ended: the items it wrote when it finished, or the
-/// text it ended with. A stop the athlete asked for is a stopped run, a
-/// library wiped under it ended with the app's library, and any other text
-/// reads as the failure it names.
+/// export, once it has ended: what it wrote when it finished, or the text it
+/// ended with. A stop the athlete asked for is a stopped run, a library wiped
+/// under it ended with the app's library, and any other text reads as the
+/// failure it names. An export that left an original out ends partial and
+/// names each such activity as failed.
 pub(crate) fn record_archive_run(
     conn: &rusqlite::Connection,
     job: super::job_runs::BackgroundJob,
     started_at: i64,
-    ended: Result<u32, &str>,
+    ended: Result<ArchiveWritten, &str>,
 ) {
-    use super::job_runs::{FfiRunEnd, JobRun, RunOutcome, record_job_run};
-    let (outcome, ended_because, written) = match ended {
-        Ok(written) => (RunOutcome::Complete, FfiRunEnd::Finished, written),
-        Err(JOB_CANCELLED) => (RunOutcome::Stopped, FfiRunEnd::Stopped, 0),
-        Err(text) if text.contains("was wiped") => (RunOutcome::Stopped, FfiRunEnd::AppClosed, 0),
-        Err(text) => (RunOutcome::Failed, FfiRunEnd::from_error_text(text), 0),
+    use super::job_runs::{
+        FfiRunEnd, JobRun, RunDetail, RunItem, RunItemRole, RunOutcome, record_job_run_full,
     };
-    record_job_run(
+    let written = match &ended {
+        Ok(written) => written.clone(),
+        Err(_) => ArchiveWritten::default(),
+    };
+    let (outcome, ended_because) = match ended {
+        Ok(_) if written.unreadable.is_empty() => (RunOutcome::Complete, FfiRunEnd::Finished),
+        Ok(_) => (RunOutcome::Partial, FfiRunEnd::Finished),
+        Err(JOB_CANCELLED) => (RunOutcome::Stopped, FfiRunEnd::Stopped),
+        Err(text) if text.contains("was wiped") => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
+        Err(text) => (RunOutcome::Failed, FfiRunEnd::from_error_text(text)),
+    };
+    let failed = if outcome == RunOutcome::Failed {
+        1
+    } else {
+        u32::try_from(written.unreadable.len()).unwrap_or(u32::MAX)
+    };
+    let items: Vec<RunItem> = written
+        .unreadable
+        .iter()
+        .map(|lost| {
+            RunItem::activity(RunItemRole::Failed, lost.key.clone())
+                .with_reason("The kept original no longer matches its digest")
+        })
+        .collect();
+    let finished = matches!(outcome, RunOutcome::Complete | RunOutcome::Partial);
+    let detail = RunDetail {
+        part: written.part,
+        bytes: written.bytes.filter(|_| finished),
+        ..RunDetail::default()
+    };
+    record_job_run_full(
         conn,
         &JobRun {
             job,
             finished_at: crate::WholeNumber(super::attempts::now_ms()),
             outcome,
-            handled: written,
+            handled: written.items,
             added: 0,
-            changed: written,
+            changed: written.items,
             retired: 0,
-            failed: u32::from(outcome == RunOutcome::Failed),
+            failed,
             ended_because: Some(ended_because),
             left: Some(0),
         },
         Some(started_at),
+        &items,
+        &detail,
     );
 }
 

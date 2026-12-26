@@ -4542,6 +4542,7 @@
         "stopped": "È stata interrotta",
         "appClosed": "L'app si è chiusa durante l'esecuzione",
         "outOfReach": "Alcuni elementi non sono raggiungibili",
+        "storageFull": "Lo spazio riservato alle mappe è pieno",
         "error": "Non riuscita: {{reason}}",
         "unknown": "Non registrato per questa esecuzione"
       },

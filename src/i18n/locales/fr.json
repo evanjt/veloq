@@ -4542,6 +4542,7 @@
         "stopped": "Elle a été arrêtée",
         "appClosed": "L'app s'est fermée pendant l'exécution",
         "outOfReach": "Certains éléments sont hors d'atteinte",
+        "storageFull": "Le stockage réservé aux cartes est plein",
         "error": "Échec : {{reason}}",
         "unknown": "Non enregistré pour cette exécution"
       },

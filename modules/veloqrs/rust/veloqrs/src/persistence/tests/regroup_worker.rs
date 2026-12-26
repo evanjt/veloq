@@ -286,6 +286,7 @@ fn a_regroup_run_counts_the_routes_it_formed_changed_and_retired() {
     let run = GroupRun {
         key: RunKey::mint(),
         started_at: 1,
+        phases: Default::default(),
     };
     commit_pass(
         &engine.db,
@@ -321,6 +322,7 @@ fn a_superseded_second_pass_leaves_the_first_passes_routes_counted() {
     let run = GroupRun {
         key: RunKey::mint(),
         started_at: 1,
+        phases: Default::default(),
     };
     commit_pass(
         &engine.db,

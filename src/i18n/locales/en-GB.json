@@ -4458,6 +4458,7 @@
         "stopped": "It was stopped",
         "appClosed": "The app closed while it ran",
         "outOfReach": "Some items can't be reached",
+        "storageFull": "The storage set aside for maps is full",
         "error": "It failed: {{reason}}",
         "unknown": "Not recorded for this run"
       },

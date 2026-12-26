@@ -4542,6 +4542,7 @@
         "stopped": "Se detuvo",
         "appClosed": "La app se cerró mientras se ejecutaba",
         "outOfReach": "Algunos elementos no se pueden alcanzar",
+        "storageFull": "El almacenamiento reservado para mapas está lleno",
         "error": "Falló: {{reason}}",
         "unknown": "No registrado para esta ejecución"
       },

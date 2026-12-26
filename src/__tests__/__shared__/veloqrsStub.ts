@@ -637,6 +637,7 @@ export enum FfiRunEnd_Tags {
   Stopped = 'Stopped',
   AppClosed = 'AppClosed',
   OutOfReach = 'OutOfReach',
+  StorageFull = 'StorageFull',
   Error = 'Error',
 }
 
@@ -662,6 +663,9 @@ export const FfiRunEnd = {
   },
   OutOfReach: class {
     readonly tag = FfiRunEnd_Tags.OutOfReach;
+  },
+  StorageFull: class {
+    readonly tag = FfiRunEnd_Tags.StorageFull;
   },
   Error: class {
     readonly tag = FfiRunEnd_Tags.Error;

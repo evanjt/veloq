@@ -19,7 +19,8 @@ use super::PersistentEngine;
 use super::attempts::now_ms;
 use super::codec::TrackRead;
 use super::job_runs::{
-    BackgroundJob, FfiRunEnd, JobRun, RunKey, RunOutcome, record_keyed_job_run, write_keyed_run,
+    BackgroundJob, FfiRunEnd, JobRun, RunDetail, RunKey, RunOutcome, record_keyed_job_run_detail,
+    write_keyed_run,
 };
 use super::route_identity::{
     RouteIdentity, advance_group_generation, load_identity, note_group_commit_off_engine,
@@ -702,6 +703,10 @@ fn recompute_and_save_groups_of(
         }
     };
     let group_ms = group_start.elapsed().as_millis();
+    if let Some(run) = run {
+        run.note_phase("signatures", sig_ms);
+        run.note_phase("grouping", group_ms);
+    }
 
     // The same assign-once remap the foreground writer runs. Without it this
     // path persists the raw Union-Find roots, re-keying the catalogue behind the
@@ -1108,6 +1113,7 @@ fn save_groups_under(
                     Some(run.started_at),
                     &run.key,
                     Some(&items),
+                    Some(&run.detail()),
                 )?;
                 // The items a second pass carries from the first are capped,
                 // and the count is not.
@@ -1382,6 +1388,23 @@ impl RegroupSnapshot {
 pub(crate) struct GroupRun {
     pub(crate) key: RunKey,
     pub(crate) started_at: i64,
+    /// Where the last pass's time went, written with the run.
+    pub(crate) phases: std::sync::Mutex<Vec<(&'static str, u64)>>,
+}
+
+impl GroupRun {
+    pub(crate) fn note_phase(&self, phase: &'static str, millis: u128) {
+        let mut held = self.phases.lock().unwrap_or_else(|e| e.into_inner());
+        held.retain(|(noted, _)| *noted != phase);
+        held.push((phase, u64::try_from(millis).unwrap_or(u64::MAX)));
+    }
+
+    fn detail(&self) -> RunDetail {
+        RunDetail {
+            phases: self.phases.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            ..RunDetail::default()
+        }
+    }
 }
 
 /// File the history row of `run` as its last pass left it: when the run
@@ -1396,7 +1419,7 @@ pub(crate) fn record_regroup_run(conn: &Connection, run: &GroupRun, save: GroupS
             return;
         }
     };
-    record_keyed_job_run(conn, &job_run, Some(run.started_at), &run.key);
+    record_keyed_job_run_detail(conn, &job_run, Some(run.started_at), &run.key, &run.detail());
     // The row keeps the arrivals the committed passes wrote, and a run that
     // committed nothing arrived zero, which tells it from a run written before
     // arrivals were kept.
@@ -1537,6 +1560,7 @@ impl ScheduledRegroup {
         let run = GroupRun {
             key: RunKey::mint(),
             started_at: now_ms(),
+            phases: Default::default(),
         };
         for pass in 1..=MAX_PASSES {
             let computed = snapshot.compute_for(Some(&run));

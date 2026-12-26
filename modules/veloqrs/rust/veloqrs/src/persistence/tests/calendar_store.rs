@@ -93,6 +93,9 @@ fn names_in(db: &Connection, first: i64, last: i64) -> Vec<String> {
 #[test]
 fn storing_one_calendar_twice_moves_no_change_mark() {
     let mut engine = library();
+    // A linked browser opens the change feed.
+    crate::persistence::linked_devices::add(&engine.db, "Desk", "fp-desk", None, 1)
+        .expect("link");
     let events = [
         workout(7001, DAY, "Hill repeats"),
         workout(7002, DAY, "Spin"),

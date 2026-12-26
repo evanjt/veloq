@@ -4430,6 +4430,7 @@
         "stopped": "Ze werd gestopt",
         "appClosed": "De app werd gesloten tijdens de uitvoering",
         "outOfReach": "Sommige onderdelen zijn niet bereikbaar",
+        "storageFull": "De opslag voor kaarten is vol",
         "error": "Mislukt: {{reason}}",
         "unknown": "Niet vastgelegd voor deze uitvoering"
       },
