@@ -340,6 +340,13 @@ export enum FfiBackupScope {
   Wellness = 3,
 }
 
+/** `FfiExportTrimAround` as generated, held to the source by the same test. */
+export enum FfiExportTrimAround {
+  Nothing,
+  Home,
+  Ends,
+}
+
 /** `FfiTrackStep` as generated, held to the source by the same test. */
 export enum FfiTrackStep {
   Downloading = 1,
@@ -561,7 +568,7 @@ export const FfiDestinationStep = {
   },
   Sent: class {
     readonly tag = FfiDestinationStep_Tags.Sent;
-    constructor(readonly inner: { target?: string } = {}) {}
+    constructor(readonly inner: { target?: string; objects: number; bytes: bigint }) {}
   },
   Failed: class {
     readonly tag = FfiDestinationStep_Tags.Failed;
@@ -672,6 +679,7 @@ export enum FfiJobControl {
   SlowerPace,
   RetryFailed,
   OpenSource,
+  DownloadMoreToday,
 }
 
 /** `FfiFailedKind` as generated, what a failed row is about and so what a press opens. */
@@ -690,6 +698,14 @@ export enum FfiJobFailureReason {
   NoTrack,
   TooShort,
   UnreadableFile,
+  NotActivity,
+  Route,
+  ChangedSinceScan,
+  LeftOut,
+  DidNotDecode,
+  Encrypted,
+  TooLarge,
+  UnsupportedFormat,
   StorageFull,
   Other,
 }
@@ -1180,6 +1196,7 @@ export enum FfiGarminHalt {
   KeyRejected,
   Unreachable,
   Unstorable,
+  NoActivityAccess,
 }
 
 /** `FfiPlannedCategory` as generated, held to the source by the same test. */
@@ -1187,14 +1204,32 @@ export enum FfiPlannedCategory {
   Workout,
   Race,
   Note,
+  Holiday,
+  Ill,
+  Injured,
   Target,
   Season,
+  Plan,
+  FitnessSetting,
   Other,
+}
+
+/** `FfiMayChange` as generated, held to the source by the same test. */
+export enum FfiMayChange {
+  Yes,
+  AskFirst,
+  No,
 }
 
 /** `FfiPlanOwner` as generated, held to the source by the same test. */
 export enum FfiPlanOwner {
   Source,
+  Athlete,
+}
+
+/** `FfiPairOrigin` as generated, held to the source by the same test. */
+export enum FfiPairOrigin {
+  Recording,
   Athlete,
 }
 
@@ -1207,6 +1242,20 @@ export enum FfiWeekPlanKind {
   Target,
 }
 
+/** `FfiWeekPlanField` as generated, held to the source by the same test. */
+export enum FfiWeekPlanField {
+  EndDay,
+  StartsAt,
+  PlannedSeconds,
+  PlannedMetres,
+  TargetLoad,
+  Note,
+  WorkoutId,
+  Priority,
+  GoalSeconds,
+  SeriesId,
+}
+
 /** The tags of `FfiWeekPlanCommand` as generated, held to the source by the same test. */
 export enum FfiWeekPlanCommand_Tags {
   Add = 'Add',
@@ -1216,6 +1265,11 @@ export enum FfiWeekPlanCommand_Tags {
   Move = 'Move',
   Fill = 'Fill',
   Record = 'Record',
+  Assign = 'Assign',
+  Clear = 'Clear',
+  Part = 'Part',
+  AssignMany = 'AssignMany',
+  Refresh = 'Refresh',
 }
 
 /** `FfiWeekPlanCommand` as generated: each member builds a tagged value from its fields. */
@@ -1474,9 +1528,11 @@ export const settings = {
   backupFailurePermanent: jest.fn((kind: FfiBackupFailureKind) => !NON_PERMANENT_KINDS.has(kind)),
   getBackupDestinationFailures: jest.fn(() => []),
   getExportHomeSuggestion: jest.fn(),
+  getExportTrim: jest.fn(),
   getCacheScreenData: jest.fn(),
   getJobsListData: jest.fn(),
   jobCommand: jest.fn(),
+  jobRetryRow: jest.fn(),
   getJobDetailData: jest.fn(),
   getJobRunData: jest.fn(),
   getJobRunRows: jest.fn(() => []),
@@ -1654,6 +1710,7 @@ export const strength = {
   startLiveStrengthSessionFromPlan: jest.fn(),
   editLiveStrengthSession: jest.fn(),
   discardLiveStrengthSession: jest.fn(),
+  discardUntickedStrengthLift: jest.fn(),
   setLiftReviewOpen: jest.fn(),
   keepLiftDraftName: jest.fn(() => true),
   recordLiveHeartRate: jest.fn(),
@@ -1896,6 +1953,7 @@ export const sections = {
   watchSectionCounts: jest.fn(async () => undefined),
   watchSectionSetChoice: jest.fn(),
   watchSectionChoices: jest.fn(() => []),
+  watchSectionList: jest.fn(async () => []),
   getRetiredMapData: jest.fn(),
   getSectionCount: jest.fn(),
   getSectionSummaries: jest.fn(() => ({ totalCount: 0, summaries: [] })),
@@ -2055,6 +2113,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSyncErrorReason,
     FfiSyncStep,
     FfiBackupScope,
+    FfiExportTrimAround,
     FfiTrackStep,
     FfiGradeAdjustedWithheld,
     RecordScope,
@@ -2139,10 +2198,13 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     LinkWakePlatform,
     FfiReferenceSource,
     FfiPlannedCategory,
+    FfiMayChange,
     FfiPlanOwner,
+    FfiPairOrigin,
     FfiWeekPlanCommand,
     FfiWeekPlanCommand_Tags,
     FfiWeekPlanKind,
+    FfiWeekPlanField,
     FfiPlanTarget,
     FfiPlanLineKind,
     FfiTargetMetric,

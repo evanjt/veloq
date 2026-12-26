@@ -340,6 +340,27 @@ describe('RecoveryKeyScreen', () => {
   });
 
   /**
+   * Scenario: the athlete taps Change and confirms it, and the keychain refuses the new key.
+   *
+   * Expected behaviour: the screen says the phone could not store the key, and keeps the key it
+   * held on screen rather than showing one that was never kept.
+   */
+  it('says the phone could not store a new key when the keychain refuses Change', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    mockVaultWrites.fails = true;
+
+    fireEvent.press(screen.getByTestId('recovery-key-change'));
+
+    await waitFor(() =>
+      expect(inform).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'backup.recoveryKeyNotStoredTitle' })
+      )
+    );
+    expect(shownGroups()).toBe(SHOWN_FIRST);
+  });
+
+  /**
    * Scenario: Change made a new key that is not saved, and the athlete leaves the screen.
    *
    * Expected behaviour: the leave is held and asks Save key or Keep current key. Keep current

@@ -59,7 +59,7 @@ async function renderStack(props: Partial<React.ComponentProps<typeof MapControl
     onToggleSections: jest.fn(),
     onToggleRoutes: jest.fn(),
     onFitAll: jest.fn(),
-    onToggleStyle: jest.fn(),
+    onChooseStyle: jest.fn(),
   };
   await render(
     <MapControlStack
@@ -74,7 +74,8 @@ async function renderStack(props: Partial<React.ComponentProps<typeof MapControl
       showRoutes={false}
       userLocationActive={false}
       locationLoading={false}
-      styleIcon="weather-night"
+      drawnStyle="light"
+      satelliteAvailable
       sectionCount={3}
       routeCount={2}
       activityCount={10}
@@ -178,7 +179,7 @@ describe('mapControlStack', () => {
       expect(attach.mock.calls.at(-1)?.[0]).toBeNull();
     });
 
-    it('leads the menu with the map style and closes the menu on a press of it', async () => {
+    it('leads the menu with the three styles, and one tap on a name sets it and closes the menu', async () => {
       const handlers = await renderStack();
 
       await fireEvent.press(screen.getByTestId('map-layers'));
@@ -188,9 +189,46 @@ describe('mapControlStack', () => {
         .map((row) => row.props.testID);
       expect(rowIds[0]).toBe('map-toggle-style');
 
-      await fireEvent.press(screen.getByTestId('map-toggle-style'));
-      expect(handlers.onToggleStyle).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('map-toggle-style-light').props.accessibilityState).toMatchObject({
+        selected: true,
+      });
+
+      await fireEvent.press(screen.getByTestId('map-toggle-style-satellite'));
+      expect(handlers.onChooseStyle).toHaveBeenCalledTimes(1);
+      expect(handlers.onChooseStyle).toHaveBeenCalledWith('satellite');
       expect(screen.queryByTestId('map-layers-menu')).toBeNull();
+    });
+
+    it('marks the drawn style, and disables satellite while it cannot be drawn', async () => {
+      await renderStack({ drawnStyle: 'dark', satelliteAvailable: false });
+
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      expect(screen.getByTestId('map-toggle-style-dark').props.accessibilityState).toMatchObject({
+        selected: true,
+      });
+      expect(screen.getByTestId('map-toggle-style-light').props.accessibilityState).toMatchObject({
+        selected: false,
+      });
+      expect(
+        screen.getByTestId('map-toggle-style-satellite').props.accessibilityState
+      ).toMatchObject({ disabled: true });
+    });
+
+    it('words the 3D row the same on and off, with its tick carrying the state', async () => {
+      await renderStack({ is3DMode: false });
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      const off = screen.getByTestId('map-toggle-3d').props.accessibilityLabel;
+      expect(screen.getByTestId('map-toggle-3d').props.accessibilityState).toMatchObject({
+        checked: false,
+      });
+      await screen.unmount();
+
+      await renderStack({ is3DMode: true });
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      expect(screen.getByTestId('map-toggle-3d').props.accessibilityLabel).toBe(off);
+      expect(screen.getByTestId('map-toggle-3d').props.accessibilityState).toMatchObject({
+        checked: true,
+      });
     });
 
     it('opens a menu with every available layer, its state, and fit-all', async () => {

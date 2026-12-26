@@ -66,6 +66,11 @@ impl PersistentEngine {
             if let Err(e) = route_lines::ensure_current(&self.db) {
                 log::warn!("veloqrs: [PersistentEngine] route line layer: {}", e);
             }
+            // A Garmin row stored as Other before its sport was read, outside
+            // any window a listing reaches again.
+            if let Err(e) = self.repair_other_garmin_rows() {
+                log::warn!("veloqrs: [PersistentEngine] garmin sport repair: {}", e);
+            }
             // A judgement a closed app left owed is made once the library loads.
             self.settle_best_efforts_judgement();
         }

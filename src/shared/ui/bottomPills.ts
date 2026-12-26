@@ -15,6 +15,7 @@ import { create } from 'zustand';
  */
 export const BOTTOM_PILL_ORDER = [
   'recording',
+  'watchLift',
   'tour',
   'mapEmpty',
   'trackFetch',

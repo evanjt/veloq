@@ -417,11 +417,19 @@ macro_rules! offered {
     };
 }
 
-/// The offered bodies whose first day falls in an inclusive day range, in the
-/// order they start.
+/// The offered events that cover any day of an inclusive day range, each
+/// once, in the order they start: those starting in the range, then, through
+/// the index of events longer than a day, those that began before it and
+/// reach into it.
 pub(crate) const OFFERED_WEEK_SQL: &str = concat!(
-    "SELECT raw FROM calendar_event_bodies
+    "SELECT raw, first_day, last_day, starts_at, for_week, date, event_id
+     FROM calendar_event_bodies
      WHERE first_day >= :first AND first_day <= :last AND ",
+    offered!(),
+    " UNION ALL
+     SELECT raw, first_day, last_day, starts_at, for_week, date, event_id
+     FROM calendar_event_bodies
+     WHERE last_day > first_day AND last_day >= :first AND first_day < :first AND ",
     offered!(),
     " ORDER BY first_day, date, event_id"
 );
@@ -488,20 +496,33 @@ impl Offer {
         Self::on(conn, &chrono::Local::now().date_naive().to_string())
     }
 
-    /// The bodies of the offered events starting from `first` to `last`.
-    pub(crate) fn bodies(
+    /// The offered events that cover any day from `first` to `last`, each
+    /// once, with the days the store read for them.
+    pub(crate) fn touching(
         &self,
         conn: &Connection,
         first: &str,
         last: &str,
-    ) -> SqlResult<Vec<String>> {
+    ) -> SqlResult<Vec<super::calendar::Offered>> {
         conn.prepare_cached(OFFERED_WEEK_SQL)?
             .query_map(
                 named_params! {
                     ":first": first, ":last": last,
                     ":account": self.account, ":today": self.today, ":before": self.before,
                 },
-                |row| row.get(0),
+                |row| {
+                    let first_day: String = row.get(1)?;
+                    let last_day: Option<String> = row.get(2)?;
+                    Ok(super::calendar::Offered {
+                        raw: row.get(0)?,
+                        days: EventDays {
+                            last_day: last_day.unwrap_or_else(|| first_day.clone()),
+                            first_day,
+                            starts_at: row.get(3)?,
+                        },
+                        for_week: row.get::<_, Option<bool>>(4)?.unwrap_or(false),
+                    })
+                },
             )?
             .collect()
     }

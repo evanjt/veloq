@@ -754,6 +754,24 @@ pub(super) async fn replace_activity_file(
     })
 }
 
+/// `PUT /activity/{id}` pairing an activity with the planned workout `event`,
+/// and nothing else. A manual create takes no pairing, so it goes up once the
+/// create has returned the activity's id.
+pub async fn update_activity_paired(
+    t: &Transport,
+    activity_id: &str,
+    event: i64,
+    dispatch: impl Into<Dispatch>,
+) -> Result<(), NetError> {
+    t.put_json(
+        &format!("/activity/{}", activity_id),
+        &serde_json::json!({ "paired_event_id": event }),
+        dispatch,
+    )
+    .await?;
+    Ok(())
+}
+
 /// `PUT /activity/{id}` setting the effort the athlete gave a ride, as
 /// `icu_rpe`, and nothing else. The upload has no field for it, so it goes up
 /// once the upload has returned the activity's id.

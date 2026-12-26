@@ -58,6 +58,23 @@ pub struct Budget {
     /// owns them last said. Never stored: it is the library's fact, read again
     /// at every start.
     pub(super) originals_owed: bool,
+    /// The budget day the athlete asked original files to draw past their
+    /// tenth. Stored, so a relaunch and the background worker honour it.
+    pub(super) originals_more_day: Option<NaiveDate>,
+}
+
+/// What original files may still draw on a budget day, for the control that
+/// asks for more of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OriginalsDay {
+    /// What the originals' own tenth has left, nothing once more was asked.
+    pub left_of_share: u32,
+    /// The requests original files may still draw today when more is asked:
+    /// what is under the day's ceiling that keeps the new activities' part back.
+    pub room: u32,
+    /// Whether more was asked for today.
+    pub asked: bool,
+    pub next_reset: DateTime<Utc>,
 }
 
 impl Budget {
@@ -93,6 +110,59 @@ impl Budget {
             key_session: false,
             originals_share_waived: false,
             originals_owed: false,
+            originals_more_day: None,
+        }
+    }
+
+    /// Let original files draw past their tenth for the budget day `now` falls
+    /// in, up to the day's ceiling. The next day returns the tenth.
+    pub fn ask_originals_more(&mut self, now: DateTime<Utc>) {
+        self.roll(now);
+        self.originals_more_day = Some(self.budget_day(now));
+    }
+
+    pub(super) fn originals_more_asked(&self, now: DateTime<Utc>) -> bool {
+        self.originals_more_day == Some(self.budget_day(now))
+    }
+
+    /// Where original files stop on a day they were asked for more: the day's
+    /// figure less its originals' tenth, which stays free for new activities.
+    pub(super) fn originals_more_ceiling(&self, now: DateTime<Utc>) -> u32 {
+        let whole = self.backfill_day_share_for(now, false).unwrap_or_else(|| {
+            u32::try_from(
+                self.pool_seen
+                    .map_or(SHARED_LIMITS.daily, |s| s.limit.daily),
+            )
+            .unwrap_or(u32::MAX)
+        });
+        whole - whole / ORIGINALS_SHARE_DIVISOR
+    }
+
+    /// Every request counted today, whatever its intent.
+    pub(super) fn day_total(&self) -> u32 {
+        self.today
+            .user
+            .saturating_add(self.today.sync)
+            .saturating_add(self.today.backfill)
+    }
+
+    /// What original files have left today, and the room a request for more
+    /// would use.
+    pub fn originals_day(&mut self, now: DateTime<Utc>) -> OriginalsDay {
+        self.roll(now);
+        let asked = self.originals_more_asked(now);
+        OriginalsDay {
+            left_of_share: if asked {
+                0
+            } else {
+                self.originals_day_share(now)
+                    .saturating_sub(self.today.originals)
+            },
+            room: self
+                .originals_more_ceiling(now)
+                .saturating_sub(self.day_total()),
+            asked,
+            next_reset: self.next_reset(now),
         }
     }
 
@@ -329,7 +399,10 @@ impl Budget {
     /// What the catch-up downloads leave of the day's figure: the originals'
     /// share they have not drawn yet, while original files are owed.
     pub(super) fn originals_reserve(&self, now: DateTime<Utc>) -> u32 {
-        if !self.originals_owed || self.originals_share_is_waived() {
+        if !self.originals_owed
+            || self.originals_share_is_waived()
+            || self.originals_more_asked(now)
+        {
             return 0;
         }
         self.originals_day_share(now)
@@ -343,6 +416,9 @@ impl Budget {
     pub(super) fn originals_day_share(&self, now: DateTime<Utc>) -> u32 {
         if self.originals_share_is_waived() {
             return u32::MAX;
+        }
+        if self.originals_more_asked(now) {
+            return self.originals_more_ceiling(now);
         }
         // The install's own share, whatever pace the catch-up is on.
         let whole = match self.backfill_day_share_for(now, false) {
@@ -362,7 +438,12 @@ impl Budget {
     pub(super) fn original_files_held_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let own =
             (self.today.originals >= self.originals_day_share(now)).then(|| self.next_reset(now));
-        [self.backfill_held_until_for(now, false), own]
+        // Past their tenth, the originals leave the rest of the day to everything else.
+        let ceiling = (self.originals_more_asked(now)
+            && !self.originals_share_is_waived()
+            && self.day_total() >= self.originals_more_ceiling(now))
+        .then(|| self.next_reset(now));
+        [self.backfill_held_until_for(now, false), own, ceiling]
             .into_iter()
             .flatten()
             .max()
@@ -594,6 +675,7 @@ impl Budget {
             upgrade_day: self.upgrade_day,
             backfill_cap_lifted: self.backfill_cap_lifted,
             catch_up_faster: self.catch_up_faster,
+            originals_more_day: self.originals_more_day.filter(|asked| *asked == day),
         }
     }
 
@@ -632,6 +714,7 @@ impl Budget {
         self.ladder_step = self.ladder_step.max(stored.ladder_step);
         self.backfill_cap_lifted = stored.backfill_cap_lifted;
         self.catch_up_faster = stored.catch_up_faster;
+        self.originals_more_day = stored.originals_more_day;
         self.upgrade_day = match (self.upgrade_day, stored.upgrade_day) {
             (Some(held), Some(kept)) => Some(held.min(kept)),
             (held, kept) => held.or(kept),

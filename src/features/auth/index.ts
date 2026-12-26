@@ -20,6 +20,7 @@ export { confirmAccountChange, getLibraryId } from './lib/accountChange';
 export { recordGrantedScope, scopeRequest } from './lib/grantedScope';
 export type { ScopeNeed } from './lib/scopes';
 
+export type { StartTile } from './components';
 export { endSession, SessionEndError, type SessionEndStage } from './lib/signOut';
 
 export { demoEntryAction } from './lib/storedActivityCount';
@@ -36,6 +37,7 @@ export {
 export {
   LanguagePicker,
   OAuthLoginForm,
+  StartTiles,
   ApiKeyLoginForm,
   GarminKeySheet,
   GarminSetupHost,

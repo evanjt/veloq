@@ -17,7 +17,7 @@
  */
 
 import { spawn, execFileSync } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -275,9 +275,65 @@ export interface Chromium {
   close: () => Promise<void>;
 }
 
+/** Resolves once no process is left in the group, or after a few seconds. */
+async function untilGroupGone(group: number, limitMs = 5_000): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      process.kill(-group, 0);
+    } catch {
+      return;
+    }
+    if (Date.now() - started > limitMs) return;
+    await new Promise((again) => setTimeout(again, 20));
+  }
+}
+
+const liveGroups = new Set<number>();
+
+function killGroup(group: number): void {
+  try {
+    process.kill(-group, 'SIGKILL');
+  } catch {
+    // The group has already gone.
+  }
+}
+
+// A suite whose hook throws before it closes its browser would otherwise leave the browser and
+// its renderers running until the machine runs out of processes.
+process.once('exit', () => liveGroups.forEach(killGroup));
+
+/**
+ * Starts a browser in its own process group, so stopping it also stops the renderer, GPU,
+ * zygote and crashpad processes it started. Killing the browser alone leaves those running.
+ */
+export function spawnBrowser(
+  executable: string,
+  args: string[],
+  options: SpawnOptions
+): { child: ChildProcess; stop: () => Promise<void> } {
+  const child = spawn(executable, args, { ...options, detached: true });
+  const group = child.pid;
+  const exited = new Promise<void>((done) => {
+    child.once('exit', () => done());
+    child.once('error', () => done());
+  });
+  if (group !== undefined) liveGroups.add(group);
+  return {
+    child,
+    async stop() {
+      if (group === undefined) return;
+      killGroup(group);
+      await exited;
+      await untilGroupGone(group);
+      liveGroups.delete(group);
+    },
+  };
+}
+
 export async function launchChromium(executable: string): Promise<Chromium> {
   const profile = mkdtempSync(join(tmpdir(), 'map-page-smoke-'));
-  const child: ChildProcess = spawn(
+  const { child, stop } = spawnBrowser(
     executable,
     [
       '--headless',
@@ -411,7 +467,8 @@ export async function launchChromium(executable: string): Promise<Chromium> {
       };
     },
     async close() {
-      child.kill('SIGKILL');
+      await stop();
+      // The profile is removed only once no process of the browser is left to write to it.
       rmSync(profile, { recursive: true, force: true });
     },
   };

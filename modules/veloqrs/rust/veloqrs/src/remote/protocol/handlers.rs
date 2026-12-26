@@ -332,6 +332,18 @@ pub(crate) fn hello_answer(
     }
 }
 
+/// The history outlives the route, so a route that merged away still reads
+/// its own and no known-route check stands in front of it.
+pub(super) fn route_history(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkRouteHistoryAsk = params(ask)?;
+    to_result(&crate::persistence::screens::pooled::route_history(
+        conn,
+        &ask.id,
+        ask.before,
+        ask.limit.unwrap_or(20).min(100),
+    ))
+}
+
 pub(super) fn section_rename(
     engine: &mut crate::persistence::PersistentEngine,
     ask: Value,

@@ -56,7 +56,7 @@ import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
-import { attemptTime, unitSystemNow, weight } from '../format';
+import { attemptTime, dayTextOf, unitSystemNow, weight } from '../format';
 import { PACKED_STREAMS_FROM } from '../link';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
@@ -162,6 +162,16 @@ export type Facts = {
   }[];
   zones?: { label: string; rows: { name: string; share: number }[] }[];
   notes?: { label: string; value: string }[];
+  /** The section changes that name this activity, each opening the section's history at its entry. */
+  changes?: {
+    key: string;
+    sectionId: string;
+    eventId: number;
+    name: string;
+    headline: string | null;
+    lines: string[];
+    at: string;
+  }[];
 };
 
 export type { Position };
@@ -510,6 +520,7 @@ export function ActivityPage(props: {
               <ActivityLanes
                 data={data}
                 cadenceUnit={detail?.cadenceUnit}
+                sportType={record?.sportType}
                 series={props.series}
                 position={position}
                 onPosition={publish}
@@ -540,6 +551,7 @@ export function ActivityPage(props: {
         onLit={setLitSection}
       />
       <Notes notes={facts.notes} />
+      <Changes changes={facts.changes} />
     </section>
   );
 }
@@ -1521,6 +1533,29 @@ function PoolLengths({ swim }: { swim: FfiPoolSwim }) {
       rows={swim.lengths}
       rowKey={(row) => String(row.index)}
     />
+  );
+}
+
+function Changes({ changes }: { changes: Facts['changes'] }) {
+  const { t } = useTranslation();
+  if (!changes?.length) return null;
+  return (
+    <Card label={t('sectionHistory.changesTitle')}>
+      <ul className="history" id="activity-changes">
+        {changes.map((change) => (
+          <li key={change.key}>
+            <a
+              href={`#/section/${encodeURIComponent(change.sectionId)}?tab=history&event=${change.eventId}`}
+            >
+              {change.name}
+            </a>
+            {change.headline ? ` · ${change.headline}` : ''}
+            {change.lines.map((line) => ` · ${line}`).join('')} ·{' '}
+            <time>{dayTextOf(change.at)}</time>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

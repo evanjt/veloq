@@ -251,6 +251,11 @@ export function ExerciseTable({
     return actions;
   };
 
+  // The watch file's reps and weight for a set, taken as the one recorded edit that carries only
+  // the offered fields.
+  const offerFor = (set: FfiExerciseSet) =>
+    phone ? session.watchOffers.find((offer) => offer.setOrder === set.setOrder) : undefined;
+
   const toggle = (setOrder: number) =>
     setSelected((held) => {
       const next = new Set(held);
@@ -457,6 +462,35 @@ export function ExerciseTable({
                   ) : (
                     row
                   )}
+                  {(() => {
+                    const offer = offerFor(set);
+                    if (!offer) return null;
+                    const parts = [
+                      offer.reps != null ? t('strength.repsCount', { count: offer.reps }) : null,
+                      offer.weightKg != null ? formatWeight(offer.weightKg, isMetric) : null,
+                    ].filter((part) => part != null);
+                    const value = parts.join(' · ');
+                    return (
+                      <PressTarget
+                        testID={`exercise-set-offer-${set.setOrder}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('strength.watchOffer', { value })}
+                        onPress={() =>
+                          edit.mutate({
+                            kind: 'Values',
+                            setOrder: set.setOrder,
+                            ...(offer.reps != null ? { reps: offer.reps } : {}),
+                            ...(offer.weightKg != null ? { weightKg: offer.weightKg } : {}),
+                          })
+                        }
+                        hitSlop={SET_ROW_SLOP}
+                      >
+                        <Txt role="caption" tone="secondary" numberOfLines={1}>
+                          {t('strength.watchOffer', { value })}
+                        </Txt>
+                      </PressTarget>
+                    );
+                  })()}
                   {set.side === 'left' || set.side === 'right' ? (
                     <Txt
                       role="caption"

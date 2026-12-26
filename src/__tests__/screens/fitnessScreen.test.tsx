@@ -94,6 +94,11 @@ jest.mock('@/shared/app/layoutSheet', () => ({
   openLayoutSheet: jest.fn(() => Promise.resolve(false)),
 }));
 
+const mockOpenExplainer = jest.fn();
+jest.mock('@/shared/app/explainer', () => ({
+  openExplainer: (...a: unknown[]) => mockOpenExplainer(...a),
+}));
+
 jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
     () => ({
@@ -306,6 +311,8 @@ jest.mock('@/features/fitness/components/sections', () =>
           '@/features/fitness/components/sections/PerformanceCurveSection'
         ).PerformanceCurveSection,
         FitnessTrendSections: () => <View testID="fitness-trends" />,
+        FitnessThresholdSections: () => <View testID="fitness-thresholds" />,
+        FitnessDecouplingSection: () => null,
         FitnessDefinitionsCard: View,
         WellnessTrendsCard: () => <View testID="wellness-card" />,
       };
@@ -317,6 +324,8 @@ jest.mock('@/features/fitness/components/sections', () =>
         FitnessChartCard: () => <View testID="fitness-chart-canvas" />,
         PerformanceCurveSection: () => <View testID="performance-curves" />,
         FitnessTrendSections: () => <View testID="fitness-trends" />,
+        FitnessThresholdSections: () => <View testID="fitness-thresholds" />,
+        FitnessDecouplingSection: () => null,
         FitnessDefinitionsCard: View,
         WellnessTrendsCard: () => <View testID="wellness-card" />,
       };
@@ -445,6 +454,8 @@ jest.mock('@/features/fitness', () =>
           FitnessChartCard: () => <View testID="fitness-chart-canvas" />,
           PerformanceCurveSection: () => <View testID="performance-curves" />,
           FitnessTrendSections: () => <View testID="fitness-trends" />,
+          FitnessThresholdSections: () => <View testID="fitness-thresholds" />,
+          FitnessDecouplingSection: () => null,
           WellnessTrendsCard: ({ drawn }: { drawn: boolean }) => (
             <View testID={drawn ? 'wellness-chart-canvas' : 'wellness-chart-shimmer'} />
           ),
@@ -468,6 +479,7 @@ jest.mock('@/features/fitness', () =>
             wellness: [],
             activities: [],
             eftpChanges: [],
+            sportFamilies: [],
             isLoading: false,
             isFetching: false,
             isError: false,
@@ -504,6 +516,8 @@ jest.mock('@/features/fitness', () =>
             mockTrendsProps.push(props);
             return <View testID="fitness-trends" />;
           },
+          FitnessThresholdSections: () => <View testID="fitness-thresholds" />,
+          FitnessDecouplingSection: () => null,
           WellnessTrendsCard: () => <View testID="wellness-card" />,
           FitnessSportRow: ({ sportMode }: { sportMode: string }) => (
             <View testID="fitness-sport-toggle">
@@ -529,6 +543,7 @@ jest.mock('@/features/fitness', () =>
             wellness: [],
             activities: [],
             eftpChanges: [],
+            sportFamilies: [],
             isLoading: false,
             isFetching: false,
             isError: false,
@@ -567,6 +582,8 @@ jest.mock('@/features/fitness', () =>
           },
           PerformanceCurveSection: () => <View testID="performance-curves" />,
           FitnessTrendSections: () => <View testID="fitness-trends" />,
+          FitnessThresholdSections: () => <View testID="fitness-thresholds" />,
+          FitnessDecouplingSection: () => null,
           FitnessDefinitionsCard: View,
           WellnessTrendsCard: (props: unknown) => {
             mockWellnessCardProps.push(props);
@@ -587,9 +604,11 @@ jest.mock('@/features/fitness', () =>
               'wellness',
               'week',
               'calendar',
-              'season',
               'performance',
+              'thresholds',
+              'decoupling',
               'trends',
+              'season',
             ].map((id) => ({ id, shown: true, anchor: false })),
             training: {
               retry: jest.fn(),
@@ -600,6 +619,7 @@ jest.mock('@/features/fitness', () =>
             wellness: undefined,
             activities: [],
             eftpChanges: [],
+            sportFamilies: [],
             isLoading: false,
             isFetching: false,
             isError: true,
@@ -784,9 +804,12 @@ async function mountScreenFitnessScreenReads() {
   const calendar = within(screen.getByTestId('tab-page-calendar'));
   await waitFor(() => expect(calendar.getByTestId('weekly-summary')).toBeTruthy());
   await waitFor(() => expect(calendar.getByText(i18n.t('stats.activityCalendar'))).toBeTruthy());
-  await waitFor(() => expect(calendar.getByText(i18n.t('stats.seasonComparison'))).toBeTruthy());
   // The pages out of view are hidden from the accessibility tree, not unmounted.
   const hidden = { includeHiddenElements: true } as const;
+  const trends = within(screen.getByTestId('tab-page-trends', hidden));
+  await waitFor(() =>
+    expect(trends.getByText(i18n.t('stats.seasonComparison'), hidden)).toBeTruthy()
+  );
   expect(screen.getByTestId('performance-curves', hidden)).toBeTruthy();
   expect(screen.getByTestId('fitness-trends', hidden)).toBeTruthy();
   return view;
@@ -994,20 +1017,20 @@ describe('fitnessDayGrid', () => {
     client.clear();
   });
 
-  it('reaches the eFTP trend with a day selected on the Trends grid', async () => {
+  it('reaches the eFTP trend with a day selected on the Performance grid', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await render(
       <QueryClientProvider client={client}>
         <FitnessScreen />
       </QueryClientProvider>
     );
-    await fireEvent.press(await screen.findByTestId('tab-trends'));
-    const trends = within(screen.getByTestId('tab-page-trends'));
-    await waitFor(() => expect(trends.getByTestId('fitness-section-trends')).toBeTruthy());
-    const eftpDay = () => trends.UNSAFE_getByType(FTPTrendChart).props.selectedDate;
+    await fireEvent.press(await screen.findByTestId('tab-performance'));
+    const performance = within(screen.getByTestId('tab-page-performance'));
+    await waitFor(() => expect(performance.getByTestId('fitness-section-trends')).toBeTruthy());
+    const eftpDay = () => performance.UNSAFE_getByType(FTPTrendChart).props.selectedDate;
     expect(eftpDay()).toBeNull();
 
-    await fireEvent(trends.getByTestId('fitness-range-days'), 'accessibilityTap');
+    await fireEvent(performance.getByTestId('fitness-range-days'), 'accessibilityTap');
 
     expect(eftpDay()).toBe(formatLocalDate(new Date()));
     client.clear();
@@ -1277,5 +1300,76 @@ describe('fitnessStartPage', () => {
 
     expect(await screen.findByTestId('tab-page-fitness')).toBeTruthy();
     expect(screen.queryByTestId('tab-page-calendar')).toBeNull();
+  });
+});
+
+describe('fitnessLoadExplanation', () => {
+  beforeAll(async () => {
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/shared/native/useSyncStatus', 0);
+    useVariant('react-native-iap', 0);
+    useVariant('@/shared/debug/tabSwitchTiming', 0);
+    useVariant('@/shared/debug/renderTimer', 0);
+    useVariant('expo-router', 0);
+    useVariant('react-native-gesture-handler', 0);
+    useVariant('react-native-safe-area-context', 0);
+    useVariant('@/shared/app/TopSafeAreaContext', 0);
+    useVariant('@/shared/ui/withScreenBoundary', 0);
+    useVariant('@/shared/app/useRevealChart', 0);
+    useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
+    useVariant('@/features/wellness', 0);
+    useVariant('@/features/stats', 0);
+    useVariant('@/shared/native/useRangeCoverage', 0);
+    useVariant('@/features/fitness/components/sections', 1);
+    useVariant('@/features/fitness/components/BestEffortsHeaderButton', 0);
+    useVariant('react-i18next', 0);
+    useVariant('@/shared/ui', 0);
+    useVariant('@/shared/app', 0);
+    useVariant('@/features/fitness', 0);
+    useVariant('@/features/fitness/hooks/useZoneDistribution', 1);
+    useVariant('@/features/fitness/components', 0);
+    useVariant('@/features/fitness/components/sections/FitnessChartCard', 0);
+    useVariant('@/shared/native/syncRefresh', 0);
+    await initialiseI18n();
+  });
+
+  beforeEach(() => {
+    mockOpenExplainer.mockClear();
+    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
+      ...engineFitness,
+      getFitnessScreenData: fitnessScreenRead({ servedRides: 3 }),
+      getWellnessDays: jest.fn(() => ({
+        days: [],
+        coverage: RangeCoverage.Loaded,
+        formAsPercent: false,
+        formZoneEdges: [],
+      })),
+      getWellnessSource: jest.fn(() => undefined),
+    } as unknown as ReturnType<typeof getEngine>);
+  });
+
+  /**
+   * Scenario: intervals.icu served the loads of rides in the window the Fitness page reads.
+   * Expected behaviour: the chart's explanation opens with what a load is, and names
+   * intervals.icu as the source that works the loads out.
+   */
+  vaultIt('opens the chart explanation with what a load is and who works it out', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getByTestId('fitness-about-button')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('fitness-about-button'));
+    client.clear();
+
+    const request = mockOpenExplainer.mock.calls.at(-1)?.[0] as {
+      explanation: { rows: { key: string }[] };
+    };
+    const keys = request.explanation.rows.map((row) => row.key);
+    expect(keys[0]).toBe('load');
+    expect(keys).toContain('method');
   });
 });

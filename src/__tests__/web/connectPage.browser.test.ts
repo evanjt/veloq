@@ -139,7 +139,7 @@ async function scriptFor(overrides: Partial<Script> = {}): Promise<Script> {
         id: 'R',
         type: 'remote-candidate',
         candidateType: 'host',
-        address: '192.0.2.31',
+        address: '169.254.20.31',
         port: 41000,
       },
     ],
@@ -419,7 +419,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `[...document.querySelectorAll('#connection-details dt')].map((dt) => [dt.textContent, dt.nextSibling.textContent])`
       );
       expect(details).toContainEqual(['This browser', '192.0.2.20:52000']);
-      expect(details).toContainEqual(['Phone', '192.0.2.31:41000']);
+      expect(details).toContainEqual(['Phone', '169.254.20.31:41000']);
       expect(details).toContainEqual(['Round trip', '42 ms']);
       expect(await connect.evaluate(text('#connection-phone'))).toBe('Trail handset');
 

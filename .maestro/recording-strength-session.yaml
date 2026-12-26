@@ -137,8 +137,17 @@ onFlowComplete:
       id: "strength-set-0-0-done"
     direction: UP
     timeout: 20000
+# A short settle limit: the sheet's countdown text changes every second, and the runner would
+# otherwise wait it out. A touch on the sheet stops the countdown for good.
 - tapOn:
     id: "strength-set-0-0-done"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "strength-set-plus"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "strength-set-minus"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "strength-set-sheet"
 - takeScreenshot: "screenshots/strength-end-set"
@@ -147,8 +156,17 @@ onFlowComplete:
 
 # The first two lifts are a superset, so the partner's set follows with no rest.
 # The rest starts when the partner's set is ended too.
+# A short settle limit: the sheet's countdown text changes every second, and the runner would
+# otherwise wait it out. A touch on the sheet stops the countdown for good.
 - tapOn:
     id: "strength-now-done"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "strength-set-plus"
+    waitToSettleTimeoutMs: 500
+- tapOn:
+    id: "strength-set-minus"
+    waitToSettleTimeoutMs: 500
 - assertVisible:
     id: "strength-set-sheet"
 - tapOn:

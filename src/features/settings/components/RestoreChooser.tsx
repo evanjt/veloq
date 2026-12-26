@@ -75,9 +75,10 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
       }
       setEntries(await webdavBackend.listBackups());
     } catch (error) {
+      const described = describeBackupFailure(error);
       inform({
         title: t('backup.notListedTitle'),
-        message: error instanceof Error ? error.message : '',
+        message: described.kind === 'key' ? t(described.key) : described.message,
       });
     } finally {
       setListing(false);

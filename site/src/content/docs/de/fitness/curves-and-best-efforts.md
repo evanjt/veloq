@@ -3,7 +3,7 @@ title: Kurven und Bestleistungen
 description: Die Leistungs- und Tempokurven auf der Seite „Leistung“ und der Bestleistungen-Bildschirm, der deine Rekorde auflistet.
 sidebar:
   order: 6
-translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
+translatedFrom: ecdae4cdf6235ef19f71c9bdd9c9e834e199da67
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -54,7 +54,7 @@ Wähle einen Zeitraum (von einer Woche bis zur gesamten Zeit), und du bekommst f
 - **Laufen:** von 400 m bis zum Marathon, einschließlich der Meile und des Halbmarathons. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Schwimmen:** von 100 m bis 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile öffnet die Aktivität, die sie gesetzt hat. Eine Sportart, die deine Bibliothek noch nie enthielt, bekommt keine Karte: Wer läuft, sieht nur das Laufen, und das Radfahren erscheint, sobald eine Fahrt Leistungsdaten hat. Eine Bibliothek ohne eine davon zeigt stattdessen eine Zeile.
+Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile öffnet die Aktivität, die sie gesetzt hat. Eine Sportart, die deine Bibliothek noch nie enthielt, bekommt keine Karte: Wer läuft, sieht nur das Laufen, und das Radfahren erscheint, sobald eine Radaktivität Leistungsdaten hat. Eine Bibliothek ohne eine davon zeigt stattdessen eine Zeile.
 
 Eine Bestleistung, die seit deinem letzten Blick neu ist, wird markiert: Die Trophäe glänzt, der Zeitraum-Chip ist hervorgehoben, der Wert in ihrer Zeile glänzt golden, und das Datum nimmt die Rekordfarbe an. Ein Screenreader liest in dieser Zeile «{{label common.newBest}}». Eine Zeile unter den Chips lautet «{{label bestEffortsScreen.newSince_other}}» mit den Sportarten, die eine haben, oder «{{label bestEffortsScreen.nothingNew}}». Eine Bestleistung ist nur neu, wenn jetzt eine andere Aktivität sie hält, diese Aktivität höchstens eine Woche vor deinem letzten Besuch oder später begann und ihr Wert den bisher gesehenen übertrifft. Ältere Historie, die später aufs Telefon kommt, wird nicht markiert, und eine Bestleistung, die aus ihrem Fenster fällt, ein höher berechneter Wert oder ein Fenster, das sich leert, senkt den gesehenen Wert nicht.
 

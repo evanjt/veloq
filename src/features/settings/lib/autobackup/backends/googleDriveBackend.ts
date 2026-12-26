@@ -33,6 +33,7 @@ import {
   clearGoogleDriveAccount,
   getGoogleDriveAccount,
   holdGoogleDriveAccount,
+  isGoogleDriveAccountUnread,
   loadGoogleDriveAccount,
 } from '../googleDriveAccount';
 import {
@@ -278,13 +279,14 @@ export function forgetGoogleDrive(): Promise<void> {
 /**
  * Create a file in the app data folder, then send its content from disk. A
  * content upload that fails takes the empty file it created with it.
+ * `appProperties` labels the file with the phone that wrote it.
  */
 async function createWithContent(
   operation: string,
   name: string,
   localPath: string,
   mimeType: string,
-  deviceName?: string
+  appProperties?: Record<string, string>
 ): Promise<void> {
   const token = await accessToken(operation);
   const created = await driveCall<{ id: string }>(
@@ -297,7 +299,7 @@ async function createWithContent(
         name,
         parents: [APP_DATA],
         mimeType,
-        ...(deviceName ? { appProperties: { deviceName } } : {}),
+        ...(appProperties && Object.keys(appProperties).length ? { appProperties } : {}),
       }),
     },
     token
@@ -372,6 +374,10 @@ export const googleDriveBackend: BackupBackend = {
   isRemote: true,
   takes: () => true,
 
+  unread(): boolean {
+    return isGoogleDriveAccountUnread();
+  },
+
   async isAvailable(): Promise<boolean> {
     if (!isGoogleDriveSupported()) return false;
     return (await loadGoogleDriveAccount()) !== null;
@@ -389,6 +395,7 @@ export const googleDriveBackend: BackupBackend = {
           sizeBytes: Number(file.size) || 0,
           appVersion: '',
           ...(file.appProperties?.deviceName ? { deviceName: file.appProperties.deviceName } : {}),
+          ...(file.appProperties?.installId ? { installId: file.appProperties.installId } : {}),
           sealed: file.name.endsWith('.sealed'),
         });
       }
@@ -410,7 +417,10 @@ export const googleDriveBackend: BackupBackend = {
       name,
       localPath,
       backupMimeType(metadata.sealed),
-      metadata.deviceName
+      {
+        ...(metadata.deviceName ? { deviceName: metadata.deviceName } : {}),
+        ...(metadata.installId ? { installId: metadata.installId } : {}),
+      }
     );
     return name;
   },

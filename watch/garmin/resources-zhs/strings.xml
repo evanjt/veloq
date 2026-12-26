@@ -5,7 +5,7 @@
         <string id="SetOf">第 $1$ 组，共 $2$ 组</string>
         <string id="LastTime">上次 $1$</string>
         <string id="NextSet">接下来：$1$</string>
-        <string id="AllDone">所有组已完成</string>
+        <string id="AllDone">Veloq 训练已完成</string>
         <string id="NoSets">请在 Veloq 中添加一组</string>
         <string id="Left">左侧</string>
         <string id="Right">右侧</string>
@@ -23,7 +23,10 @@
         <string id="Starting">正在开始训练</string>
         <string id="NoAnswer">Veloq 没有回应</string>
         <string id="NoAnswerHint">请在手机上打开力量训练界面</string>
-        <string id="Over">已在手机上结束训练</string>
+        <string id="Over">已在手机上结束</string>
+        <string id="DoneOf">已完成 $1$/$2$ 组</string>
+        <string id="LapStarts">按 LAP 开始下一组</string>
+        <string id="SaveHint">停止手表以保存</string>
         <string id="Sets">组数</string>
         <string id="AvgHr">平均心率</string>
         <string id="Now">当前</string>

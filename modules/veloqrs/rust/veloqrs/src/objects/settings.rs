@@ -176,6 +176,13 @@ impl SettingsManager {
         .map_err(|error| VeloqError::database(error.to_string()))
     }
 
+    /// The trim an activity's export applies, the one the backup screen read
+    /// carries, for the row and the sheet that show it without that read.
+    fn export_trim(&self) -> Result<crate::FfiExportTrim, VeloqError> {
+        with_reader(|conn| crate::persistence::export::PrivacyTrim::activity_state(conn))?
+            .map_err(VeloqError::database)
+    }
+
     /// Turn one backup scope on or off for this install. Metadata is in every
     /// backup, so a choice for it is refused.
     fn set_backup_scope(
@@ -324,7 +331,9 @@ impl SettingsManager {
         let now = chrono::Utc::now().timestamp();
         with_settings_writer_checked(|conn| PLATFORM_READS.finish(conn, kind, reason, now))
             // A writer that refused never reached the stamp, and the read is over.
-            .inspect_err(|_| PLATFORM_READS.end(kind))?;
+            .inspect_err(|_| {
+                PLATFORM_READS.end(kind);
+            })?;
         crate::observer::notify(crate::observer::Announcement::SyncSettled);
         Ok(())
     }
@@ -506,6 +515,16 @@ impl SettingsManager {
         control: crate::persistence::job_registry::FfiJobControl,
     ) -> Result<crate::persistence::job_registry::FfiJobCommandOutcome, VeloqError> {
         with_reader(|conn| crate::persistence::job_registry::run_command(conn, job, control))?
+    }
+
+    /// Ask again for one failed row of a job, named by the activity id its row
+    /// carries. Refused as the job's Retry failed is, for offline and a hold.
+    fn job_retry_row(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        id: String,
+    ) -> Result<crate::persistence::job_registry::FfiJobCommandOutcome, VeloqError> {
+        with_reader(|conn| crate::persistence::job_registry::run_row_retry(conn, job, &id))?
     }
 
     /// One job's page: its row, its progress with the activity in hand and the

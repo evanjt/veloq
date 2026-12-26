@@ -12,7 +12,6 @@ import {
   TERRAIN_3D_CONFIG,
   type MapStyleChoice,
   type MapStyleType,
-  getStyleIcon,
   statusBarStyleForMap,
 } from './mapStyles';
 import { MapSurface, type MapCameraState, type MapSurfaceRef } from './MapSurface';
@@ -295,8 +294,8 @@ export function RegionalMapView({
   const imagerySharp = useOpenImagerySharp(mapCenter ?? null);
   const {
     drawn: mapStyle,
-    next: nextStyle,
-    cycle: toggleStyle,
+    select: selectStyle,
+    satelliteAvailable,
   } = useMapStyleToggle(chosenStyle, chooseStyle, imagerySharp);
 
   const clusterOverlayRef = useRef<ClusterCountOverlayRef>(null);
@@ -782,8 +781,9 @@ export function RegionalMapView({
         activityCount={activityCount}
         bearingAnim={bearingAnim}
         compassShown={compassShown}
-        styleIcon={getStyleIcon(nextStyle)}
-        onToggleStyle={toggleStyle}
+        drawnStyle={mapStyle}
+        satelliteAvailable={satelliteAvailable}
+        onChooseStyle={selectStyle}
         onToggle3D={toggle3D}
         onResetOrientation={resetOrientation}
         onGetLocation={handleGetLocation}

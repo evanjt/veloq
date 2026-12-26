@@ -15,9 +15,16 @@ import {
 import type { BackupRowDate } from '@/features/settings/lib/autobackup/backupLedger';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+import { DisplaySettings } from '@/features/settings/components/DisplaySettings';
+import * as sheetRequest from '@/shared/app/sheetRequest';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { FfiSourceKind } from 'veloqrs';
 import { holdSources } from '../__shared__/librarySources';
+
+let mockHasFitnessSource = true;
+jest.mock('@/features/fitness/hooks/useHasFitnessSource', () => ({
+  useHasFitnessSource: () => mockHasFitnessSource,
+}));
 
 jest.mock('@/shared/app/NetworkContext', () => ({
   ...jest.requireActual('@/shared/app/NetworkContext'),
@@ -460,6 +467,41 @@ describe('the activity history row', () => {
     const tree = await render(<SettingsScreen />);
 
     expect(tree.queryByTestId('history-row-stub') !== null).toBe(drawn);
+  });
+});
+
+describe('the crash log row', () => {
+  it('is one row, and it opens the crash log sheet', async () => {
+    const openSheet = jest.spyOn(sheetRequest, 'openSheet');
+    const tree = await render(<SettingsScreen />);
+    expect(tree.queryByTestId('support-crash-log')).toBeNull();
+    fireEvent.press(tree.getByTestId('support-view-crash-log'));
+    expect(openSheet).toHaveBeenCalledWith('sheets/crash-log', null);
+    openSheet.mockRestore();
+  });
+});
+
+describe('the form display row', () => {
+  it('is not drawn when no connected source brings fitness', async () => {
+    mockHasFitnessSource = false;
+    const tree = await render(
+      <DisplaySettings
+        themePreference="system"
+        onThemeChange={jest.fn()}
+        unitPreference="auto"
+        onUnitChange={jest.fn()}
+        formDisplay="auto"
+        onFormDisplayChange={jest.fn()}
+        profileFormAsPercent={null}
+        resolvedUnitSystem={null}
+        primarySport="Cycling"
+        onSportChange={jest.fn()}
+        language="en-GB"
+      />
+    );
+    expect(tree.queryByTestId('settings-form-display-toggle')).toBeNull();
+    expect(tree.queryByTestId('settings-unit-toggle')).not.toBeNull();
+    mockHasFitnessSource = true;
   });
 });
 

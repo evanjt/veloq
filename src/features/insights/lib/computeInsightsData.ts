@@ -9,11 +9,9 @@ import { debug } from '@/shared/debug/debug';
 
 import { fitness, type InsightsData } from 'veloqrs';
 
-import type { Insight } from '../types';
 import { buildInsightsParams } from './insightsParams';
 import {
   computeInsightsWithEnv as computeFromBundle,
-  consolidateInsights as consolidateWithLog,
   type InsightsComputation,
 } from './insightsPipeline';
 
@@ -25,10 +23,6 @@ interface InsightsEnginePayload {
 }
 
 type TFunc = (key: string, params?: Record<string, string | number>) => string;
-
-export function consolidateInsights(insights: Insight[]): Insight[] {
-  return consolidateWithLog(insights, devLog);
-}
 
 /**
  * Compute insights from the engine's bundle on the phone.

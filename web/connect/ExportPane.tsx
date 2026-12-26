@@ -20,7 +20,7 @@ import { unreadableOriginalNames } from '@/features/settings/lib/unreadableOrigi
 
 import { AWAY_KEY } from './connection';
 import { exportDay, exportFileName, type ExportForm, type ExportOptions } from './exportArchive';
-import { EXPORT_FORMS, openingFormOf, privacyTrimOf, refusalOf } from './exportBuilder';
+import { EXPORT_FORMS, openingFormOf, refusalOf } from './exportBuilder';
 import { groupedNumber, megabytes, climb } from './format';
 import { EXPORT_HREF } from './library';
 import { boundsOf, type Period } from './period';
@@ -144,7 +144,7 @@ export function ExportPane({
   const estimated = estimate?.data as FfiLinkExportEstimate | undefined;
   // Asked as the Library page's own reads ask it, so the two share one answer.
   const backup = useRead('status.backup', extended ? ({} as { unused: null }) : null);
-  const trim = backup.data ? privacyTrimOf(backup.data) : undefined;
+  const trim = backup.data?.exportTrim;
   const fileName = exportFileName(form, exportDay(now));
   const running = libraryExport !== null && RUNNING.includes(libraryExport.phase);
   const refused = refusals.get(form) ?? null;
@@ -233,9 +233,11 @@ export function ExportPane({
           </dl>
           {trim === undefined ? null : (
             <p id="export-trim" className="note">
-              {trim
+              {trim.around === 'home'
                 ? t('connectPage.export.trimSet', { radius: radiusText(trim.radiusM) })
-                : t('connectPage.export.trimNone')}
+                : trim.around === 'ends'
+                  ? t('connectPage.export.trimEnds', { radius: radiusText(trim.radiusM) })
+                  : t('connectPage.export.trimNone')}
             </p>
           )}
           <Button

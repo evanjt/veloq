@@ -59,11 +59,10 @@ for (const [file, bytes] of sources) {
     if (FORCED_CLAIM.test(line)) failures.push(`${at}  claimInterface with force`);
     if (MTP.test(line)) failures.push(`${at}  android.mtp`);
     if (!file.includes('modules/veloq-usb-watch/')) return;
-    for (const _ of line.matchAll(ROOT_FOLDER)) {
-      rootFolders += 1;
-      if (rootFolders > 1) {
-        failures.push(`${at}  0xFFFFFFFF appears more than once, it is the root folder alone`);
-      }
+    const found = [...line.matchAll(ROOT_FOLDER)].length;
+    rootFolders += found;
+    if (found > 0 && rootFolders > 1) {
+      failures.push(`${at}  0xFFFFFFFF appears more than once, it is the root folder alone`);
     }
     if (!isReader) return;
     const constant = COMMAND_CONSTANT.exec(line);

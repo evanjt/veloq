@@ -14,6 +14,7 @@
   "modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/RecordingActionReceiver.kt": 1,
   "modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/VeloqRecordingNotificationModule.kt": 3,
   "modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchReader.kt": 2,
+  "modules/veloq-watch/android/src/main/java/com/veloq/watch/BackgroundWatchSync.kt": 3,
   "modules/veloq-watch/android/src/main/java/com/veloq/watch/VeloqWatchSectionsPackage.kt": 1,
   "modules/veloq-watch/android/src/main/java/com/veloq/watch/WatchLinkService.kt": 1,
   "modules/veloq-widget/android/src/main/java/com/veloq/widget/VeloqWidgetModule.kt": 1,

@@ -12,7 +12,13 @@ import { Linking, PermissionsAndroid, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { TranslationResource } from '@/i18n/types';
-import { FfiWatchAction, FfiWatchStage, type FfiWatchStatus } from 'veloqrs';
+import {
+  FfiWatchAction,
+  FfiWatchChoice,
+  FfiWatchStage,
+  type FfiWatchSectionRow,
+  type FfiWatchStatus,
+} from 'veloqrs';
 
 import {
   getStrengthWatchHistory,
@@ -28,12 +34,14 @@ import {
 } from '@/features/recording/light';
 import { FIELD_STORE_IDS, LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import {
+  chooseWatchSection,
   getWatchSectionSync,
+  refreshWatchSections,
   subscribeWatchSectionSync,
   syncSectionsToWatch,
 } from '../lib/garmin/watchSectionSync';
 import { openWatchStore, type WatchUnavailableReason } from '@/shared/native/garminWatch';
-import { formatClockAt } from '@/shared/format/format';
+import { formatClockAt, formatDuration } from '@/shared/format/format';
 import { getIntlLocale } from '@/shared/format/locale';
 import { Button, InlineNotice, SectionTitle, Txt } from '@/shared/ui';
 import { Row } from '@/shared/ui/Row';
@@ -111,6 +119,55 @@ function actionLabelKey(
   }
 }
 
+function SectionChoiceRow({ row }: { row: FfiWatchSectionRow }) {
+  const { t } = useTranslation();
+  const always = row.choice === FfiWatchChoice.Always;
+  const left = row.choice === FfiWatchChoice.Never;
+  return (
+    <Row
+      testID={`watch-section-${row.sectionId}`}
+      action={
+        <View style={styles.choices}>
+          <Button
+            label={
+              always ? t('garminWatch.sections.automatic') : t('garminWatch.sections.alwaysInclude')
+            }
+            variant="secondary"
+            size="compact"
+            onPress={() =>
+              void chooseWatchSection(row.sectionId, always ? null : FfiWatchChoice.Always)
+            }
+            testID={`watch-section-always-${row.sectionId}`}
+          />
+          <Button
+            label={left ? t('garminWatch.sections.automatic') : t('garminWatch.sections.leaveOut')}
+            variant="secondary"
+            size="compact"
+            onPress={() =>
+              void chooseWatchSection(row.sectionId, left ? null : FfiWatchChoice.Never)
+            }
+            testID={`watch-section-never-${row.sectionId}`}
+          />
+        </View>
+      }
+    >
+      <Txt>{row.name}</Txt>
+      <Txt testID={`watch-section-note-${row.sectionId}`}>
+        {[
+          row.bestSeconds == null
+            ? null
+            : t('garminWatch.sections.best', { time: formatDuration(row.bestSeconds) }),
+          always ? t('garminWatch.sections.alwaysIncluded') : null,
+          left ? t('garminWatch.sections.leftOut') : null,
+          row.newerBestWaits ? t('garminWatch.sections.newerBest') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </Txt>
+    </Row>
+  );
+}
+
 export function GarminWatchPage() {
   const { t } = useTranslation();
   const [heldUnavailable, setHeldUnavailable] = useState<WatchUnavailableReason | null>(null);
@@ -125,6 +182,10 @@ export function GarminWatchPage() {
   const history = useSyncExternalStore(subscribeStrengthWatch, getStrengthWatchHistory);
   const test = useSyncExternalStore(subscribeStrengthWatch, getWatchTest);
   const sync = useSyncExternalStore(subscribeWatchSectionSync, getWatchSectionSync);
+  const syncedWatch = sync.watchId;
+  useEffect(() => {
+    if (syncedWatch) void refreshWatchSections(syncedWatch);
+  }, [syncedWatch]);
   const [helpToggled, setHelpToggled] = useState<boolean | null>(null);
 
   const askNearby = useCallback(() => {
@@ -267,6 +328,21 @@ export function GarminWatchPage() {
         <Txt>{t('garminWatch.syncNowHint')}</Txt>
       </SettingsCard>
 
+      {sync.rows.length > 0 ? (
+        <>
+          <SectionTitle level="group" style={settingsStyles.groupLabel}>
+            {t('garminWatch.sections.listTitle')}
+          </SectionTitle>
+          <SettingsCard>
+            <RowGroup>
+              {sync.rows.map((row) => (
+                <SectionChoiceRow key={row.sectionId} row={row} />
+              ))}
+            </RowGroup>
+          </SettingsCard>
+        </>
+      ) : null}
+
       <SettingsCard>
         <RowGroup>
           <Row
@@ -388,5 +464,6 @@ const styles = StyleSheet.create({
   loading: { padding: spacing.md },
   note: { padding: spacing.md },
   steps: { padding: spacing.md, gap: spacing.sm },
+  choices: { flexDirection: 'row', gap: spacing.sm },
   count: { flexDirection: 'row', justifyContent: 'space-between' },
 });

@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use veloqrs::Bounds;
 use veloqrs::basemap::{
     GROUND_BUDGET_BYTES, GROUND_ZOOMS, PreseedSource, TileFetcher, TileStore, plan_preseed,
-    seed_preseed, seed_ranked_preseed,
+    seed_preseed, seed_preseed_until, seed_ranked_preseed,
 };
 
 const VECTOR: &str = "openmaptiles";
@@ -138,6 +138,44 @@ fn a_seeded_tile_reads_back_from_disk_with_the_radio_off() {
             tile.y
         );
     }
+}
+
+#[test]
+fn a_cancel_after_the_first_tile_leaves_the_rest_unfetched() {
+    let server = MockServer::start();
+    let any = server.mock(|when, then| {
+        when.method(GET);
+        then.status(200).body(bytes(128, 9));
+    });
+    let (store, _tmp) = store();
+    let planned = plan_preseed(&[home()], &sources(&server.base_url()));
+    assert!(planned.len() > 1);
+    // Set from the start, the stop is read before the first tile; clear it
+    // after the first one lands by seeding the first tile alone, then the rest.
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let first = veloqrs::runtime::block_on(seed_preseed_until(
+        &store,
+        &fetcher(),
+        &planned[..1],
+        GROUND_BUDGET_BYTES,
+        &stop,
+    ));
+    assert_eq!(first.fetched, 1);
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let rest = veloqrs::runtime::block_on(seed_preseed_until(
+        &store,
+        &fetcher(),
+        &planned,
+        GROUND_BUDGET_BYTES,
+        &stop,
+    ));
+    assert!(rest.cancelled);
+    assert_eq!(rest.fetched, 0);
+    assert_eq!(any.hits(), 1, "no tile was asked for after the cancel");
+    assert_eq!(
+        store.get(&planned[1].source, planned[1].z, planned[1].x, planned[1].y),
+        None
+    );
 }
 
 // ============================================================================

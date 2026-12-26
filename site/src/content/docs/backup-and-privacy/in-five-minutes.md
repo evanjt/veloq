@@ -14,6 +14,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 Open **{{label backup.title}}** in Settings.
@@ -33,6 +35,10 @@ A fresh install shows **{{label backup.pausedForKeyAction}}** and tells you back
 A backup goes only where you point it: this device, a folder, a WebDAV or Nextcloud server, or Google Drive. On an iPhone, iCloud Drive is there too, for names, sections and settings only, since Apple does not allow health and fitness data in iCloud.
 
 The device copy is the one to remember. On an iPhone it is kept inside the app, so uninstalling Veloq deletes it, and the iPhone's own backup is what carries it to a new iPhone. On Android the default place is Documents/Veloq, which survives an uninstall but not a lost phone, and nothing on an Android phone moves to a new one. A folder, a server or Drive is what survives losing the phone, so add one. Drive is on Android only and its backups cannot be restored on an iPhone, so choose a folder or a server if you may change platform.
+
+## Catching up
+
+From version 0.5, Veloq keeps the original file of every activity on your phone, so your library is yours to back up. While files are still owed, **{{label backup.catchUpTitle}}** says so and gives the pace. They arrive a few at a time in the background, and nothing else waits for them.
 
 ## Two things worth doing first
 

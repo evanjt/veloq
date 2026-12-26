@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { fitnessTarget } from '@/shared/app/fitnessEntry';
 import { SETUP_SLIDES, type SetupSlide } from '../../lib/tour/tourOffer';
 import type { ExperimentalSurface } from '../../lib/experimental';
-import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../../lib/insightsListRoutes';
+import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/shared/app/insightsListRoutes';
 import type { BackupScopes } from '../../lib/autobackup/backupScopes';
 
 /** A slide of an experimental feature names it in `experimental`, and shows only while it is on. */

@@ -581,6 +581,7 @@ describe('recordEntryScreen', () => {
     const weekLine = (patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine =>
       ({
         id: 'line-1',
+        activityIds: [],
         week: '2026-01-05',
         day: null,
         sport: 'Run',
@@ -612,7 +613,7 @@ describe('recordEntryScreen', () => {
     });
 
     it('does not offer a line already recorded from', async () => {
-      mockLines = [weekLine({ recordedActivityId: 'i1' })];
+      mockLines = [weekLine({ activityIds: ['i1'] })];
       await render(<RecordScreen />);
 
       expect(screen.queryByTestId('record-line-line-1')).toBeNull();

@@ -215,6 +215,48 @@ pub struct FfiInsightCandidate {
     pub changes: Vec<FfiInsightChange>,
 }
 
+/// How one insight scored, term by term, so a reader can see why it landed
+/// where it did. `total` is the sum of the rest.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiInsightScore {
+    /// Unit: point.
+    pub total: f64,
+    /// What the candidate's priority is worth.
+    /// Unit: point.
+    pub base: f64,
+    /// What the population behind the claim is worth.
+    /// Unit: point.
+    pub confidence: f64,
+    /// What the category itself is worth.
+    /// Unit: point.
+    pub category: f64,
+    /// What a number, a place and a moment other than now are worth.
+    /// Unit: point.
+    pub specificity: f64,
+    /// What comparing the athlete with their own past is worth.
+    /// Unit: point.
+    pub temporal_self: f64,
+    /// What a change of a usable size is worth.
+    /// Unit: point.
+    pub signal: f64,
+    /// What the engine's relevance of the section behind it is worth.
+    /// Unit: point.
+    pub ranking: f64,
+}
+
+/// An insight the ranking left out, and why.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiDroppedInsight {
+    pub candidate: FfiInsightCandidate,
+    /// Why it was left out: `hidden_category`, `too_old`, `category_cap`,
+    /// `surface_cap`, `story_cap`, `covered_by_record` or `covered_by_story`.
+    pub reason: String,
+    /// Its score, or `None` where it was gated before scoring.
+    pub score: Option<FfiInsightScore>,
+}
+
 /// Batch insights data: combines period stats, trends, patterns, and recent PRs.
 /// Reduces Insights hook FFI calls from 13-16 to 1.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -289,9 +331,13 @@ pub struct FfiInsightsData {
     /// Nothing is stored and nothing is filling the library, the one cause
     /// that ends in recording or adding a source rather than waiting.
     pub library_empty: bool,
-    /// The insights the engine found worth saying, in the order the ranking
-    /// breaks a tie of scores in: the app words and ranks them.
+    /// The insights the list shows, gated, scored, capped and merged, in the
+    /// order it shows them: the app only words them.
     pub candidates: Vec<FfiInsightCandidate>,
+    /// Each shown insight's score, one per `candidates` entry and in its order.
+    pub scores: Vec<FfiInsightScore>,
+    /// Every insight found and left out, with its reason.
+    pub dropped: Vec<FfiDroppedInsight>,
 }
 
 /// Scalar inputs for the insights bundle.

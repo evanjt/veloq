@@ -1,5 +1,5 @@
 # Fitness Performance Page
-# The power curve, the season curve card and the sport toggles.
+# The power curve, the eFTP trend, the thresholds, decoupling and the sport toggles.
 
 appId: ${APP_ID}
 tags:
@@ -98,5 +98,35 @@ tags:
 
 - assertNotVisible:
     text: "NaN"
+
+- scrollUntilVisible:
+    element:
+      id: "fitness-section-trends"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-trends-header"
+
+- scrollUntilVisible:
+    element:
+      id: "fitness-section-threshold"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-threshold-header"
+
+- scrollUntilVisible:
+    element:
+      id: "fitness-section-efficiency"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    optional: true
+
+- takeScreenshot: "screenshots/fitness-efficiency-header"
 
 - takeScreenshot: "screenshots/fitness-performance-complete"

@@ -18,6 +18,7 @@ import {
   type TrainingCardsRead,
 } from '@/features/stats/light';
 import { PERIOD_DAYS, SPAN_PERIODS } from '@/shared/app/period';
+import { isSportFamily, type SportFamily } from '@/shared/activity/sportCategories';
 import { epochDayKeyUtc, parseDayString } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
@@ -37,6 +38,8 @@ interface FitnessParts {
   thresholdPaces: ReadonlyMap<number, SpanThresholdPaces>;
   /** The sport the latest activities are mostly in, null for none or a tie. */
   librarySport: string | null;
+  /** The family of every sport the library holds, in the order the families are drawn. */
+  sportFamilies: readonly SportFamily[];
   /** The fitness and fatigue time constants in days in effect today, null without a read. */
   fitnessDays: number | null;
   fatigueDays: number | null;
@@ -73,6 +76,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   eftpChanges: [],
   thresholdPaces: new Map(),
   librarySport: null,
+  sportFamilies: [],
   fitnessDays: null,
   fatigueDays: null,
   cyclingFtp: null,
@@ -96,6 +100,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     })),
     thresholdPaces: new Map(read.thresholdPaces.map((span) => [span.days, span])),
     librarySport: read.sportMix.dominant ?? null,
+    sportFamilies: read.sportFamilies.filter(isSportFamily),
     // Zero is the closed handle's stand-in, never a time constant.
     fitnessDays: read.fitnessDays || null,
     fatigueDays: read.fatigueDays || null,

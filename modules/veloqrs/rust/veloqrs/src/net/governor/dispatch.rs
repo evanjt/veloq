@@ -536,6 +536,17 @@ impl Governor {
         self.with_budget_state(now, |budget| budget.set_originals_share_waived(waived))
     }
 
+    /// Let original files draw past their tenth for today, at `now`. `None`
+    /// on a pacing-only governor.
+    pub fn ask_originals_more(&self, now: DateTime<Utc>) -> Option<()> {
+        self.with_budget_state(now, |budget| budget.ask_originals_more(now))
+    }
+
+    /// What original files have left today, at `now`.
+    pub fn originals_day(&self, now: DateTime<Utc>) -> Option<OriginalsDay> {
+        self.with_budget_state(now, |budget| budget.originals_day(now))
+    }
+
     /// Whether the originals' tenth is waived and in force at `now`.
     pub fn originals_share_waived(&self, now: DateTime<Utc>) -> bool {
         self.with_budget_state(now, |budget| budget.originals_share_is_waived())

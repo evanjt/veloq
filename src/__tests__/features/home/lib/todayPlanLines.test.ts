@@ -5,6 +5,7 @@ import { readTodayPlanLines } from '@/features/home/lib/todayPlanLines';
 function line(over: Record<string, unknown>): FfiWeekPlanLine {
   return {
     id: 'l1',
+    activityIds: [] as string[],
     week: '2026-12-21',
     day: '2026-12-22',
     sport: 'Run',

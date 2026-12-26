@@ -11,6 +11,7 @@ pub mod efficiency;
 pub mod fitness_milestone;
 pub mod hrv;
 pub mod period_comparison;
+pub mod rank;
 pub mod route;
 pub mod section_changed;
 pub mod section_pr;
@@ -18,6 +19,8 @@ pub mod section_trend;
 pub mod stale_pr;
 pub mod strength;
 
+#[cfg(test)]
+mod rank_tests;
 #[cfg(test)]
 mod tests;
 

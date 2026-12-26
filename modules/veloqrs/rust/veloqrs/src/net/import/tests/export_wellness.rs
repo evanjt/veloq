@@ -25,7 +25,7 @@ fn intervals_day(date: &str, resting_hr: f64) -> crate::persistence::wellness::W
 }
 
 /// A FIT file of one night's sleep: light from `fell` to `woke` (UTC), with
-/// its score.
+/// its score, which the public profile leaves unstamped.
 fn night(fell: &str, woke: &str, score: u64) -> Vec<u8> {
     use veloq_import::testkit::{FitField as F, FitMessage as M, fit_of};
     let unix = |at: &str| {
@@ -38,7 +38,7 @@ fn night(fell: &str, woke: &str, score: u64) -> Vec<u8> {
         &[
             M::new(275, vec![F::timestamp(unix(fell)), F::u8(0, 2)]),
             M::new(275, vec![F::timestamp(unix(woke)), F::u8(0, 1)]),
-            M::new(346, vec![F::timestamp(unix(woke)), F::u8(6, score)]),
+            M::new(346, vec![F::u8(6, score)]),
         ],
     )
 }

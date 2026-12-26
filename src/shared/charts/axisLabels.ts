@@ -60,18 +60,21 @@ export function yAxisLayout(input: YAxisLayoutInput): YAxisLayout {
     return Math.min(lowest, above >= 0 ? above : Math.max(0, line));
   });
   // Labels in the order they print, top to bottom.
-  const order = labelTops.map((_, i) => i).sort((a, b) => labelTops[a]! - labelTops[b]!);
+  const order = labelTops
+    .map((_, i) => i)
+    .sort((a, b) => (labelTops[a] ?? 0) - (labelTops[b] ?? 0));
   // Downward: no label starts above the bottom of the one above it.
   for (let k = 1; k < order.length; k++) {
-    const upper = order[k - 1]!;
-    const here = order[k]!;
-    labelTops[here] = Math.max(labelTops[here]!, labelTops[upper]! + labelHeight);
+    const upper = order[k - 1] ?? 0;
+    const here = order[k] ?? 0;
+    labelTops[here] = Math.max(labelTops[here] ?? 0, (labelTops[upper] ?? 0) + labelHeight);
   }
   // Upward: from the bottom, each label stays in the box and clears the one below it.
   for (let k = order.length - 1; k >= 0; k--) {
-    const here = order[k]!;
-    const ceiling = k + 1 < order.length ? labelTops[order[k + 1]!]! - labelHeight : lowest;
-    labelTops[here] = Math.max(0, Math.min(labelTops[here]!, ceiling, lowest));
+    const here = order[k] ?? 0;
+    const below = k + 1 < order.length ? labelTops[order[k + 1] ?? 0] : undefined;
+    const ceiling = below === undefined ? lowest : below - labelHeight;
+    labelTops[here] = Math.max(0, Math.min(labelTops[here] ?? 0, ceiling, lowest));
   }
   return { plot: { left: 0, right: width }, labelTops };
 }

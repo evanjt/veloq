@@ -44,6 +44,8 @@ export function manualPrefill(
   return {
     name,
     durationMinutes: String(Math.max(1, Math.round((finishedAt - startedAt) / 60))),
+    // The session's own start, in ms: the length above is only rounded to the minute.
+    ...(session.startedAt != null && { startedAt: Math.round(session.startedAt * 1000) }),
     notes: session.exercises
       .map((exercise) => {
         const done = exercise.sets.filter((set) => set.done).length;

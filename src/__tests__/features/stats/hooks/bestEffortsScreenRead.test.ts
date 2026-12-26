@@ -365,7 +365,7 @@ describe('a visit over a read the page held', () => {
   }
 
   /** The page's own order: begin the visit, then read the screen. */
-  function visitAndRead() {
+  function useVisitAndRead() {
     useBestEffortsVisit();
     return useBestEfforts(42, ['Run']);
   }
@@ -398,11 +398,11 @@ describe('a visit over a read the page held', () => {
     const { client: appClient, wrapper: appWrapper } = appClientWith();
     judgedSinceVisit = true;
 
-    const firstVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    const firstVisit = await renderHook(() => useVisitAndRead(), { wrapper: appWrapper });
     await waitFor(() => expect(fiveKOf(firstVisit.result.current.data)?.isNew).toBe(true));
     firstVisit.unmount();
 
-    const secondVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    const secondVisit = await renderHook(() => useVisitAndRead(), { wrapper: appWrapper });
     await waitFor(() => expect(secondVisit.result.current.data).toBeDefined());
     expect(fiveKOf(secondVisit.result.current.data)?.isNew).toBe(false);
     appClient.clear();
@@ -412,7 +412,7 @@ describe('a visit over a read the page held', () => {
     const { client: appClient, wrapper: appWrapper } = appClientWith();
     await renderHook(() => useClosedScreenInvalidation(), { wrapper: appWrapper });
 
-    const firstVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    const firstVisit = await renderHook(() => useVisitAndRead(), { wrapper: appWrapper });
     await waitFor(() => expect(firstVisit.result.current.data).toBeDefined());
     expect(fiveKOf(firstVisit.result.current.data)?.isNew).toBe(false);
 
@@ -429,7 +429,7 @@ describe('a visit over a read the page held', () => {
     await waitFor(() => expect(appClient.isFetching()).toBe(0));
     firstVisit.unmount();
 
-    const secondVisit = await renderHook(() => visitAndRead(), { wrapper: appWrapper });
+    const secondVisit = await renderHook(() => useVisitAndRead(), { wrapper: appWrapper });
     await waitFor(() => expect(secondVisit.result.current.data).toBeDefined());
     expect(fiveKOf(secondVisit.result.current.data)?.isNew).toBe(true);
     appClient.clear();

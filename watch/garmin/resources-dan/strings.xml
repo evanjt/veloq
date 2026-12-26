@@ -5,7 +5,7 @@
         <string id="SetOf">Sæt $1$ af $2$</string>
         <string id="LastTime">Sidste gang $1$</string>
         <string id="NextSet">Næste: $1$</string>
-        <string id="AllDone">Alle sæt udført</string>
+        <string id="AllDone">Veloq-træning fuldført</string>
         <string id="NoSets">Tilføj et sæt i Veloq</string>
         <string id="Left">Venstre</string>
         <string id="Right">Højre</string>
@@ -23,7 +23,10 @@
         <string id="Starting">Starter træningen</string>
         <string id="NoAnswer">Veloq svarede ikke</string>
         <string id="NoAnswerHint">Åbn styrkeskærmen på telefonen</string>
-        <string id="Over">Træningen blev afsluttet på telefonen</string>
+        <string id="Over">Afsluttet på telefon</string>
+        <string id="DoneOf">$1$ af $2$ udført</string>
+        <string id="LapStarts">LAP starter næste sæt</string>
+        <string id="SaveHint">Stop uret for at gemme</string>
         <string id="Sets">Sæt</string>
         <string id="AvgHr">Gns. puls</string>
         <string id="Now">Nu</string>

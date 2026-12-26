@@ -963,6 +963,106 @@ pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     result
 }
 
+/// How a swap came about, kept on its run item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SwapHow {
+    /// The automatic pass after a sync took it.
+    Automatic,
+    /// The athlete asked for this one ride.
+    Asked,
+    /// The athlete put the earlier file back.
+    Undo,
+}
+
+impl SwapHow {
+    fn token(self) -> &'static str {
+        match self {
+            Self::Automatic => "automatic",
+            Self::Asked => "asked",
+            Self::Undo => "undo",
+        }
+    }
+}
+
+/// The run a set of swap attempts makes, with one item per attempt, or `None`
+/// when nothing was attempted. The one place that words a swap as a run, so a
+/// tap, an undo and the automatic pass record alike: a pass is one run and a
+/// tap is a run of one.
+pub(crate) fn swap_run(
+    how: SwapHow,
+    attempts: &[(String, FfiSwapOutcome)],
+    finished_at: i64,
+) -> Option<(
+    crate::persistence::job_runs::JobRun,
+    Vec<crate::persistence::job_runs::RunItem>,
+)> {
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome,
+    };
+    if attempts.is_empty() {
+        return None;
+    }
+    let mut items = Vec::with_capacity(attempts.len());
+    let (mut changed, mut failed) = (0u32, 0u32);
+    for (id, outcome) in attempts {
+        let role = match outcome {
+            FfiSwapOutcome::Replaced | FfiSwapOutcome::Restored => {
+                changed += 1;
+                RunItemRole::Changed
+            }
+            FfiSwapOutcome::Unchanged | FfiSwapOutcome::NotEligible => RunItemRole::Skipped,
+            _ => {
+                failed += 1;
+                RunItemRole::Failed
+            }
+        };
+        let item = RunItem::activity(role, id.as_str()).with_detail(how.token());
+        items.push(match role {
+            RunItemRole::Changed => item,
+            _ => item.with_reason(format!("{outcome:?}")),
+        });
+    }
+    let handled = attempts.len() as u32;
+    let (outcome, ended_because) = if failed == 0 {
+        (RunOutcome::Complete, FfiRunEnd::Finished)
+    } else if changed == 0 {
+        (RunOutcome::Failed, FfiRunEnd::OutOfReach)
+    } else {
+        (RunOutcome::Partial, FfiRunEnd::OutOfReach)
+    };
+    Some((
+        JobRun {
+            job: BackgroundJob::GarminSwap,
+            finished_at: crate::WholeNumber(finished_at),
+            outcome,
+            handled,
+            added: 0,
+            changed,
+            retired: 0,
+            failed,
+            ended_because: Some(ended_because),
+            left: None,
+        },
+        items,
+    ))
+}
+
+/// Write a swap's run into the library open at `install`.
+pub(crate) fn record_swap_run(
+    install: u64,
+    started_at: i64,
+    how: SwapHow,
+    attempts: &[(String, FfiSwapOutcome)],
+) {
+    let Some((run, items)) = swap_run(how, attempts, crate::persistence::attempts::now_ms())
+    else {
+        return;
+    };
+    let _ = crate::persistence::with_persistent_engine_for(install, |e| {
+        crate::persistence::job_runs::record_job_run_items(&e.db, &run, Some(started_at), &items)
+    });
+}
+
 #[cfg(test)]
 #[path = "tests/garmin_swap.rs"]
 mod tests;

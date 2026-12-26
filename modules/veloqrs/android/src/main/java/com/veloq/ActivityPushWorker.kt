@@ -103,7 +103,11 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     } else {
       Log.w(TAG, "the tray already holds the entry for $activityId, posting nothing")
     }
-    if (decision.refreshesWidget) refreshWidget(activityId)
+    if (decision.refreshesWidget) {
+      refreshWidget(activityId)
+      // A stored ride can set a best the watch still holds the old one of.
+      WatchSyncAsk.afterStore(applicationContext)
+    }
     return Result.success()
   }
 

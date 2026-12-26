@@ -141,7 +141,7 @@ async function withOwnLine(): Promise<Script> {
       savedWorkoutId: null,
       savedWorkoutName: null,
       copiedFromActivityId: null,
-      recordedActivityId: null,
+      activityIds: [],
       steps: [],
       follow: false,
       kind: 'session',
@@ -187,7 +187,7 @@ describeWithChromium('an own week plan line in a headless Chromium', () => {
   });
 
   it(
-    'leaves a space the width of the small token between the line’s day buttons',
+    'leaves a space the width of the small token between the line’s day buttons, in a row or between rows',
     async () => {
       await connect.evaluate(`location.hash = '#/calendar/2026-11?item=line%3A${OWN_LINE}'`);
       await connect.until(`document.querySelector('.calendar-line-days') !== null`, TIMEOUT_MS);
@@ -201,9 +201,12 @@ describeWithChromium('an own week plan line in a headless Chromium', () => {
         const buttons = [...document.querySelectorAll('.calendar-line-days button')];
         const gaps = buttons
           .slice(1)
-          .map((next, at) =>
-            next.getBoundingClientRect().left - buttons[at].getBoundingClientRect().right
-          );
+          .map((next, at) => {
+            const before = buttons[at].getBoundingClientRect();
+            const after = next.getBoundingClientRect();
+            // The buttons wrap in the side panel, so a neighbour on a new row is separated downwards.
+            return after.top >= before.bottom ? after.top - before.bottom : after.left - before.right;
+          });
         return [small, buttons.length, ...gaps];
       })()`);
       const [small, count, ...gaps] = measured as number[];

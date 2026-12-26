@@ -15,6 +15,7 @@ type Task = () => Promise<ExportOutcome>;
 const NOTHING = {
   noTrack: 'connectPage.singleExport.noTrack',
   noRows: 'connectPage.singleExport.noRows',
+  noTimes: 'connectPage.singleExport.noTimes',
   noFile: 'connectPage.singleExport.noFile',
   trimmedAway: 'connectPage.singleExport.trimmedAway',
 } as const satisfies Record<string, ParseKeys>;

@@ -969,7 +969,8 @@
   "summaryHeroes": [
     "fitness",
     "form",
-    "hrv"
+    "hrv",
+    "weekHours"
   ],
   "summaryMetrics": [
     {

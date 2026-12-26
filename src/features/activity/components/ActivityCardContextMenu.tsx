@@ -4,7 +4,7 @@ import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '@/features/settings';
 import { shareText } from '@/features/settings/light';
-import { type MapStyleChoice, resolveTerrain3D } from '@/features/maps';
+import { MAP_STYLE_OPTIONS, type MapStyleChoice, resolveTerrain3D } from '@/features/maps';
 import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
 import type { FeedCard } from '@/types';
 import { toActivityType } from '@/types';
@@ -12,7 +12,6 @@ import { terrain3DModeFor } from '../lib/terrain3DModeFor';
 import {
   ContextMenu,
   contextMenuHoldIsNative,
-  type ContextMenuAction,
   type ContextMenuEntry,
 } from '@/shared/ui/ContextMenu';
 import { chromeMenuIcon } from '@/shared/ui/ChromeIcon';
@@ -33,28 +32,6 @@ interface ActivityCardContextMenuProps {
   /** The card the menu belongs to. */
   children: React.ReactElement;
 }
-
-const MAP_STYLES: {
-  key: MapStyleChoice;
-  icon: ContextMenuAction['icon'];
-  systemIcon: ContextMenuAction['systemIcon'];
-  labelKey: 'settings.light' | 'settings.dark' | 'settings.satellite' | 'settings.smartSatellite';
-}[] = [
-  { key: 'light', icon: 'white-balance-sunny', systemIcon: 'sun.max', labelKey: 'settings.light' },
-  { key: 'dark', icon: 'weather-night', systemIcon: 'moon', labelKey: 'settings.dark' },
-  {
-    key: 'satellite',
-    icon: 'satellite-variant',
-    systemIcon: 'globe.americas',
-    labelKey: 'settings.satellite',
-  },
-  {
-    key: 'smart',
-    icon: 'auto-fix',
-    systemIcon: 'sparkles',
-    labelKey: 'settings.smartSatellite',
-  },
-];
 
 // The 3D item shows the verdict the card's preview renders, from the query that
 // preview shares. Where the popup is drawn only while open, the track is read
@@ -192,7 +169,7 @@ export function ActivityCardContextMenu({
         label: t('activity.mapStyle'),
         icon: 'layers-outline',
         systemIcon: 'map',
-        items: MAP_STYLES.map(({ key, icon, systemIcon, labelKey }) => ({
+        items: MAP_STYLE_OPTIONS.map(({ key, icon, systemIcon, labelKey }) => ({
           key,
           label: t(labelKey),
           icon,

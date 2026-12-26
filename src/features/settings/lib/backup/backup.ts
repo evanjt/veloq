@@ -1,7 +1,7 @@
 /** Record ZIP backup and conversion of earlier backup formats. */
 
 import { reconcilePushRegistrationAfterRestore } from '@/features/settings/lib/notifications/reconcilePushRegistration';
-import { RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
+import { NotRecordError, RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
@@ -18,6 +18,7 @@ import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { sweepBackupFiles } from './backupCache';
 import { requestRidePackStop } from '@/features/settings/lib/autobackup/ridePacks';
+import { requestBackupRunStop } from '@/features/settings/lib/autobackup/autoBackup';
 import {
   readBackupSeal,
   RecoveryKeyNotSavedError,
@@ -28,7 +29,7 @@ import { openSealedRecord, platformKey } from '@/features/settings/lib/platformK
 import { backupKey, type AdoptOutcome } from '@/features/settings/lib/backup/backupKey';
 import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 import { libraryExportFileName } from '@/features/settings/lib/autobackup/backends/backupName';
-import { thisDeviceName } from './backupEntryLabel';
+import { thisWriter } from './backupEntryLabel';
 import { initialiseSportPreference } from '@/features/fitness';
 import { initialiseDashboardPreferences } from '../../stores/summaryCardPreferences';
 import { initialiseInsightsStore } from '@/features/insights';
@@ -118,7 +119,7 @@ async function writeLibraryArchive(
   const uri = await exportFileUri(libraryExportFileName(new Date().toISOString(), encrypted));
   const path = plainPath(uri);
   unreadableOfLastExport = [];
-  const written = await engine.runLibraryExport(path, form, read, thisDeviceName());
+  const written = await engine.runLibraryExport(path, form, read, thisWriter());
   unreadableOfLastExport = written?.unreadableOriginals ?? [];
   return uri;
 }
@@ -200,11 +201,13 @@ export function cancelRecordBackup(): boolean {
   // The month and wellness uploads are JavaScript's loop, which the engine has no run for. The
   // flag stops it after the object in hand and what is unsent stays owed.
   const stoppedUploads = requestRidePackStop();
+  // The record's own upload and any run queued behind it are the run's, which the flag ends.
+  const stoppedRun = requestBackupRunStop();
   const engine = getEngine();
   // One backup runs at a time, so the engine names it without a screen read.
   const run = settings.getRunningBackupRun();
-  if (!engine || run === undefined) return stoppedUploads;
-  return engine.cancelRun(run) || stoppedUploads;
+  if (!engine || run === undefined) return stoppedUploads || stoppedRun;
+  return engine.cancelRun(run) || stoppedUploads || stoppedRun;
 }
 
 /** Whether a lapsed export still owes its file. */
@@ -344,10 +347,17 @@ export interface RestoreCheck {
   sealed: boolean;
   /** The name the phone that wrote it gave itself, or null for one that names none. */
   deviceName: string | null;
+  /** The id of the install that wrote it, or null for one that names none. */
+  installId: string | null;
 }
 
 function restoreCheck(check: Awaited<ReturnType<RecordEngine['checkRecordZip']>>): RestoreCheck {
-  return { ...check, writtenAt: check.writtenAt ?? null, deviceName: check.deviceName ?? null };
+  return {
+    ...check,
+    writtenAt: check.writtenAt ?? null,
+    deviceName: check.deviceName ?? null,
+    installId: check.installId ?? null,
+  };
 }
 
 type RecordEngine = ReturnType<typeof openEngineForImport>;
@@ -499,7 +509,7 @@ export async function restoreRecordBackup(
     );
     // A zip of recordings is the file import's, which the engine has started on it. This path
     // restores a record, so it answers that the file is not one.
-    if (!imported.record) throw new RestoreRefusedError('failed');
+    if (!imported.record) throw new NotRecordError();
     const result: RecordRestoreOutcome = {
       ...imported.record,
       ...recordLeftOver(imported),

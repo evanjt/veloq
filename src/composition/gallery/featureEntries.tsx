@@ -92,6 +92,7 @@ function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
     waitsOn: new FfiJobWait.None(),
     controls: [],
     notStoppable: false,
+    quiet: false,
     failedActivities: 0,
     failedDestinations: [],
     ...over,

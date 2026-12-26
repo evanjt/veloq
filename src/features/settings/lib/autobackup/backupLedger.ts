@@ -492,14 +492,19 @@ export function startDestination(carrierId: string): boolean {
 
 /**
  * Tell the engine the destination took its copy, which forgets its failure, takes it out of the
- * owed list and stamps it with the server, folder or account it was sent to. Answers whether the
- * upload goes on: false once, after the athlete stopped the backup while this one was in flight.
+ * owed list, stamps it with the server, folder or account it was sent to, and adds the objects and
+ * bytes the step sent to the run's tally. Answers whether the upload goes on: false once, after the
+ * athlete stopped the backup while this one was in flight.
  */
-export function destinationSent(carrierId: string): boolean {
+export function destinationSent(carrierId: string, objects = 0, bytes = 0): boolean {
   const target = destinationTarget(carrierId);
   return settings.backupDestinationStep(
     carrierId,
-    new FfiDestinationStep.Sent(target === null ? {} : { target })
+    new FfiDestinationStep.Sent(
+      target === null
+        ? { objects, bytes: BigInt(bytes) }
+        : { target, objects, bytes: BigInt(bytes) }
+    )
   );
 }
 

@@ -14,6 +14,8 @@ pub mod endpoints;
 
 pub mod ingest;
 
+pub mod presence;
+
 pub mod pull;
 
 pub mod redownload;
@@ -33,6 +35,13 @@ use wire::ListedActivity;
 /// How long before its expiry a token is renewed, so one never expires on the
 /// way to a request.
 const RENEW_BEFORE_EXPIRY: Duration = Duration::minutes(5);
+
+/// What Garmin said about one activity it was asked for by id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    Present,
+    Gone,
+}
 
 /// Why a Garmin call did not answer.
 #[derive(Debug)]
@@ -432,6 +441,27 @@ impl GarminClient {
             days: wellness::fold_days(&summaries, &hrv, &sleep, &weight, &maxmet),
             failed,
         })
+    }
+
+    /// Whether Garmin still serves one activity: a 404 is `Gone`, a fact about
+    /// the activity. Any other failure is an error and says nothing about it.
+    pub async fn check_activity(
+        &self,
+        activity_id: i64,
+        dispatch: impl Into<Dispatch>,
+    ) -> Result<Presence, GarminError> {
+        let dispatch = dispatch.into();
+        self.making(checks::RequestKind::Activity);
+        let answer = self
+            .with_token(dispatch, |t| async move {
+                endpoints::fetch_activity_exists(&t, activity_id, dispatch).await
+            })
+            .await;
+        match answer {
+            Ok(()) => Ok(Presence::Present),
+            Err(GarminError::Net(NetError::Http { status: 404, .. })) => Ok(Presence::Gone),
+            Err(e) => Err(e),
+        }
     }
 
     /// The original FIT of one activity, or `None` when Garmin holds none in

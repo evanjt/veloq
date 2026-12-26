@@ -16,9 +16,11 @@ claims:
   - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
-    proof: src/app/sheets/plan-line.tsx
+    proof: src/features/fitness/screens/PlanLineSheet.tsx
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
+  - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_workouts.rs
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
     proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
   - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
@@ -39,7 +41,7 @@ Veloq kopieert het plan als je start. Wijzig je de training halverwege in interv
 
 ## Starten vanuit een regel van je weekplan
 
-De sessies en wedstrijden van je eigen weekplan voor vandaag, en die op geen enkele dag, staan onder de trainingen van de kalender met dezelfde **{{label recording.startWithPlan}}**. Een notitie, tijd weg of een doel lees je en start je niet, dus die staat er nooit. Een opgeslagen krachttraining of een gekopieerde sessie start vanuit zijn sets, en elke andere regel start een gewone opname van zijn sport, of van de sport uit dezelfde familie die je hebt gekozen, zoals hierboven. Als je opslaat wordt de activiteit aan de regel gekoppeld, en een regel waarvan al is opgenomen wordt niet opnieuw aangeboden. De opname weggooien laat de regel zoals hij was. De regel wordt nooit naar intervals.icu gestuurd: alleen een kalendertraining wordt met de upload gekoppeld.
+De sessies en wedstrijden van je eigen weekplan voor vandaag, en die op geen enkele dag, staan onder de trainingen van de kalender met dezelfde **{{label recording.startWithPlan}}**. Een notitie, tijd weg of een doel lees je en start je niet, dus die staat er nooit. Een regel met een krachttraining start vanuit zijn eigen kopie ervan, gemaakt toen je de training op de regel zette. De opgeslagen training later wijzigen of verwijderen raakt een al geplande regel dus nooit. Een gekopieerde sessie start vanuit zijn sets, en elke andere regel start een gewone opname van zijn sport, of van de sport uit dezelfde familie die je hebt gekozen, zoals hierboven. Als je opslaat wordt de activiteit aan de regel gekoppeld, en een regel waarvan al is opgenomen wordt niet opnieuw aangeboden. De opname weggooien laat de regel zoals hij was. De regel wordt nooit naar intervals.icu gestuurd: alleen een kalendertraining wordt met de upload gekoppeld.
 
 ### Stappen in een regel
 

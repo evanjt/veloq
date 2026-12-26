@@ -28,6 +28,7 @@ import { registerShortcuts } from '../shortcuts';
 import { ActionLink, Button } from './Button';
 import { ListFilter, type ListFilterProps } from './ListFilter';
 import { ListHeader } from './ListHeader';
+import { useRoving } from './roving';
 import { ContextMenu, Menu, type MenuItem } from './Menu';
 import { saveText } from '../download';
 import {
@@ -286,6 +287,17 @@ function navigateTo(href: string) {
 function onControl(target: EventTarget | null): boolean {
   const reach = target as { closest?: (selector: string) => unknown } | null;
   return Boolean(reach?.closest?.('a, button, input, label, select, textarea'));
+}
+
+/** The table's bar: its filter, toolbar, bulk actions and column chooser are one tab stop. */
+function TableBar(props: { children: ReactNode }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useRoving(bar);
+  return (
+    <div ref={bar} data-kit="table-bar" data-roving>
+      {props.children}
+    </div>
+  );
 }
 
 /** The toolbar alone, or, for a list pane, the list header with the toolbar as its count line. */
@@ -1318,7 +1330,7 @@ export function DataTable<Row>(props: {
       props.header ? (
         <TableHead header={props.header}>
           {labels && (props.bar !== 'selection' || kept.keys.length > 0 || props.tableId) ? (
-            <div data-kit="table-bar">
+            <TableBar>
               {props.filter ? <ListFilter {...props.filter} /> : null}
               {props.toolbar}
               {kept.keys.length > 0 ? (
@@ -1439,7 +1451,7 @@ export function DataTable<Row>(props: {
                   {labels.saveCsv}
                 </Button>
               ) : null}
-            </div>
+            </TableBar>
           ) : null}
         </TableHead>
       ) : null}

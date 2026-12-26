@@ -152,6 +152,18 @@ class SectionStore {
 
     function size() as Number { return index.size(); }
 
+    // The FIT sport a held section is for: a ride's id starts "ride:", any other is a run's.
+    static function familyOf(id as String) as Number {
+        return id.find("ride:") == 0 ? 2 : 1;
+    }
+
+    // The section at the index's place, as the follower takes it, or null when it is not stored or
+    // is for another sport than `sport`.
+    function loadFor(at as Number, sport as Number) as Dictionary or Null {
+        if (familyOf((index[at] as Array)[IX_ID] as String) != sport) { return null; }
+        return load(at);
+    }
+
     // The section at the index's place, as the follower takes it, or null when it is not stored.
     function load(at as Number) as Dictionary or Null {
         var id = (index[at] as Array)[IX_ID];

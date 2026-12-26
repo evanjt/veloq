@@ -59,7 +59,6 @@ import {
   EMPTY_FEATURE_COLLECTION,
   useDetailLayers,
   detailMapLayerRows,
-  getStyleIcon,
   useCompassShown,
   useLayersMenu,
   withContextLayers,
@@ -265,8 +264,8 @@ export const SectionMapView = memo(function SectionMapView({
   );
   const {
     drawn: drawnMapStyle,
-    next: nextMapStyle,
-    cycle: toggleMapStyle,
+    select: selectMapStyle,
+    satelliteAvailable,
   } = useMapStyleToggle(currentMapStyle, setCurrentMapStyle, imagerySharp);
   // Controls and legends over the map follow the app theme, not the base drawn under them.
   const { isDark } = useTheme();
@@ -348,15 +347,17 @@ export const SectionMapView = memo(function SectionMapView({
   const controlFlags = { fullscreen: enableFullscreen && !isTrimming, compassShown };
   const menuRows = detailMapLayerRows({
     testIDPrefix: 'section-map',
-    styleIcon: getStyleIcon(nextMapStyle),
-    styleLabel: t('maps.toggleStyle'),
-    onToggleStyle: () => {
-      layersMenu.close();
-      toggleMapStyle();
+    style: {
+      drawn: drawnMapStyle,
+      satelliteAvailable,
+      onChoose: (next) => {
+        layersMenu.close();
+        selectMapStyle(next);
+      },
     },
     threeD: hasRoute
       ? {
-          label: t(is3DMode ? 'maps.disable3D' : 'maps.enable3D'),
+          label: t('activity.terrainRow'),
           active: is3DMode,
           onToggle: () => {
             layersMenu.close();

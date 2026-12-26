@@ -29,7 +29,7 @@ const NOTIFY_KEY = {
 } as const;
 
 const TITLE_KEY = {
-  [FfiStart.Record]: 'login.startRecord',
+  [FfiStart.Record]: 'login.compareRecordTitle',
   [FfiStart.Intervals]: 'login.compareIntervalsTitle',
   [FfiStart.Garmin]: 'login.compareGarminTitle',
   [FfiStart.Files]: 'login.compareLocalTitle',

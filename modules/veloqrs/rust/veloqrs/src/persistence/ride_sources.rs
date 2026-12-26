@@ -300,6 +300,28 @@ pub fn depart(
     Ok(changed > 0)
 }
 
+/// Record what a source answered when asked whether it still serves a ride:
+/// the holder is stamped checked at `now`, and a present answer clears `gone_at`
+/// while an absent one stamps it, keeping the first stamp. The ride is never
+/// removed. Returns whether a holder row was found.
+pub fn record_check(
+    conn: &Connection,
+    kind: SourceKind,
+    account_ref: &str,
+    upstream_ref: &str,
+    present: bool,
+    now: i64,
+) -> SqlResult<bool> {
+    let changed = conn.execute(
+        "UPDATE ride_sources
+            SET checked_at = ?4,
+                gone_at = CASE WHEN ?5 THEN NULL ELSE COALESCE(gone_at, ?4) END
+          WHERE kind = ?1 AND account_ref = ?2 AND upstream_ref = ?3",
+        params![kind, account_ref, upstream_ref, now, present],
+    )?;
+    Ok(changed > 0)
+}
+
 /// One source that holds or held a ride, as the `ride_holders` view reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
@@ -439,13 +461,14 @@ pub fn link_intervals(
     Ok(!held)
 }
 
-/// The intervals.icu id a ride is linked to, the first one it was named by.
-/// None for a ride the server has never named.
+/// The intervals.icu id a ride is linked to: the first one that still holds
+/// it, else the first one it was named by. None for a ride the server has
+/// never named.
 pub fn intervals_ref_of(conn: &Connection, activity_id: &str) -> Option<String> {
     use rusqlite::OptionalExtension;
     conn.prepare_cached(
         "SELECT upstream_ref FROM ride_sources WHERE activity_id = ?1 AND kind = ?2
-         ORDER BY first_seen, rowid LIMIT 1",
+         ORDER BY gone_at IS NOT NULL, first_seen, rowid LIMIT 1",
     )
     .and_then(|mut stmt| {
         stmt.query_row(params![activity_id, SourceKind::Intervals], |row| {

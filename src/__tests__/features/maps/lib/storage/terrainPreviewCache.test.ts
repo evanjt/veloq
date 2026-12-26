@@ -12,6 +12,7 @@ import {
   reconcileTerrainOrder,
   deleteTerrainPreviewsForActivity,
   getTerrainPreviewPose,
+  activityIdOfPreviewKey,
 } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -1452,5 +1453,25 @@ describe('terrainPreviewCache.renderKey', () => {
 
       expect(second).not.toBe(first);
     });
+  });
+});
+
+/**
+ * Scenario: an activity id holds an underscore, and its pictures are named by
+ * style and render after it.
+ *
+ * Expected behaviour: each key names the whole id, never a prefix of it, or a
+ * sweep of one activity would take another's pictures.
+ */
+describe('activityIdOfPreviewKey', () => {
+  it.each([
+    ['a1_light', 'a1'],
+    ['a1_dark_3d', 'a1'],
+    ['a1_satellite_3d_flat', 'a1'],
+    ['file_2026_06_light', 'file_2026_06'],
+    ['file_2026_06_light_3d', 'file_2026_06'],
+    ['file_2026_06_light_3d_flat', 'file_2026_06'],
+  ])('reads %s as %s', (key, id) => {
+    expect(activityIdOfPreviewKey(key)).toBe(id);
   });
 });

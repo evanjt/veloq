@@ -35,7 +35,11 @@ const CHECKED: RestoreCheck = {
   decisions: 4,
   sealed: false,
   deviceName: null,
+  installId: null,
 };
+
+/** The id this install gives itself, which the record of a backup it wrote carries. */
+const THIS_INSTALL = 'a1b2c3d4e5f6';
 
 /** The first bytes of a plain record zip, base64. */
 const ZIP_HEAD = 'UEsDBBQAAAAIAA==';
@@ -81,6 +85,7 @@ jest.mock('@/features/settings/lib/backup/restoreNotice', () => ({
 jest.mock('@/features/settings/lib/backup/backupEntryLabel', () => ({
   ...jest.requireActual('@/features/settings/lib/backup/backupEntryLabel'),
   thisDeviceName: () => 'Kestrel 8',
+  thisInstallId: () => 'a1b2c3d4e5f6',
 }));
 jest.mock('@/shared/storage/cacheFiles', () => ({
   restoreCopyUri: async (name: string) => `file:///cache/restores/${name}`,
@@ -223,12 +228,51 @@ describe('a picked file', () => {
     mockChecks.checkRecordBackup.mockImplementation(async () => ({
       ...CHECKED,
       deviceName: 'Kestrel 8',
+      installId: THIS_INSTALL,
     }));
 
     await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
 
     expect(confirmed().message).toContain('backup.checkedThisPhone');
     expect(confirmed().message).not.toContain('backup.checkedDevice');
+  });
+
+  it.each([
+    {
+      case: 'another phone of this name',
+      deviceName: 'Kestrel 8',
+      installId: 'f6e5d4c3b2a1',
+      device: 'Kestrel 8 · #f6e5',
+    },
+    {
+      case: 'a record of this name with no install id',
+      deviceName: 'Kestrel 8',
+      installId: null,
+      device: 'Kestrel 8',
+    },
+    {
+      case: 'this install under a name it has since changed',
+      deviceName: 'Old Kestrel',
+      installId: THIS_INSTALL,
+      device: null,
+    },
+  ])('$case is named by the record, and this phone only by its install id', async (row) => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({
+      ...CHECKED,
+      deviceName: row.deviceName,
+      installId: row.installId,
+    }));
+
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    const { message } = confirmed();
+    if (row.device === null) {
+      expect(message).toContain('backup.checkedThisPhone');
+      expect(message).not.toContain('backup.checkedDevice');
+    } else {
+      expect(message).not.toContain('backup.checkedThisPhone');
+      expect(message).toContain(`"device":"${row.device}"`);
+    }
   });
 
   it('a record that names no device says nothing of one', async () => {

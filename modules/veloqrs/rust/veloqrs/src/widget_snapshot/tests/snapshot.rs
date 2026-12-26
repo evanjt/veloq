@@ -1086,3 +1086,12 @@ fn a_week_headline_has_no_plot_and_an_empty_week_reads_in_minutes() {
     let card = card_of(&raw);
     assert_eq!(card.hero.value, "0 min");
 }
+
+/// Scenario: a widget's own headline picker lists the snapshot's hero ids.
+///
+/// Expected behaviour: the week sits beside fitness, form and HRV.
+#[test]
+fn the_hero_list_offers_the_week() {
+    let snapshot = compose_raw(&make_raw());
+    assert_eq!(snapshot.summary_heroes, ["fitness", "form", "hrv", "weekHours"]);
+}

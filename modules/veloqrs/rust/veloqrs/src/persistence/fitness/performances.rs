@@ -980,6 +980,7 @@ where
             is_record: false,
             rank: None,
             gap: None,
+            pace_text: crate::persistence::sections::pace_text::text_of(speed, &metrics.sport_type),
         });
         metrics_list.push(metrics);
     }
@@ -1270,6 +1271,10 @@ where
                 is_record: false,
                 rank: None,
                 gap: None,
+                pace_text: crate::persistence::sections::pace_text::text_of(
+                    speed,
+                    &metrics.sport_type,
+                ),
             });
 
             // Collect metrics for inline return
@@ -1811,6 +1816,7 @@ mod tests {
 
     fn perf(activity_id: &str, moving_time: u32) -> RoutePerformance {
         RoutePerformance {
+            pace_text: None,
             activity_id: activity_id.to_string(),
             name: activity_id.to_string(),
             date: crate::WholeNumber(1_700_000_000),

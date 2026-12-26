@@ -18,6 +18,8 @@ export type LapRow = {
   direction: string;
   time: number;
   pace: number;
+  /** The engine's pace text for a sport read as a pace; null for any other. */
+  paceText: { metricText: string; imperialText: string } | null;
   avgHr: number | null;
   avgPower: number | null;
   startIndex: number;
@@ -41,6 +43,7 @@ export function lapRows(records: readonly PerformanceRecord[]): LapRow[] {
         direction: lap.direction,
         time: lap.time,
         pace: lap.pace,
+        paceText: lap.paceText ?? null,
         avgHr: lap.avgHr,
         avgPower: lap.avgPower,
         startIndex: lap.startIndex,

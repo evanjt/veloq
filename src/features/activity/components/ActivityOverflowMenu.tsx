@@ -13,6 +13,8 @@ interface ActivityOverflowMenuProps {
   /** The athlete hid this activity from the heatmap. */
   heatmapHidden: boolean;
   onExport: () => void;
+  /** Opens the layout editor for the activity's charts and cards. Absent when there is no block to arrange. */
+  onEditLayout?: (() => void) | undefined;
   /** Opens the sheet that edits the name, sport, description and effort. Absent before the read answers. */
   onEdit?: (() => void) | undefined;
   /** Opens the sheet that sets the activity's labels. Absent before the read answers. */
@@ -30,7 +32,7 @@ interface ActivityOverflowMenuProps {
 
 /**
  * The activity page's actions, in the native header's overflow menu: the edit sheet, the labels sheet, the export
- * sheet, Create section, the heatmap choice, then the link to the activity's page on
+ * sheet, the layout editor, Create section, the heatmap choice, then the link to the activity's page on
  * intervals.icu. A row the activity cannot use is not drawn.
  */
 export function ActivityOverflowMenu({
@@ -72,6 +74,14 @@ export function ActivityOverflowMenu({
       label: t('export.title'),
       ...chromeMenuIcon('share'),
       onPress: onExport,
+    });
+  }
+  if (onEditLayout) {
+    entries.push({
+      key: 'edit-layout',
+      label: t('layout.editTitle'),
+      icon: 'view-dashboard-edit-outline',
+      onPress: onEditLayout,
     });
   }
   if (hasTrack && onCreateSection) {

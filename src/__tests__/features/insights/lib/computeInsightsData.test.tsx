@@ -268,6 +268,8 @@ function buildFfiData(): InsightsData {
         ],
       },
     ],
+    scores: [],
+    dropped: [],
     routeInsights: [],
     efficiencyTrends: [],
     hasStrengthData: false,
@@ -792,8 +794,8 @@ describe('computeInsightsData', () => {
       });
 
       it('gives a section record no ranking when the ranked read leaves its pair out', () => {
-        // Past the per-sport limit the engine sends no scores for the pair, so
-        // the card has none to score on and its sheet shows no factors.
+        // The engine ranks every pair a card names. A bundle that omits one
+        // leaves the card unscored and its sheet without factors.
         const ffiData = buildFfiData();
         ffiData.rankedSections = [
           {
@@ -876,20 +878,18 @@ describe('computeInsightsData', () => {
         }
       });
 
-      it('draws no card for a category the athlete hid, and keeps the cards of the others', () => {
-        const [first] = computeInsightsFromData(buildFfiData(), t).insights;
-        const hidden = first.category;
-
-        const { insights } = computeInsightsFromData(
-          {
-            ...buildFfiData(),
-            blocks: [{ id: hidden, shown: false, anchor: false, sportFamilies: [] }],
-          },
+      // The engine gates, scores, caps and merges (`persistence/insights/rank.rs`), so the
+      // list draws its cards in the order they came and ranks nothing again.
+      it('draws the cards in the order the engine ranked them', () => {
+        const data = withDecidedCandidates(buildFfiData());
+        const forward = wordBundle(data, t).insights.map((i) => i.id);
+        const reversed = wordBundle(
+          { ...data, candidates: [...data.candidates].reverse() },
           t
-        );
+        ).insights.map((i) => i.id);
 
-        expect(insights.some((i) => i.category === hidden)).toBe(false);
-        expect(insights.length).toBeGreaterThan(0);
+        expect(forward.length).toBeGreaterThan(1);
+        expect(reversed).toEqual([...forward].reverse());
       });
 
       it('draws the HRV card only for a library with a wellness source', () => {

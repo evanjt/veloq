@@ -42,8 +42,8 @@ const BRINGS_KEY = {
  * starting its own connect flow. A kind that opens a screen leaves the sheet
  * first. One that connects in place closes the sheet once the read no longer
  * offers it, so a cancelled sign-in or a refused permission leaves it open.
- * intervals.icu has two rows, its sign-in and its API key, the key first when
- * the source was removed while it signed in with a key.
+ * intervals.icu has two rows, its sign-in and its API key, the key last unless
+ * the removed source signed in with a key, which leads.
  */
 export function AddSourceSheet() {
   const { t } = useTranslation();
@@ -113,6 +113,34 @@ export function AddSourceSheet() {
     return lines;
   };
 
+  // A demo has no accounts of its own, so it connects Garmin only.
+  const offers = (data?.addable ?? []).filter(
+    ({ kind }) => !isDemoMode || kind === FfiSourceKind.Garmin
+  );
+  const rows = offers.map(({ kind, labelKey }) => (
+    <NavRow
+      key={kind}
+      icon={SOURCE_KIND_ICON[kind]}
+      title={t(labelKey as never)}
+      subtitle={detailLines(kind as AddableKind).join('\n')}
+      subtitleLines="all"
+      disabled={kind === FfiSourceKind.Intervals && isLoading}
+      onPress={() => addSource(kind)}
+      testID={`source-add-${sourceKindKey(kind)}`}
+    />
+  ));
+  const offersKey = offers.some(({ kind }) => kind === FfiSourceKind.Intervals);
+  const keyRow = offersKey ? (
+    <NavRow
+      key="intervals-key"
+      icon={SOURCE_KIND_ICON[FfiSourceKind.Intervals]}
+      title={t('sources.useApiKey')}
+      disabled={isLoading}
+      onPress={() => switchToApiKey()}
+      testID="source-add-intervals-key"
+    />
+  ) : null;
+
   return (
     <View testID="add-source-sheet">
       {keySheet}
@@ -131,35 +159,9 @@ export function AddSourceSheet() {
           />
         ) : null}
         <RowGroup>
-          {(data?.addable ?? [])
-            // A demo has no accounts of its own, so it connects Garmin only.
-            .filter(({ kind }) => !isDemoMode || kind === FfiSourceKind.Garmin)
-            .flatMap(({ kind, labelKey }) => {
-              const row = (
-                <NavRow
-                  key={kind}
-                  icon={SOURCE_KIND_ICON[kind]}
-                  title={t(labelKey as never)}
-                  subtitle={detailLines(kind as AddableKind).join('\n')}
-                  subtitleLines="all"
-                  disabled={kind === FfiSourceKind.Intervals && isLoading}
-                  onPress={() => addSource(kind)}
-                  testID={`source-add-${sourceKindKey(kind)}`}
-                />
-              );
-              if (kind !== FfiSourceKind.Intervals) return [row];
-              const keyRow = (
-                <NavRow
-                  key="intervals-key"
-                  icon={SOURCE_KIND_ICON[kind]}
-                  title={t('sources.useApiKey')}
-                  disabled={isLoading}
-                  onPress={() => switchToApiKey()}
-                  testID="source-add-intervals-key"
-                />
-              );
-              return keyFirst ? [keyRow, row] : [row, keyRow];
-            })}
+          {keyFirst ? keyRow : null}
+          {rows}
+          {keyFirst ? null : keyRow}
         </RowGroup>
       </View>
     </View>

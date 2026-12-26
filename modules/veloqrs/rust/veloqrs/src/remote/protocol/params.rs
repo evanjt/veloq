@@ -654,6 +654,21 @@ pub struct FfiLinkConnectionsAnswer {
     pub connections: Vec<crate::persistence::linked_devices::LinkedConnection>,
 }
 
+/// What `route.history` is asked: the route and the page to read. `before` is
+/// the `nextBefore` of the page before; absent, the read starts at the newest.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkRouteHistoryAsk {
+    pub id: String,
+    /// Unit: identifier.
+    #[serde(default)]
+    pub before: Option<f64>,
+    /// Lines in the page; absent, twenty.
+    /// Unit: count.
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
 /// What `fitness.screen` is asked: the spans the decoupling ride and the
 /// strip's activities are read for, and the windows the calendar, the weekly
 /// card and the year comparison are read over.

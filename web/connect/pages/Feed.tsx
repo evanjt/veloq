@@ -20,7 +20,7 @@ import {
   dayTextOf,
   distanceUnit,
   km,
-  kmh,
+  speedOf,
   metresOfDistance,
   climb,
   climbAmount,
@@ -915,6 +915,10 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
           text: t('feed.filter.importRunUnknown'),
           remove: () => set({ ...filters, importRun: null }),
         };
+      default: {
+        const unreachable: never = n;
+        return unreachable;
+      }
     }
   };
   const chips = narrowed.flatMap((n) => {
@@ -995,7 +999,12 @@ export const feedCell = (card: Card, key: ColumnKey): string | null => {
     case 'power':
       return card.avgPower == null ? null : `${Math.round(card.avgPower)} W`;
     case 'speed':
-      return kmh(card.averageSpeed);
+      return speedOf(
+        card.sportType,
+        card.averageSpeed,
+        card.averagePaceMetricText,
+        card.averagePaceImperialText
+      );
     case 'maxHr':
       return card.maxHr == null ? null : String(Math.round(card.maxHr));
     case 'np':
@@ -1134,7 +1143,9 @@ function FeedTable({
   // collected rows and their ids leave the selection, so no action reaches what is no longer listed.
   const gatheredUnder = useRef(filterKey);
   const latest = useRef({ selected, picked });
-  latest.current = { selected, picked };
+  useEffect(() => {
+    latest.current = { selected, picked };
+  });
   useEffect(() => {
     if (gatheredUnder.current === filterKey) return;
     gatheredUnder.current = filterKey;

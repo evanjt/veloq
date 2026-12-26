@@ -1,14 +1,8 @@
-import type { RoutePath } from '@/shared/app/navigation';
 import {
   generateInsights as wordInsights,
-  getLastInsightOutcome,
   InsightInputData,
 } from '@/features/insights/lib/generateInsights';
-import {
-  consolidateInsights,
-  computeInsightsFromData,
-} from '@/features/insights/lib/computeInsightsData';
-import type { Insight } from '@/types';
+import { computeInsightsFromData } from '@/features/insights/lib/computeInsightsData';
 import type {
   PeriodComparison,
   PeriodStats,
@@ -27,7 +21,6 @@ import { computeInsightFingerprint, diffInsights } from '@/features/insights/sto
 import { EfficiencyDirection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
-import { sectionChangedCandidate } from '@/__tests__/__shared__/sectionChangedCandidate';
 import { decidedCandidates } from '@/__tests__/__shared__/decidedCandidates';
 import { hrvCandidate } from '@/__tests__/__shared__/hrvCandidate';
 
@@ -612,119 +605,6 @@ describe('generateInsights', () => {
     });
   });
 
-  describe('hidden categories', () => {
-    const efficiencyFor = (sectionId: string): EfficiencyTrend =>
-      ({
-        sectionId,
-        sectionName: sectionId,
-        sportType: 'Ride',
-        points: [0.64, 0.62, 0.59, 0.58].map((hrAtReferencePace) => ({
-          date: 1,
-          paceSecsPerKm: 240,
-          avgHr: 150,
-          hrAtReferencePace,
-        })),
-        hrChangeIntervalBpm: 2,
-        comparison: {
-          recentCount: 5,
-          baselineCount: 10,
-          recentFrom: 1_700_000_000,
-          baselineFrom: 1_690_000_000,
-          recentHrBpm: 150,
-          baselineHrBpm: 156,
-          isNew: false,
-        },
-        effortsNeeded: 0,
-        direction: EfficiencyDirection.Improving,
-        hrChangeBpm: -6.2,
-        effortCount: 12,
-      }) as EfficiencyTrend;
-
-    // Three section PRs, an HRV verdict, a stale-PR group, two efficiency trends,
-    // two section trends and a week-over-week comparison: more eligible cards than
-    // the surface cap holds, across categories.
-    const crowdedTrends = (): SectionTrendData[] => [
-      trend('Ride', { sectionId: 'i', sectionName: 'i' }),
-      trend('Ride', { sectionId: 'j', sectionName: 'j' }),
-    ];
-    const crowdedChanges = [
-      { sectionId: 'k', sectionName: 'k', kind: 'recut', at: Date.now() - 2 * 86_400_000 },
-      { sectionId: 'l', sectionName: 'l', kind: 'split', at: Date.now() - 3 * 86_400_000 },
-    ];
-    const crowded = (): InsightInputData =>
-      withComparisons({
-        ...EMPTY_INPUT,
-        currentPeriod: { count: 5, totalDuration: 36000, totalDistance: 100000, totalTss: 300 },
-        previousPeriod: { count: 4, totalDuration: 18000, totalDistance: 60000, totalTss: 150 },
-        chronicPeriod: { count: 20, totalDuration: 90000, totalDistance: 250000, totalTss: 700 },
-        sectionChanges: crowdedChanges,
-        sectionTrends: crowdedTrends(),
-        engineCandidates: [
-          sectionTrendCandidate(crowdedTrends()),
-          ...crowdedChanges.map(sectionChangedCandidate),
-        ],
-        recentPRs: ['a', 'b', 'c'].map((sectionId) => ({
-          sectionId,
-          sectionName: sectionId,
-          bestTime: 300,
-          daysAgo: 1,
-          traversalCount: 12,
-        })),
-        hrvTrend: {
-          sources: [],
-          label: 'trendingUp',
-          reason: 'halves',
-          avg: 55,
-          latest: 60,
-          dataPoints: 5,
-          sparkline: datedSeries([50, 52, 55, 58, 60]),
-        },
-        stalePrOpportunities: [stale('Ride', 'd'), stale('Ride', 'e'), stale('Ride', 'f')],
-        efficiencyTrends: [efficiencyFor('g'), efficiencyFor('h')],
-      });
-
-    it('the surface cap binds on the crowded input', () => {
-      const result = generateInsights(crowded(), t);
-      expect(result).toHaveLength(8);
-      expect(ids(result, 'section_pr')).toHaveLength(3);
-    });
-
-    it('a hidden category frees its slots for the cards that are shown', () => {
-      const result = generateInsights(
-        { ...crowded(), hiddenCategories: new Set(['section_pr']) },
-        t
-      );
-      expect(result).toHaveLength(8);
-      expect(ids(result, 'section_pr')).toEqual([]);
-    });
-
-    it('records each hidden candidate as gated with the hidden-category reason', () => {
-      generateInsights({ ...crowded(), hiddenCategories: new Set(['section_pr']) }, t);
-      const rejected = getLastInsightOutcome()!.rejected;
-      const hidden = rejected.filter((r) => r.reason === 'hidden_category');
-      expect(hidden.map((r) => r.insight.category)).toEqual([
-        'section_pr',
-        'section_pr',
-        'section_pr',
-      ]);
-      expect(getLastInsightOutcome()!.capDropped).toEqual([]);
-    });
-
-    it('returns nothing when every category that has a card is hidden', () => {
-      const categories = new Set([
-        'section_pr',
-        'section_trend',
-        'stale_pr',
-        'efficiency_trend',
-        'period_comparison',
-        'hrv_trend',
-        'section_changed',
-      ]);
-      const result = generateInsights({ ...crowded(), hiddenCategories: categories }, t);
-      expect(result).toEqual([]);
-    });
-  });
-
   // ============================================================
   // ADDITIONAL EDGE CASE BUG HUNTING
   // ============================================================
@@ -801,106 +681,7 @@ describe('generateInsights', () => {
     });
   });
 
-  // ============================================================
-  // Insight consolidation
-  // ============================================================
-
-  describe('consolidateInsights', () => {
-    function createInsight(
-      id: string,
-      category: Insight['category'],
-      priority: Insight['priority'],
-      options?: {
-        timestamp?: number;
-        sectionIds?: string[];
-        navigationTarget?: RoutePath;
-      }
-    ): Insight {
-      return {
-        id,
-        category,
-        priority,
-        title: id,
-        line: id,
-        icon: 'star',
-        iconTone: 'neutral',
-        timestamp: options?.timestamp ?? 0,
-        isNew: false,
-        navigationTarget: options?.navigationTarget,
-        supportingData: options?.sectionIds
-          ? {
-              sections: options.sectionIds.map((sectionId) => ({
-                sectionId,
-                sectionName: sectionId,
-              })),
-            }
-          : undefined,
-      };
-    }
-
-    it('drops overlapping section stories when a recent PR already covers that section', () => {
-      const result = consolidateInsights([
-        createInsight('section-pr', 'section_pr', 1, {
-          navigationTarget: '/section/s1',
-        }),
-        createInsight('efficiency-s1', 'efficiency_trend', 1, {
-          sectionIds: ['s1'],
-        }),
-        createInsight('stale-s2', 'stale_pr', 2, {
-          sectionIds: ['s2'],
-        }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['section-pr', 'stale-s2']);
-    });
-
-    // The two strongest, and strongest now means first: the list arrives in
-    // score order rather than priority order.
-    it('keeps only the first two non-PR section stories', () => {
-      const result = consolidateInsights([
-        createInsight('stale', 'stale_pr', 2, {
-          sectionIds: ['s2'],
-        }),
-        createInsight('efficiency', 'efficiency_trend', 1, {
-          sectionIds: ['s1'],
-        }),
-        createInsight('efficiency2', 'efficiency_trend', 1, {
-          sectionIds: ['s3'],
-        }),
-        createInsight('fitness', 'fitness_milestone', 2),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['stale', 'efficiency', 'fitness']);
-    });
-
-    it('drops a section story its own PR covers even when the story comes first', () => {
-      const result = consolidateInsights([
-        createInsight('stale-s1', 'stale_pr', 1, { sectionIds: ['s1'] }),
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['section-pr']);
-    });
-
-    it('keeps a section story the PRs do not cover, whichever way round they arrive', () => {
-      const result = consolidateInsights([
-        createInsight('stale-s2', 'stale_pr', 1, { sectionIds: ['s2'] }),
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['stale-s2', 'section-pr']);
-    });
-
-    it('spends the two section story slots in the order it was given', () => {
-      const result = consolidateInsights([
-        createInsight('stale-s3', 'stale_pr', 3, { sectionIds: ['s3'] }),
-        createInsight('efficiency-s1', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-        createInsight('efficiency-s2', 'efficiency_trend', 1, { sectionIds: ['s2'] }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['stale-s3', 'efficiency-s1']);
-    });
-
+  describe('wording', () => {
     // ============================================================
     // GENERATOR ISOLATION
     // ============================================================
@@ -1001,57 +782,6 @@ describe('insightSectionSportIdentity', () => {
       const prIds = ids(result, 'section_pr');
       expect(prIds).toHaveLength(2);
       expect(new Set(prIds).size).toBe(2);
-    });
-  });
-
-  describe('consolidation by pair', () => {
-    const now = Date.now();
-    const base = (
-      over: Partial<InsightInsightSectionSportIdentity>
-    ): InsightInsightSectionSportIdentity => ({
-      id: 'x',
-      category: 'stale_pr',
-      priority: 2,
-      title: 'x',
-      line: 'x',
-      icon: 'star',
-      iconTone: 'neutral',
-      timestamp: now,
-      isNew: false,
-      ...over,
-    });
-    const section = (sportType: string) => ({
-      sectionId: SECTION,
-      sectionName: 'Cedar Hill',
-      sportType,
-    });
-
-    it('keeps a Run stale story beside a Ride PR on the same section', () => {
-      const kept = consolidateInsights([
-        base({ id: 'pr', category: 'section_pr', supportingData: { sections: [section('Ride')] } }),
-        base({ id: 'stale', supportingData: { sections: [section('Run')] } }),
-      ]);
-      expect(kept.map((i) => i.id)).toEqual(['pr', 'stale']);
-    });
-
-    it('drops a Ride stale story already covered by a Ride PR', () => {
-      const kept = consolidateInsights([
-        base({ id: 'pr', category: 'section_pr', supportingData: { sections: [section('Ride')] } }),
-        base({ id: 'stale', supportingData: { sections: [section('Ride')] } }),
-      ]);
-      expect(kept.map((i) => i.id)).toEqual(['pr']);
-    });
-
-    it('keeps an earlier Ride story from hiding a Run story', () => {
-      const kept = consolidateInsights([
-        base({ id: 'a', supportingData: { sections: [section('Ride')] } }),
-        base({
-          id: 'b',
-          category: 'efficiency_trend',
-          supportingData: { sections: [section('Run')] },
-        }),
-      ]);
-      expect(kept.map((i) => i.id)).toEqual(['a', 'b']);
     });
   });
 

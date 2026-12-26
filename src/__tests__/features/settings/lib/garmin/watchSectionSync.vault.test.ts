@@ -20,6 +20,7 @@ import {
 } from '@/features/settings/lib/garmin/watchSectionSync';
 import {
   addWatchMessageListener,
+  askBackgroundWatchSync,
   holdWatchSync,
   releaseWatchSync,
   sendSyncToWatch,
@@ -32,9 +33,20 @@ jest.mock('@/shared/app/useUserLocation', () => ({
 }));
 jest.mock('@/shared/native/garminWatch', () => ({
   addWatchMessageListener: jest.fn(() => () => {}),
+  askBackgroundWatchSync: jest.fn(),
   holdWatchSync: jest.fn(() => 'connected'),
   releaseWatchSync: jest.fn(),
   sendSyncToWatch: jest.fn(async () => 'sent'),
+}));
+
+const mockEngineListeners = new Map<string, () => void>();
+jest.mock('@/shared/native/engine', () => ({
+  getEngine: () => ({
+    subscribe: (event: string, listener: () => void) => {
+      mockEngineListeners.set(event, listener);
+      return () => {};
+    },
+  }),
 }));
 
 const mockBatch = sections.watchSectionBatch as jest.Mock;
@@ -189,5 +201,14 @@ describe('the section sync to the watch', () => {
 
     expect(asked).toBe(false);
     expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('asks the sync that runs with Veloq closed after a detection run and a section edit', () => {
+    const ask = askBackgroundWatchSync as jest.Mock;
+    for (const event of ['detectionApplied', 'sections']) {
+      ask.mockClear();
+      mockEngineListeners.get(event)?.();
+      expect(ask).toHaveBeenCalled();
+    }
   });
 });

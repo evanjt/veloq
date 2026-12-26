@@ -40,7 +40,7 @@ claims:
 
 A GPS activity is a list of fixes, each a position with a time and, usually, an accuracy. This page says how often Veloq asks for one, which it keeps, and when a stop becomes a pause.
 
-You set most of this under **{{label recording.settings}}**, in the groups **{{label recording.settingsGps}}** and **{{label recording.settingsAutoPause}}**.
+You set most of this under **{{label recording.settings}}**, in the groups **{{label recording.settingsGps}}** and **{{label recording.settingsAutoPause}}**. The accuracy filter, the auto-pause delay and the speed thresholds sit behind one row at the foot of the page, **{{label recording.fineTuning}}**, which shows **{{label recording.fineTuningDefault}}** until you change one of them.
 
 ## How often the phone is asked
 
@@ -58,7 +58,7 @@ None of them filters by distance, so the phone delivers a fix every interval whe
 
 A fix is dropped when it is:
 
-- **Too loose.** Less accurate than the **{{label recording.accuracyFilter}}**, which is {{fact recording.accuracyDefaultMetres}} m until you change it. You can set it from {{fact recording.accuracyBoundsMetres.min}} to {{fact recording.accuracyBoundsMetres.max}} m, in steps of 5 m, or 15 ft if you use imperial units. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> A fix that carries no accuracy figure is kept, since nothing says it is loose. A fix better than {{fact recording.gpsGoodMetres}} m counts as a good one on the signal indicator.
+- **Too loose.** Less accurate than the **{{label recording.accuracyFilter}}**, which is {{fact recording.accuracyDefaultMetres}} m until you change it. You can set it from {{fact recording.accuracyBoundsMetres.min}} to {{fact recording.accuracyBoundsMetres.max}} m, in steps of 5 m, or 15 ft if you use imperial units. <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> A fix that carries no accuracy figure is kept, since nothing says it is loose. A fix better than {{fact recording.gpsGoodMetres}} m counts as a good one on the signal indicator.
 - **Dated before the activity began**, which is a position the phone remembered from earlier or elsewhere.
 - **Not newer than the last kept fix.** The foreground watch and the background task can both deliver around the moment the app leaves the screen, and only the newer is used.
 - **Too far to be true.** See the next section.
@@ -96,7 +96,7 @@ Auto-pause is on by default, and works only for a GPS activity. It stops the clo
 
 ### What counts as a stop
 
-The stop speed depends on the sport's family. You can change it under **{{label recording.settingsAutoPauseThreshold}}**, from {{fact recording.autoPauseSpeedBoundsKmh.min}} to {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
+The stop speed depends on the sport's family. Open **{{label recording.fineTuning}}** and change it under **{{label recording.settingsAutoPauseThreshold}}**, from {{fact recording.autoPauseSpeedBoundsKmh.min}} to {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
 
 | Sport family | Stop speed |
 |---|---|

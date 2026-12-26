@@ -1,4 +1,6 @@
 import { FitnessSourceNote } from '../components/FitnessSourceNote';
+import { TrendsSportRow } from '../components/TrendsSportRow';
+import { PRIMARY_SPORT_FAMILY } from '../stores';
 import { useHasFitnessSource } from '../hooks/useHasFitnessSource';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
@@ -25,6 +27,8 @@ import {
   PerformanceCurveSection,
   FitnessTrendSections,
   FitnessSportRow,
+  FitnessThresholdSections,
+  FitnessDecouplingSection,
   BestEffortsHeaderButton,
   WellnessTrendsCard,
   WeekPlanCard,
@@ -40,6 +44,7 @@ import {
   type PrimarySport,
 } from '@/features/fitness';
 import { formatLocalDate } from '@/shared/time/localDay';
+import { isSportFamily, type SportFamily } from '@/shared/activity/sportCategories';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
@@ -84,8 +89,8 @@ const BELOW_FOLD_STAGE = 3;
 const WELLNESS_STAGE = 4;
 
 /**
- * The frames the calendar page mounts across after its first visit, one card
- * per frame: the week, the year comparison.
+ * The frames the calendar and trends pages mount across after their first visit, one card per
+ * frame: the week, the year comparison.
  */
 const WEEK_STAGE = 1;
 const YEAR_STAGE = 3;
@@ -95,6 +100,16 @@ const SECTION_STAGE = 1;
 
 /** A page's pinned header is its scroll's first child. */
 const PINNED_HEADER = [0];
+
+/** The curve sport of each family that has a curve; any other family leaves the curve as it is. */
+const CURVE_SPORT_OF_FAMILY: ReadonlyMap<SportFamily, PrimarySport> = new Map(
+  (Object.keys(PRIMARY_SPORT_FAMILY) as PrimarySport[]).map((sport) => [
+    PRIMARY_SPORT_FAMILY[sport],
+    sport,
+  ])
+);
+
+const EVERY_SPORT: readonly SportFamily[] = [];
 
 /** Each page's tab label. */
 const PLACE_LABELS = {
@@ -173,14 +188,39 @@ function FitnessScreenContent() {
     setSportMode(primarySport);
   }
 
+  // Trends sums the families chosen there, none meaning every sport. Choosing
+  // a family with a curve puts the Performance page on it too, and one without
+  // leaves Performance on the curve it last drew.
+  const [trendsFamilies, setTrendsFamilies] = useState<readonly SportFamily[]>(EVERY_SPORT);
+  const toggleTrendsFamily = useCallback(
+    (family: string) => {
+      if (!isSportFamily(family)) return;
+      const chosen = trendsFamilies.includes(family);
+      setTrendsFamilies(
+        chosen ? trendsFamilies.filter((other) => other !== family) : [...trendsFamilies, family]
+      );
+      const curveSport = CURVE_SPORT_OF_FAMILY.get(family);
+      if (!chosen && curveSport) setSportMode(curveSport);
+    },
+    [trendsFamilies]
+  );
+
   // A metric linked here names its chart: bring its page to the front, on the
   // sport that draws it, and scroll that page to it. Each page holds its own
-  // scroll and anchors, and the chart goes only to the page that draws it.
+  // scroll and anchors, and the chart goes only to the page that draws it. On
+  // Trends a choice that leaves the chart's sport out gives way to that sport.
   const prepareChart = useCallback(
     (chart: FitnessChart) => {
       const { place: chartPlace, sport } = FITNESS_CHART_PLACEMENT[chart];
       setPlace(chartPlace);
-      if (sport) setSportMode(sport);
+      if (!sport) return;
+      setSportMode(sport);
+      if (chartPlace === 'trends') {
+        const family = PRIMARY_SPORT_FAMILY[sport];
+        setTrendsFamilies((chosen) =>
+          chosen.length === 0 || chosen.includes(family) ? chosen : [family]
+        );
+      }
     },
     [setPlace, setSportMode]
   );
@@ -242,6 +282,7 @@ function FitnessScreenContent() {
     eftpChanges,
     thresholdPace,
     librarySport,
+    sportFamilies,
     fitnessDays,
     fatigueDays,
     currentFTP,
@@ -253,7 +294,8 @@ function FitnessScreenContent() {
     error,
     refetch,
     newBestEffortsDays,
-  } = useFitnessScreenData({ timeRange, sportMode, place });
+    servedRides,
+  } = useFitnessScreenData({ timeRange, sportMode, trendsFamilies, place });
 
   // Until the athlete picks a sport, it follows what the library is mostly
   // made of. Taken before paint, so the tab never shows the old sport's cards.
@@ -294,7 +336,13 @@ function FitnessScreenContent() {
   const calendarPartial = useCalendarPartlyDownloaded(training, {
     week: calendarShown.includes('week'),
     calendar: calendarShown.includes('calendar'),
-    season: calendarShown.includes('season'),
+    season: false,
+  });
+  const trendsShown = fitnessBlocksOnPage(blocks, 'trends');
+  const seasonPartial = useCalendarPartlyDownloaded(training, {
+    week: false,
+    calendar: false,
+    season: trendsShown.includes('season'),
   });
   const hiddenFooter =
     hiddenBlocks > 0 ? (
@@ -366,6 +414,7 @@ function FitnessScreenContent() {
       testID={`fitness-page-${key}`}
       ref={reveals[key].scrollRef}
       onScrollBeginDrag={reveals[key].onScrollBeginDrag}
+      onContentSizeChange={reveals[key].onContentSizeChange}
       style={styles.scrollView}
       contentContainerStyle={[
         readableColumn,
@@ -408,11 +457,16 @@ function FitnessScreenContent() {
       onInteractionChange={handleInteractionChange}
     />
   );
-  const sportToggle = <FitnessSportRow sportMode={sportMode} onSportModeChange={setSportMode} />;
   const rangeAndSport = (
     <>
       {dayBar}
-      {sportToggle}
+      <FitnessSportRow sportMode={sportMode} onSportModeChange={setSportMode} />
+    </>
+  );
+  const rangeAndFamilies = (
+    <>
+      {dayBar}
+      <TrendsSportRow held={sportFamilies} chosen={trendsFamilies} onToggle={toggleTrendsFamily} />
     </>
   );
   const anchorOn = reveals.fitness.onAnchorLayout;
@@ -439,6 +493,7 @@ function FitnessScreenContent() {
             held={wellnessHeld}
             fitnessDays={fitnessDays}
             fatigueDays={fatigueDays}
+            servedRides={servedRides}
           />
         ) : (
           <View style={styles.chartPlaceholder}>
@@ -494,12 +549,8 @@ function FitnessScreenContent() {
     </StagedPage>
   );
 
-  // The week and the year comparison paint their own periods from the screen
-  // read. The pinned bar's grid is the calendar card's day selection.
-  const calendarCards: Record<
-    'plan' | 'week' | 'calendar' | 'season',
-    (stage: number) => React.ReactNode
-  > = {
+  // The week paints its own period from the screen read. The pinned bar's grid is the calendar card's day selection.
+  const calendarCards: Record<'plan' | 'week' | 'calendar', (stage: number) => React.ReactNode> = {
     plan: (stage) =>
       stage >= WEEK_STAGE ? (
         <View key="plan" style={styles.frame}>
@@ -531,14 +582,6 @@ function FitnessScreenContent() {
         </Card>
       </View>
     ),
-    season: (stage) =>
-      stage >= YEAR_STAGE ? (
-        <View key="season" style={styles.frame}>
-          <Card variant="flat">
-            <SeasonComparison training={training} height={chartHeight.detail} />
-          </Card>
-        </View>
-      ) : null,
   };
   const calendarPage = page(
     'calendar',
@@ -557,7 +600,49 @@ function FitnessScreenContent() {
     </StagedPage>
   );
 
-  // The performance curve.
+  // The performance curve, then the thresholds and decoupling that follow it.
+  const performanceCards: Record<
+    'performance' | 'thresholds' | 'decoupling',
+    () => React.ReactNode
+  > = {
+    performance: () => (
+      <View
+        key="performance"
+        onLayout={(event) => reveals.performance.onAnchorLayout('chart', event)}
+      >
+        <PerformanceCurveSection
+          sportMode={sportMode}
+          days={performanceDays}
+          currentFTP={currentFTP}
+        />
+      </View>
+    ),
+    thresholds: () => (
+      <View
+        key="thresholds"
+        onLayout={(event) => reveals.performance.onAnchorLayout('thresholds', event)}
+      >
+        <FitnessThresholdSections
+          sportMode={sportMode}
+          eftpTrend={eftpTrend}
+          eftpCoverage={eftpCoverage}
+          thresholdPace={thresholdPace}
+          runLthr={runLthr ?? undefined}
+          selectedDate={selectedDate}
+          onDateSelect={handleDateSelect}
+          onInteractionChange={handleInteractionChange}
+        />
+      </View>
+    ),
+    decoupling: () => (
+      <FitnessDecouplingSection
+        key="decoupling"
+        sportMode={sportMode}
+        periodCoverage={periodCoverage}
+        decouplingSource={decouplingSource}
+      />
+    ),
+  };
   const performancePage = page(
     'performance',
     true,
@@ -565,47 +650,50 @@ function FitnessScreenContent() {
     <StagedPage last={SECTION_STAGE}>
       {(stage) => (
         <>
-          {stage >= SECTION_STAGE && fitnessBlocksOnPage(blocks, 'performance').length > 0 ? (
-            <View onLayout={(event) => reveals.performance.onAnchorLayout('chart', event)}>
-              <PerformanceCurveSection
-                sportMode={sportMode}
-                days={performanceDays}
-                currentFTP={currentFTP}
-              />
-            </View>
-          ) : null}
+          {stage >= SECTION_STAGE
+            ? fitnessBlocksOnPage(blocks, 'performance').map((id) =>
+                performanceCards[id as keyof typeof performanceCards]()
+              )
+            : null}
           {hiddenFooter}
         </>
       )}
     </StagedPage>
   );
 
-  // Zones, the eFTP trend, thresholds and decoupling.
+  // The zones, then the year comparison.
+  const trendsCards: Record<'trends' | 'season', (stage: number) => React.ReactNode> = {
+    trends: (stage) =>
+      stage >= SECTION_STAGE ? (
+        <FitnessTrendSections
+          key="trends"
+          heldFamilies={sportFamilies}
+          chosenFamilies={trendsFamilies}
+          timeRange={timeRange}
+          powerZones={powerZones}
+          hrZones={hrZones}
+          periodCoverage={periodCoverage}
+        />
+      ) : null,
+    season: (stage) =>
+      stage >= YEAR_STAGE ? (
+        <View key="season" style={styles.frame}>
+          <Card variant="flat">
+            <SeasonComparison training={training} height={chartHeight.detail} />
+          </Card>
+        </View>
+      ) : null,
+  };
   const trendsPage = page(
     'trends',
     true,
-    rangeAndSport,
-    <StagedPage last={SECTION_STAGE}>
+    rangeAndFamilies,
+    <StagedPage last={YEAR_STAGE}>
       {(stage) => (
         <>
-          {stage >= SECTION_STAGE && fitnessBlocksOnPage(blocks, 'trends').length > 0 ? (
-            <View onLayout={(event) => reveals.trends.onAnchorLayout('trends', event)}>
-              <FitnessTrendSections
-                sportMode={sportMode}
-                timeRange={timeRange}
-                powerZones={powerZones}
-                hrZones={hrZones}
-                periodCoverage={periodCoverage}
-                eftpTrend={eftpTrend}
-                eftpCoverage={eftpCoverage}
-                thresholdPace={thresholdPace}
-                runLthr={runLthr ?? undefined}
-                decouplingSource={decouplingSource}
-                selectedDate={selectedDate}
-                onDateSelect={handleDateSelect}
-                onInteractionChange={handleInteractionChange}
-              />
-            </View>
+          {trendsShown.map((id) => trendsCards[id as keyof typeof trendsCards]?.(stage) ?? null)}
+          {seasonPartial ? (
+            <RangePartlyDownloadedNote testID="trends-partial" style={styles.partialNote} />
           ) : null}
           {hiddenFooter}
         </>

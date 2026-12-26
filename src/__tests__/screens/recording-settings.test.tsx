@@ -13,7 +13,11 @@ import {
 import RecordingSettingsScreen from '@/app/recording-settings';
 import StrengthEquipmentScreen from '@/app/strength-equipment';
 import { shareFile } from '@/shared/native/shareFile';
-import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
+import {
+  fineTuningChanged,
+  useRecordingPreferences,
+} from '@/features/recording/stores/RecordingPreferencesStore';
+import { DEFAULT_AUTO_PAUSE_KMH } from '@/features/recording/lib/sportCategoryDetector';
 import { KM_TO_MI, M_TO_FT } from '@/shared/format/format';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
@@ -667,5 +671,87 @@ describe('strengthEquipment', () => {
     expect(shareFile).toHaveBeenCalledWith(
       expect.objectContaining({ content: 'setup body', kind: 'json' })
     );
+  });
+});
+
+describe('recordingSettingsFineTuning', () => {
+  beforeAll(() => {
+    useVariant('@tanstack/react-query', 0);
+    useVariant('veloqrs', 0);
+    useVariant('react-i18next', 1);
+    useVariant('@/shared/app', 1);
+    useVariant('@/shared/app/navigation', 1);
+    useVariant('@/features/recording/hooks/usePermissionUpgrade', 1);
+    useVariant('@/features/recording', 0);
+    useVariant('@/shared/storage', 0);
+  });
+
+  /**
+   * Scenario: an athlete opens recording settings to read or change the accuracy filter, the
+   * auto-pause delay and the speed thresholds.
+   *
+   * Expected behaviour: the five steppers sit behind one closed Fine-tuning row at the foot of the
+   * page. The row reads Default while every value is at its default and Changed once one is moved.
+   * Opened, it holds the accuracy filter, and the auto-pause steppers show while auto-pause is on.
+   */
+
+  beforeEach(() => {
+    mockIsMetric = true;
+    useRecordingPreferences.setState({
+      autoPauseEnabled: true,
+      accuracyRejectThreshold: 30,
+      autoPauseDurationMs: 3000,
+      autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_KMH },
+    });
+  });
+
+  describe('recording settings fine-tuning', () => {
+    vaultIt('keeps the five steppers out of the page until the Fine-tuning row opens', async () => {
+      const view = await render(<RecordingSettingsScreen />);
+      const steppers = [
+        'settings-accuracy-filter-value',
+        'settings-auto-pause-delay-value',
+        'settings-threshold-cycling-value',
+        'settings-threshold-running-value',
+        'settings-threshold-walking-value',
+      ];
+      for (const id of steppers) expect(view.queryByTestId(id)).toBeNull();
+      expect(
+        within(view.getByTestId('settings-fine-tuning')).getByText('Default')
+      ).toBeTruthy();
+
+      await fireEvent.press(view.getByTestId('settings-fine-tuning'));
+      for (const id of steppers) expect(view.getByTestId(id)).toBeTruthy();
+    });
+
+    vaultIt.each([
+      ['the defaults', {}, false],
+      ['the accuracy filter moved', { accuracyRejectThreshold: 35 }, true],
+      ['the auto-pause delay moved', { autoPauseDurationMs: 4000 }, true],
+      [
+        'the cycling threshold moved',
+        { autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_KMH, cycling: 2.5 } },
+        true,
+      ],
+      [
+        'the running threshold moved',
+        { autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_KMH, running: 1.5 } },
+        true,
+      ],
+      [
+        'the walking threshold moved',
+        { autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_KMH, walking: 1 } },
+        true,
+      ],
+      ['thresholds stored with no entries', { autoPauseThresholds: {} }, false],
+    ])('reads Changed only when a value is off its default: %s', (_label, patch, changed) => {
+      const prefs = {
+        accuracyRejectThreshold: 30,
+        autoPauseDurationMs: 3000,
+        autoPauseThresholds: { ...DEFAULT_AUTO_PAUSE_KMH },
+        ...patch,
+      };
+      expect(fineTuningChanged(prefs)).toBe(changed);
+    });
   });
 });

@@ -1087,10 +1087,13 @@ describe('the map pages in a headless Chromium', () => {
       await page.evaluate(HELPERS);
       await page.evaluate('window.__waitForMap(30000)');
       await page.evaluate(`window.__settle('first draw')`);
-      // A clock the test moves, so the light's three passes need no seven seconds of waiting.
+      // A clock the test can push forward, so the light's three passes need no seven seconds of
+      // waiting. It still runs: a frozen one holds the renderer's symbol fade at zero and the map
+      // never goes idle.
       await page.evaluate(`
-        window.__now = 1000;
-        performance.now = function() { return window.__now; };
+        window.__skew = 0;
+        var realNow = performance.now.bind(performance);
+        performance.now = function() { return realNow() + window.__skew; };
         window.__repaints = 0;
         var trigger = window.map.triggerRepaint.bind(window.map);
         window.map.triggerRepaint = function() { window.__repaints++; trigger(); };
@@ -1130,6 +1133,11 @@ describe('the map pages in a headless Chromium', () => {
           ],
         })
       );
+      if (!recent.some(Boolean) || reduceMotion) {
+        // Only the shine asks for frames from here on, so the symbol fade's own are not counted.
+        await page.evaluate(`window.__settle('markers drawn')`);
+        await page.evaluate('window.__repaints = 0');
+      }
       return page;
     }
 
@@ -1163,7 +1171,7 @@ describe('the map pages in a headless Chromium', () => {
           expect(await page.evaluate<number>(WAIT_FOR_RENDERS)).toBeGreaterThan(0);
           expect(await page.evaluate<number>('window.__repaints')).toBeGreaterThan(0);
 
-          await page.evaluate(`window.__now += ${SHINE_PASSES_MS + 1}`);
+          await page.evaluate(`window.__skew += ${SHINE_PASSES_MS + 1}`);
           // The pass that finds the loops spent draws the still metal and asks for nothing more.
           await page.evaluate(`window.map.triggerRepaint()`);
           await page.evaluate(`window.__settle('shine over')`);

@@ -16,6 +16,8 @@ import {
   getUnplacedBackupRecords,
   getBackupFailures,
   performBackup,
+  isBackupRunning,
+  subscribeBackupRunning,
   pickBackupFolder,
   getBackupFolderName,
   forgetBackupFolder,
@@ -131,7 +133,12 @@ export function useBackupRun() {
     []
   );
   const keyStatus = useRecoveryKeyStatus();
-  const [backingUp, setBackingUp] = useState(false);
+  const [runningHere, setRunningHere] = useState(false);
+  // A run another trigger started, such as a settled sync, is followed to its end, so the screen
+  // opened mid-run shows Cancel rather than a button that starts a second one.
+  const [runningElsewhere, setRunningElsewhere] = useState(() => isBackupRunning());
+  useEffect(() => subscribeBackupRunning(setRunningElsewhere), []);
+  const backingUp = runningHere || runningElsewhere;
   const [backupResult, setBackupResult] = useState<'success' | 'error' | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
   // The athlete stopped the last Back Up Now. Kept until the next one starts.
@@ -143,7 +150,7 @@ export function useBackupRun() {
   const stopAskedRef = useRef(false);
   const runBackup = useCallback(
     async (start = forcedBackup) => {
-      setBackingUp(true);
+      setRunningHere(true);
       setBackupResult(null);
       setBackupError(null);
       setBackupCancelled(false);
@@ -176,7 +183,7 @@ export function useBackupRun() {
         setBackupResult('error');
         setBackupError(describeBackupError(error));
       } finally {
-        setBackingUp(false);
+        setRunningHere(false);
       }
     },
     [describeBackupError, t]

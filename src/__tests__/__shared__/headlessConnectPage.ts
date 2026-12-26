@@ -10,16 +10,17 @@
  * listens on a port, and a run reaches no network.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
+import { EOX_S2CLOUDLESS_TEMPLATE } from '@/features/maps/lib/eoxTemplate';
+
 import { instrument } from './connectPhoneShim';
 import type { Script } from './connectPhoneShim';
-import { Protocol, greyPng } from './headlessMapPage';
+import { Protocol, greyPng, spawnBrowser } from './headlessMapPage';
 
 export { describeWithChromium, findChromium } from './headlessMapPage';
 export { INVITE_ROOM } from './connectPhoneShim';
@@ -41,6 +42,9 @@ const PAGE_ORIGIN = 'https://veloq.fit';
 
 /** The basemap host the page's map draws from, answered here so a run reaches no network. */
 const BASEMAP_ORIGIN = 'https://tiles.openfreemap.org';
+
+/** The imagery host the Satellite base draws from, answered with the stub image like the basemap host. */
+const IMAGERY_ORIGIN = new URL(EOX_S2CLOUDLESS_TEMPLATE).origin;
 
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -131,20 +135,6 @@ export function buildPage(): { dir: string; remove: () => void } {
   return { dir, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Resolves once no process is left in the group, or after a few seconds. */
-async function untilGroupGone(group: number, limitMs = 5_000): Promise<void> {
-  const started = Date.now();
-  for (;;) {
-    try {
-      process.kill(-group, 0);
-    } catch {
-      return;
-    }
-    if (Date.now() - started > limitMs) return;
-    await new Promise((again) => setTimeout(again, 20));
-  }
-}
-
 /**
  * The environment the browser runs in. Chromium waits on a desktop-portal call over the session
  * bus before it loads any page; with the bus pointing at a socket nothing listens on, the call
@@ -159,8 +149,7 @@ export async function launchConnectBrowser(
   distribution: string
 ): Promise<ConnectBrowser> {
   const profile = mkdtempSync(join(tmpdir(), 'connect-page-profile-'));
-  // Its own process group, so closing it also stops the renderers and helpers it started.
-  const child: ChildProcess = spawn(
+  const { child, stop } = spawnBrowser(
     executable,
     [
       '--headless',
@@ -182,11 +171,9 @@ export async function launchConnectBrowser(
     ],
     {
       stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
-      detached: true,
       env: connectBrowserEnvironment(process.env),
     }
   );
-  const exited = new Promise<void>((done) => child.once('exit', () => done()));
   const protocol = new Protocol(child.stdio[3] as Writable, child.stdio[4] as Readable);
   child.on('exit', () => protocol.failAll(new Error('Chromium exited')));
   child.on('error', (error) =>
@@ -258,13 +245,17 @@ export async function launchConnectBrowser(
             })
           : '{}';
       }
+    } else if (url.origin === IMAGERY_ORIGIN) {
+      headers.push({ name: 'Access-Control-Allow-Origin', value: '*' });
+      contentType = 'image/png';
+      body = icon;
     } else if (url.origin === PAGE_ORIGIN && url.pathname === '/icon.png') {
       contentType = 'image/png';
       body = icon;
     } else if (url.origin === PAGE_ORIGIN && name !== null) {
       const file = name === '' ? 'index.html' : name;
       try {
-        const chunk = /^locales\/[A-Za-z0-9-]+\.json$/.test(file);
+        const chunk = /^locales\/[A-Za-z0-9-]+(\.deferred-[a-f0-9]+)?\.json$/.test(file);
         if ((file.includes('/') && !chunk) || file.includes('..'))
           throw new Error('outside the page');
         body = readFileSync(join(distribution, file));
@@ -445,16 +436,7 @@ export async function launchConnectBrowser(
       };
     },
     async close() {
-      if (child.pid !== undefined) {
-        const group = child.pid;
-        try {
-          process.kill(-group, 'SIGKILL');
-        } catch {
-          // The group has already gone.
-        }
-        await exited;
-        await untilGroupGone(group);
-      }
+      await stop();
       // The profile is removed only once no process of the browser is left to write to it.
       rmSync(profile, { recursive: true, force: true });
     },

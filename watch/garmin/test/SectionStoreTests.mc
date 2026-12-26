@@ -88,3 +88,26 @@ function theSettingsInABatchAreKeptAndAnsweredInTheHeldMessage(logger as Logger)
     Application.Storage.deleteValue(SectionStore.SETTINGS_KEY);
     return true;
 }
+
+(:test)
+function aFieldLoadsOnlyTheSectionsOfTheActivitysSport(logger as Logger) as Boolean {
+    Application.Storage.clearValues();
+    var store = new SectionStore();
+    var line = { "at" => [46500000, 6500000], "p" => [0, 0, 500, 0], "h" => [1, 0, 1, 0], "d" => [] };
+    var run = { "id" => "canal", "r" => 1, "name" => "Canal" };
+    var ride = { "id" => "ride:canal", "r" => 1, "name" => "Canal" };
+    var keys = line.keys();
+    for (var i = 0; i < keys.size(); i++) {
+        run[keys[i]] = line[keys[i]];
+        ride[keys[i]] = line[keys[i]];
+    }
+    store.keep(run);
+    store.keep(ride);
+    var ridden = store.loadFor(store.find("ride:canal"), 2);
+    Test.assertEqual((ridden as Dictionary)["id"], "ride:canal");
+    Test.assert(store.loadFor(store.find("canal"), 2) == null);
+    Test.assert(store.loadFor(store.find("ride:canal"), 1) == null);
+    Test.assert(store.loadFor(store.find("canal"), 1) != null);
+    Application.Storage.clearValues();
+    return true;
+}

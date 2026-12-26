@@ -63,6 +63,10 @@ struct Fake {
     description_answer: FfiCallKind,
     /// Each description written: the activity and the text.
     described: Mutex<Vec<(String, String)>>,
+    /// What sending a pairing answers.
+    pair_answer: FfiCallKind,
+    /// Each pairing sent: the activity and the planned event.
+    paired: Mutex<Vec<(String, i64)>>,
 }
 
 impl Fake {
@@ -112,6 +116,8 @@ impl Fake {
             held_description: Mutex::new(None),
             description_answer: FfiCallKind::Ok,
             described: Mutex::new(Vec::new()),
+            pair_answer: FfiCallKind::Ok,
+            paired: Mutex::new(Vec::new()),
         }
     }
 
@@ -238,6 +244,19 @@ impl Uplink for Fake {
             .unwrap()
             .push((intervals_id.to_string(), rpe));
         answer(self.rpe_answer, None, None)
+    }
+
+    fn send_pairing(
+        &self,
+        _athlete: Option<&str>,
+        intervals_id: &str,
+        event: i64,
+    ) -> FfiCallOutcome {
+        self.paired
+            .lock()
+            .unwrap()
+            .push((intervals_id.to_string(), event));
+        answer(self.pair_answer, None, None)
     }
 
     fn replace_file(&self, upstream_ref: &str, path: &Path, _filename: &str) -> FfiCallOutcome {
@@ -788,6 +807,78 @@ fn a_manual_entry_posts_its_stored_body() {
     assert_eq!(missing.outcome, FfiUploadOutcome::Missing);
     assert_eq!(row("m2").upload_status, "failed");
     assert_eq!(fake.sent(), vec!["m1"]);
+}
+
+/// Scenario: a manual entry recorded against a planned workout lands. The
+/// create request does not carry the pairing.
+/// Expected behaviour: the pairing goes up on the activity the create made,
+/// and the recording settles as uploaded.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_manual_entry_landed_against_a_planned_workout_is_paired_on_its_activity() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_manual_paired.db");
+    let mut entry = manual_entry(&dir, "m1", 1_000);
+    entry.paired_event_id = Some(42.0);
+    insert(&entry);
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    assert_eq!(
+        upload_ride("m1", false, &fake, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+
+    assert_eq!(
+        *fake.paired.lock().unwrap(),
+        vec![("i9".to_string(), 42)],
+        "the pairing goes to the activity the create made"
+    );
+    assert_eq!(row("m1").upload_status, "uploaded");
+}
+
+/// Scenario: a manual entry against a planned workout lands, and intervals.icu
+/// refuses the pairing request. The next sweep finds the server answering.
+/// Expected behaviour: the upload still reads as uploaded with its id, the
+/// pairing stays owed, and the sweep sends it once.
+#[test]
+fn a_refused_pairing_keeps_the_upload_and_the_next_sweep_sends_it() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_manual_pairing_refused.db");
+    let mut entry = manual_entry(&dir, "m1", 1_000);
+    entry.paired_event_id = Some(42.0);
+    insert(&entry);
+    let mut refusing = Fake::answering(vec![landed("i9")]);
+    refusing.pair_answer = FfiCallKind::Network;
+
+    let result = upload_ride("m1", false, &refusing, &now);
+
+    assert_eq!(
+        result.outcome,
+        FfiUploadOutcome::Uploaded,
+        "a refused pairing is not a failed upload"
+    );
+    assert_eq!(row("m1").upload_status, "uploaded");
+    assert!(
+        exists("m1"),
+        "the recording is kept while its pairing is owed"
+    );
+    assert_eq!(
+        *refusing.paired.lock().unwrap(),
+        vec![("i9".to_string(), 42)]
+    );
+
+    let taking = Fake::answering(vec![]);
+    sweep(&taking, &now);
+
+    assert_eq!(
+        *taking.paired.lock().unwrap(),
+        vec![("i9".to_string(), 42)],
+        "the sweep sends the owed pairing"
+    );
+    assert!(
+        with_persistent_engine(|e| e.recording_pairing_sent("m1").unwrap()).unwrap(),
+        "the pairing is kept as sent once the server takes it"
+    );
 }
 
 /// Scenario: a manual entry stored without the optional fields.
@@ -3569,4 +3660,107 @@ fn a_paired_lift_keeps_the_watchs_figures_through_correction_and_parting() {
     let (phone_weights, phone_heart_rate) = reads(&exported(PHONE_ROW));
     assert_eq!(phone_weights.len(), 4);
     assert!(!phone_heart_rate, "the phone's own file has none");
+}
+
+/// Import one FIT file into the open library, with the documents directory
+/// `dir`, and answer the ride's key. The import keeps the file as the ride's
+/// original and opens no upload.
+fn import_one_ride(dir: &TempDir) -> (String, Vec<u8>) {
+    set_files_root(&dir.path().to_string_lossy());
+    let files = TempDir::new().unwrap();
+    let fit = crate::fit::synthetic::outdoor_ride().to_fit();
+    std::fs::write(files.path().join("lake.fit"), &fit).unwrap();
+    crate::net::import::import_with(
+        crate::persistence::engine_install(),
+        files.path(),
+        &std::sync::atomic::AtomicBool::new(false),
+        |_| {},
+    )
+    .expect("the walk finished");
+    let key = with_persistent_engine(|e| {
+        e.db.query_row(
+            "SELECT activity_id FROM activity_bodies WHERE activity_id LIKE 'src-file-%'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    })
+    .unwrap();
+    (key, fit)
+}
+
+fn live_intervals_ref_of(key: &str) -> Option<String> {
+    with_persistent_engine(|e| crate::persistence::ride_sources::live_intervals_ref(&e.db, key))
+        .unwrap()
+}
+
+/// Every automatic pass, with a server that takes no upload.
+fn passes_send_nothing(why: &str) {
+    let quiet = Fake::answering(vec![]);
+    sweep(&quiet, &now);
+    one_scheduled_pass(&quiet);
+    sweep(&quiet, &now);
+    assert!(quiet.sent().is_empty(), "{why}");
+}
+
+/// Scenario: a ride imported from a file, its original kept and never sent.
+/// The athlete uploads it from its page, it lands and reads back present, the
+/// athlete asks again while intervals.icu holds it, then intervals.icu stops
+/// listing it and the athlete asks once more.
+/// Expected behaviour: no automatic pass ever sends it, the first request
+/// sends the kept original once, the request while it is held sends nothing,
+/// and the request after it left looks for it on the server first and then
+/// sends it once more.
+#[test]
+fn a_kept_original_is_sent_on_request_and_again_only_once_intervals_icu_lost_it() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_kept_original_on_request.db");
+    let (key, fit) = import_one_ride(&dir);
+    passes_send_nothing("an import is never sent by itself");
+
+    let first = Fake::answering(vec![landed("i77")]).reads("i77", present());
+    assert_eq!(
+        upload_ride(&key, true, &first, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+    assert_eq!(first.sent(), vec![key.clone()]);
+    assert_eq!(*first.sent_bytes.lock().unwrap(), vec![Some(fit.clone())]);
+    sweep(&first, &now);
+    assert_eq!(live_intervals_ref_of(&key).as_deref(), Some("i77"));
+    passes_send_nothing("a landed import is not sent again by itself");
+
+    let held = Fake::answering(vec![]);
+    assert_ne!(
+        upload_ride(&key, true, &held, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+    assert!(held.sent().is_empty(), "intervals.icu still holds it");
+
+    with_persistent_engine(|e| {
+        crate::persistence::ride_sources::depart(
+            &e.db,
+            crate::persistence::SourceKind::Intervals,
+            ATHLETE,
+            "i77",
+            NOW / 1000,
+        )
+        .unwrap()
+    })
+    .unwrap();
+    passes_send_nothing("a ride that left intervals.icu is not sent again by itself");
+
+    let again = Fake::answering(vec![landed("i78")]);
+    assert_eq!(
+        upload_ride(&key, true, &again, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+    assert_eq!(
+        again.looked(),
+        vec![key.clone()],
+        "the server is asked first"
+    );
+    assert_eq!(again.sent(), vec![key.clone()]);
+    assert_eq!(*again.sent_bytes.lock().unwrap(), vec![Some(fit)]);
+    assert_eq!(live_intervals_ref_of(&key).as_deref(), Some("i78"));
+    passes_send_nothing("the second upload is sent once");
 }

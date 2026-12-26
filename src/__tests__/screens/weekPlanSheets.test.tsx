@@ -31,6 +31,7 @@ const MONDAY = '2026-12-21';
 
 const line = {
   id: 'l1',
+  activityIds: [] as string[],
   week: MONDAY,
   day: '2026-12-22',
   sport: 'Ride',

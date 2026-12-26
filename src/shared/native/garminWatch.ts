@@ -206,6 +206,20 @@ export async function sendSyncToWatch(message: WatchMessage): Promise<WatchSyncS
   }
 }
 
+/**
+ * Ask for the section sync that runs with Veloq closed, which sends what the watch is still owed
+ * once it is in reach. It does nothing unless the athlete chose the experimental background check.
+ */
+export function askBackgroundWatchSync(): void {
+  const module = veloqWatch();
+  if (!module) return;
+  try {
+    module.askBackgroundSync();
+  } catch (e) {
+    log.warn('background watch sync ask failed:', e);
+  }
+}
+
 /** Hear each message the watch sends. Returns the call that stops listening. */
 export function addWatchMessageListener(listener: (message: WatchMessage) => void): () => void {
   const module = veloqWatch();

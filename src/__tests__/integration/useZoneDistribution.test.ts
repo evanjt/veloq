@@ -181,7 +181,7 @@ describe('engineMemoSubscriptions', () => {
     it('reads the range it is asked for and reads again when the range changes', async () => {
       const { rerender } = await renderHook(
         ({ days }: { days: number }) =>
-          useZoneDistribution({ type: 'power', sport: 'Cycling', days }),
+          useZoneDistribution({ type: 'power', families: ['Ride'], days }),
         { initialProps: { days: 7 } }
       );
       const week = getZoneDistribution.mock.calls.at(-1) as unknown as number[];
@@ -245,7 +245,7 @@ describe('engineMemoSubscriptions', () => {
         getZoneDistribution: closedRead,
       });
 
-      await renderHook(() => useZoneDistribution({ type: 'power', sport: 'Cycling', days: 7 }));
+      await renderHook(() => useZoneDistribution({ type: 'power', families: ['Ride'], days: 7 }));
       expect(getZoneDistribution).not.toHaveBeenCalled();
 
       (getEngine as jest.Mock).mockReturnValue(engine);

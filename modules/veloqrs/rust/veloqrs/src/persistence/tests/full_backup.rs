@@ -934,7 +934,7 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
     )
     .unwrap();
     super::saved_views::save(&engine.db, "Lake rides", "#/routes?sport=Ride", now).unwrap();
-    super::week_plan::apply(
+    let lakeside = super::week_plan::apply(
         &engine.db,
         super::week_plan::WeekPlanCommand::Add {
             draft: super::week_plan::WeekPlanDraft {
@@ -944,6 +944,26 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
                 text: "Lakeside intervals".into(),
                 ..Default::default()
             },
+        },
+        now,
+    )
+    .unwrap()
+    .after
+    .remove(0);
+    // A ride on the line, and one the athlete said was in no plan.
+    super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::Record {
+            id: lakeside.id,
+            activity_id: ROAD_RIDES[1].into(),
+        },
+        now,
+    )
+    .unwrap();
+    super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::Part {
+            activity_id: ROAD_RIDES[2].into(),
         },
         now,
     )
@@ -960,7 +980,6 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
             planned_seconds: Some(4_500.0),
             planned_metres: Some(42_500.5),
             note: Some("Bring two bottles".into()),
-            workout_id: Some("workout-tempo".into()),
             series_id: Some("series-tempo".into()),
             only_in_veloq: Some(true),
             ..Default::default()
@@ -980,6 +999,35 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
             week: "2026-01-05".into(),
             kind: Some(WeekPlanKind::Target),
             target_load: Some(420.0),
+            ..Default::default()
+        },
+        // An entry's own copy of a saved lift, which travels in its own table.
+        WeekPlanDraft {
+            week: "2026-01-05".into(),
+            day: Some("2026-01-09".into()),
+            sport: "WeightTraining".into(),
+            saved_workout_id: Some(
+                engine
+                    .save_strength_draft(
+                        None,
+                        "Upper B",
+                        vec![super::strength_sessions::SessionExercise {
+                            exercise_category: 28,
+                            exercise_name: Some(1),
+                            group_no: None,
+                            rest_secs: Some(90),
+                            sets: vec![super::strength_sessions::SessionSet {
+                                reps: Some(8),
+                                weight_kg: Some(60.0),
+                                ..Default::default()
+                            }],
+                        }],
+                        vec![],
+                        now,
+                    )
+                    .unwrap()
+                    .id,
+            ),
             ..Default::default()
         },
     ] {

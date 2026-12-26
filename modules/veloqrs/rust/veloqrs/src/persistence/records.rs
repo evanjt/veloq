@@ -1076,6 +1076,7 @@ mod tests {
         coverage: f64,
     ) -> crate::SectionLap {
         crate::SectionLap {
+            pace_text: None,
             id: format!("{activity}-{time}"),
             activity_id: activity.to_string(),
             time,

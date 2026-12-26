@@ -380,3 +380,49 @@ fn launch_sweeps_stale_heatmap_temp_files_off_the_calling_thread() {
     assert!(!temp.exists(), "the stale temp file was not swept");
     assert_eq!(std::fs::read(&tile).unwrap(), b"tile");
 }
+
+/// Scenario: the athlete launches after a tile format change, and the set holds
+/// an old-format tile at the path the map reads.
+///
+/// Expected behaviour: once the set is open that path holds no tile, so none is
+/// served, and the old tiles are deleted by a sweep off the calling thread.
+#[test]
+fn a_format_change_stops_serving_old_tiles_and_deletes_them_off_the_calling_thread() {
+    let _serial = serial_global_state();
+    settle();
+    let tmp = init_global_engine("format-change-retire.db");
+    let tiles = tmp.path().join("tiles");
+    let old = png(&tiles, (9, 300, 200));
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, b"old format").unwrap();
+    std::fs::write(tiles.join("version.txt"), "0").unwrap();
+
+    set_tiles_path(&tiles);
+    let served_after_open = old.exists();
+    wait_for_retired_removal(&tiles);
+    let swept_on = retired_sweep_thread(&tiles);
+    turn_the_heatmap_off();
+
+    assert!(
+        !served_after_open,
+        "an old-format tile was still at the path the map reads"
+    );
+    assert!(
+        matches!(swept_on, Some(thread) if thread != std::thread::current().id()),
+        "the old tiles were deleted on the calling thread, or never by a sweep"
+    );
+    assert!(!old.exists(), "the old tile was not deleted");
+}
+
+/// Wait until no retired folder is left under `tiles`.
+fn wait_for_retired_removal(tiles: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while std::fs::read_dir(tiles)
+        .unwrap()
+        .flatten()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with(RETIRED_PREFIX))
+    {
+        assert!(Instant::now() < deadline, "the retired tiles were never removed");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

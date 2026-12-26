@@ -26,7 +26,11 @@ pub(crate) async fn fetch_one_record_activity(
     let lane = Dispatch::from(Lane::Backfill);
     let body = match source.activity_body(activity_id, lane).await {
         Ok(body) => body,
-        Err(NetError::Http { status: 404, .. }) => return Ok(FetchedRecordActivity::Missing),
+        Err(NetError::Http {
+            status: 404 | 403, ..
+        }) => {
+            return Ok(FetchedRecordActivity::Missing);
+        }
         Err(error) => return Err(error),
     };
     let record: ActivityRecord = serde_json::from_str(&body)
@@ -39,7 +43,11 @@ pub(crate) async fn fetch_one_record_activity(
     }
     let streams = match source.streams(activity_id, "latlng,altitude", lane).await {
         Ok(streams) => streams,
-        Err(NetError::Http { status: 404, .. }) => return Ok(FetchedRecordActivity::Missing),
+        Err(NetError::Http {
+            status: 404 | 403, ..
+        }) => {
+            return Ok(FetchedRecordActivity::Missing);
+        }
         Err(error) => return Err(error),
     };
     if streams.latlng.is_empty() {
@@ -103,5 +111,33 @@ mod tests {
         assert_eq!(points[1].elevation, Some(401.0));
         detail.assert_calls(1);
         streams.assert_calls(1);
+    }
+
+    /// A 403 is the activity's own refusal: it ends the wait like a 404, so
+    /// the restore stops asking for it on every sync.
+    #[test]
+    fn test_a_403_on_the_streams_or_the_detail_is_missing_not_a_failure() {
+        for refused in ["/activity/held", "/activity/held/streams.json"] {
+            let server = MockServer::start();
+            server.mock(|when, then| {
+                when.method(GET).path("/activity/held");
+                then.status(200).json_body(json!({
+                    "id": "held", "type": "Ride",
+                    "start_date_local": "2024-01-01T10:00:00"
+                }));
+            });
+            server.mock(|when, then| {
+                when.method(GET).path(refused);
+                then.status(403);
+            });
+            let fetched = crate::runtime::block_on(fetch_one_record_activity(
+                &crate::net::intervals::IntervalsSession::new(transport(server.base_url()), "i1"),
+                "held",
+            ));
+            assert!(
+                matches!(fetched, Ok(FetchedRecordActivity::Missing)),
+                "{refused}"
+            );
+        }
     }
 }

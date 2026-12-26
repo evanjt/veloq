@@ -247,10 +247,10 @@ const OWED_RIDE: &str = "o";
 /// to intervals.icu that no recording names, read from the ride's body.
 ///
 /// A ride the phone did not record is owed through its `ride_uploads` row
-/// alone: a live Garmin holder, a body and an upload the target has not read
-/// back. Its bytes are its kept original, so it reads as kind `garmin`, with
-/// the file name its staged copy takes. It stops being listed once the target
-/// has confirmed the upload.
+/// alone: a live Garmin holder or a kept original, a body and an upload the
+/// target has not read back. Its bytes are its kept original, so it reads as
+/// kind `garmin`, with the file name its staged copy takes. It stops being
+/// listed once the target has confirmed the upload.
 fn listed_rows() -> String {
     format!(
         "(SELECT id, kind, fit_path, streams_path, activity_type, name, start_time,
@@ -277,9 +277,11 @@ fn listed_rows() -> String {
             AND {OWED_RIDE}.rowid = (SELECT MIN(x.rowid) FROM ride_uploads x
                                      WHERE x.activity_id = {OWED_RIDE}.activity_id
                                        AND x.target = '{target}' AND x.confirmed_at IS NULL)
-            AND EXISTS (SELECT 1 FROM ride_sources g
-                        WHERE g.activity_id = {OWED_RIDE}.activity_id AND g.kind = 'garmin'
-                          AND g.gone_at IS NULL)
+            AND (EXISTS (SELECT 1 FROM ride_sources g
+                         WHERE g.activity_id = {OWED_RIDE}.activity_id AND g.kind = 'garmin'
+                           AND g.gone_at IS NULL)
+                 OR EXISTS (SELECT 1 FROM ride_originals k
+                            WHERE k.activity_id = {OWED_RIDE}.activity_id))
             AND NOT EXISTS (SELECT 1 FROM recordings n
                             WHERE {named} = {OWED_RIDE}.activity_id))",
         dir = crate::net::upload_recording::RECORDINGS_DIR,
@@ -661,6 +663,31 @@ impl PersistentEngine {
             .collect()
     }
 
+    /// The id the upload list holds the ride `id` under, for an upload the
+    /// athlete asked for. The ride's page names its activity, which a
+    /// recording may name under its own id. A ride no recording names is
+    /// queued for `athlete` from its kept original when intervals.icu no
+    /// longer holds it, as [`ride_uploads::reoffer`] allows.
+    pub fn ride_asked_for(&self, id: &str, athlete: &str) -> SqlResult<String> {
+        let recording: Option<String> = self
+            .db
+            .query_row(
+                &format!(
+                    "SELECT r.id FROM recordings r WHERE r.id = ?1 OR {} = ?1
+                     ORDER BY r.id = ?1 DESC, r.id LIMIT 1",
+                    ride_key_sql("r")
+                ),
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(recording) = recording {
+            return Ok(recording);
+        }
+        ride_uploads::reoffer(&self.db, id, athlete)?;
+        Ok(id.to_string())
+    }
+
     /// One recording as its upload sends it: `athlete_id` names the account
     /// the upload goes to.
     pub fn get_recording_as_sent(&self, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
@@ -694,6 +721,24 @@ impl PersistentEngine {
             ride_uploads::set_effort_sent(&self.db, &key)?;
         }
         Ok(())
+    }
+
+    /// intervals.icu has the ride's planned-workout pairing. Idempotent, and a
+    /// no-op on an id nothing claims.
+    pub fn set_recording_paired_sent(&self, id: &str) -> SqlResult<()> {
+        if let Some(key) = upload_key_of(&self.db, id)? {
+            ride_uploads::set_paired_sent(&self.db, &key)?;
+        }
+        Ok(())
+    }
+
+    /// Whether intervals.icu has the ride's planned-workout pairing. An id
+    /// nothing claims reads as not sent.
+    pub fn recording_pairing_sent(&self, id: &str) -> SqlResult<bool> {
+        match upload_key_of(&self.db, id)? {
+            Some(key) => ride_uploads::paired_sent(&self.db, &key),
+            None => Ok(false),
+        }
     }
 
     /// The engine key the recording was written under. The ride's upload row

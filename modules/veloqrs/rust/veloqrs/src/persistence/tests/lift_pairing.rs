@@ -1144,11 +1144,20 @@ fn what_the_athlete_wrote_on_the_phone_lift_follows_the_pair() {
     engine
         .db
         .execute(
-            "INSERT INTO week_plan_lines (id, week_start, day, sport, text, recorded_activity_id, position)
-             VALUES ('l1', '2026-01-05', '2026-01-06', 'WeightTraining', 'Squats', ?1, 0)",
-            [PHONE],
+            "INSERT INTO week_plan_lines (id, week_start, day, sport, text, position)
+             VALUES ('l1', '2026-01-05', '2026-01-06', 'WeightTraining', 'Squats', 0)",
+            [],
         )
         .unwrap();
+    crate::persistence::week_plan::apply(
+        &engine.db,
+        crate::persistence::week_plan::WeekPlanCommand::Record {
+            id: "l1".into(),
+            activity_id: PHONE.into(),
+        },
+        1,
+    )
+    .unwrap();
 
     engine.pair_lift(PHONE, WATCH).unwrap();
 
@@ -1169,7 +1178,7 @@ fn what_the_athlete_wrote_on_the_phone_lift_follows_the_pair() {
     let recorded: Option<String> = engine
         .db
         .query_row(
-            "SELECT recorded_activity_id FROM week_plan_lines WHERE id = 'l1'",
+            "SELECT activity_id FROM plan_pairs WHERE owner = 'athlete' AND entry = 'l1'",
             [],
             |r| r.get(0),
         )
@@ -1203,7 +1212,7 @@ fn what_the_athlete_wrote_on_the_phone_lift_follows_the_pair() {
     let recorded: Option<String> = engine
         .db
         .query_row(
-            "SELECT recorded_activity_id FROM week_plan_lines WHERE id = 'l1'",
+            "SELECT activity_id FROM plan_pairs WHERE owner = 'athlete' AND entry = 'l1'",
             [],
             |r| r.get(0),
         )

@@ -15,7 +15,7 @@
  * a host of its own, and only the most recently mounted host draws the notice. `scripts/run-guards.mjs` refuses a `Snackbar` import from react-native-paper anywhere else.
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { Snackbar } from 'react-native-paper';
 
@@ -135,7 +135,7 @@ export function hideNotice(id: number): void {
 
 export function NoticeHost() {
   const notice = useSyncExternalStore(subscribe, getCurrent, getCurrent);
-  const token = useRef({}).current;
+  const [token] = useState(() => ({}));
   useEffect(() => registerHost(token), [token]);
   const top = useSyncExternalStore(subscribeHosts, topHost, topHost);
   const active = top === token;

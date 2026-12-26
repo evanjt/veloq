@@ -556,7 +556,7 @@ impl SyncManager {
         &self,
         activity_id: String,
     ) -> crate::net::garmin_swap::FfiSwapResult {
-        swap_off_thread(activity_id, crate::net::garmin_swap::replace).await
+        swap_recorded(activity_id, crate::net::garmin_swap::SwapHow::Asked).await
     }
 
     /// Put the file intervals.icu held before the swap back.
@@ -564,8 +564,9 @@ impl SyncManager {
         &self,
         activity_id: String,
     ) -> crate::net::garmin_swap::FfiSwapResult {
-        swap_off_thread(activity_id, crate::net::garmin_swap::undo).await
+        swap_recorded(activity_id, crate::net::garmin_swap::SwapHow::Undo).await
     }
+
 
     /// Start a sync. Returns instantly, naming whether the job started and, if
     /// not, whether asking again later would. Work runs on the shared runtime;

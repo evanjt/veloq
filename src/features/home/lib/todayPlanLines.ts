@@ -14,7 +14,7 @@ export function isDoableLine(line: FfiWeekPlanLine): boolean {
   return line.kind === FfiWeekPlanKind.Session || line.kind === FfiWeekPlanKind.Race;
 }
 
-/** Whether a recording has been made from a line of the week plan, so the line is done. */
+/** Whether an activity answered a line of the week plan, so the line is done. */
 export function isAnsweredLine(line: FfiWeekPlanLine): boolean {
-  return line.recordedActivityId != null;
+  return line.activityIds.length > 0;
 }

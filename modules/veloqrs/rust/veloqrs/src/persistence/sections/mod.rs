@@ -1593,19 +1593,20 @@ mod tests {
     }
 
     /// Scenario: an eviction names ids in each combination of processed and
-    /// folded into the evidence cache, as the ingest path does for new adds.
-    /// Expected behaviour: the cache drops when any id was processed or
-    /// folded, and stays warm for ids in neither or for an empty list.
+    /// folded into the evidence cache, as the ingest path does for new adds,
+    /// beside a bystander the cache also folded.
+    /// Expected behaviour: the cache is kept every time, the bystander still
+    /// folded, and an evicted id is no longer folded.
     #[test]
-    fn eviction_drops_the_evidence_cache_only_for_ids_it_holds() {
-        let cases: [(&str, &[&str], bool, bool, bool); 5] = [
-            ("processed and folded", &["a"], true, true, false),
-            ("folded, not processed", &["a"], false, true, false),
-            ("processed, not folded", &["a"], true, false, false),
-            ("neither", &["a"], false, false, true),
-            ("empty list", &[], true, true, true),
+    fn eviction_takes_out_of_the_evidence_cache_only_the_ids_it_names() {
+        let cases: [(&str, &[&str], bool, bool); 5] = [
+            ("processed and folded", &["a"], true, true),
+            ("folded, not processed", &["a"], false, true),
+            ("processed, not folded", &["a"], true, false),
+            ("neither", &["a"], false, false),
+            ("empty list", &[], true, true),
         ];
-        for (name, ids, processed, folded, kept) in cases {
+        for (name, ids, processed, folded) in cases {
             let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
             if processed {
                 engine
@@ -1617,14 +1618,197 @@ mod tests {
             if folded {
                 std::sync::Arc::make_mut(&mut engine.cache_folded_ids).insert("a".to_string());
             }
-            // A bystander folded id proves the cache is kept, not just empty.
             std::sync::Arc::make_mut(&mut engine.cache_folded_ids).insert("other".to_string());
             let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
             engine.evict_processed_activity_ids(&ids);
-            let kept_now = engine.evidence_cache_folded_count() > 0;
-            assert_eq!(kept_now, kept, "{name}");
+            let (_, folded_now) = engine.evidence_cache();
+            assert!(folded_now.contains("other"), "{name}: the bystander stays");
+            assert_eq!(
+                folded_now.contains("a"),
+                folded && ids.is_empty(),
+                "{name}: an evicted id is no longer folded"
+            );
         }
     }
+
+    /// One sync's detect and apply, the cache adopted as the poll path does.
+    fn detect_and_apply(engine: &mut crate::persistence::PersistentEngine) {
+        let handle = engine.detect_sections_background();
+        let (main, cache) = handle.recv_state_with_cache();
+        let (sections, processed) = match main {
+            crate::persistence::WorkerPoll::Ready(v) => v,
+            _ => panic!("the detection worker did not answer"),
+        };
+        engine
+            .apply_sections_with_cache(sections, cache)
+            .expect("apply");
+        engine
+            .save_processed_activity_ids(&processed)
+            .expect("save processed");
+    }
+
+    const WEST: [&str; 3] = ["west-1", "west-2", "west-3"];
+    const EAST: [&str; 3] = ["east-1", "east-2", "east-3"];
+
+    /// Three rides on each of two grounds about 130 km apart, stored and
+    /// detected once.
+    fn two_grounds(dir: &tempfile::TempDir) -> crate::persistence::PersistentEngine {
+        let mut engine = crate::persistence::PersistentEngine::new(
+            dir.path().join("two-grounds.db").to_str().unwrap(),
+        )
+        .expect("engine");
+        let line = |lat: f64, lng: f64| -> Vec<tracematch::GpsPoint> {
+            (0..200)
+                .map(|i| tracematch::GpsPoint::new(lat + f64::from(i) * 0.000_1, lng))
+                .collect()
+        };
+        for (day, (id, track)) in WEST
+            .iter()
+            .map(|id| (*id, line(46.0, 7.0)))
+            .chain(EAST.iter().map(|id| (*id, line(47.0, 8.5))))
+            .enumerate()
+        {
+            engine
+                .add_activity(id.to_string(), track, "Ride".to_string())
+                .expect("add_activity");
+            engine
+                .update_activity_metadata(
+                    id,
+                    Some(1_767_225_600 + day as i64 * 30 * 86_400),
+                    None,
+                    None,
+                    None,
+                )
+                .expect("update_activity_metadata");
+        }
+        detect_and_apply(&mut engine);
+        assert_eq!(engine.evidence_cache_folded_count(), 6);
+        assert_eq!(engine.evidence_cache_dirty_clusters(), 0);
+        engine
+    }
+
+    /// Scenario: a detect folds two grounds about 130 km apart, three rides
+    /// on each, then one ride on the first ground is removed.
+    /// Expected behaviour: the second ground's rides are still folded, the
+    /// first ground owes a cut, and the next detect plans only the two rides
+    /// left there; once it has run the cache folds the five rides left and
+    /// owes nothing.
+    #[test]
+    fn removing_one_ride_keeps_the_other_ground_folded() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let mut engine = two_grounds(&dir);
+
+        engine.remove_activity("west-1").expect("remove_activity");
+
+        let (_, folded) = engine.evidence_cache();
+        for id in EAST.iter().chain(&WEST[1..]) {
+            assert!(folded.contains(*id), "{id} is still folded");
+        }
+        assert!(!folded.contains("west-1"), "the removed ride is not");
+        assert!(
+            engine.evidence_cache_dirty_clusters() > 0,
+            "the ground it left owes a cut"
+        );
+        assert!(engine.detection_owed(), "the removal owes a detect");
+
+        let pool = engine.detect_pool_ids();
+        let (cache, folded) = engine.evidence_cache();
+        let plan = super::detection::plan_pool(
+            &pool,
+            folded,
+            cache,
+            &std::collections::HashMap::new(),
+            &tracematch::SectionConfig::default(),
+        );
+        assert_eq!(
+            plan,
+            Some(vec!["west-2".to_string(), "west-3".to_string()]),
+            "the next detect reads only the rides left on the ground that owes a cut"
+        );
+
+        detect_and_apply(&mut engine);
+        assert_eq!(engine.evidence_cache_folded_count(), 5);
+        assert_eq!(engine.evidence_cache_dirty_clusters(), 0);
+        assert!(!engine.detection_owed());
+    }
+
+    /// Scenario: every ride on one of two detected grounds is removed, with
+    /// no detect between the removals.
+    /// Expected behaviour: the emptied ground still owes a cut, the next
+    /// detect plans no track at all yet still runs, and after it no section
+    /// stands on that ground while the other ground keeps its sections.
+    #[test]
+    fn removing_a_whole_ground_takes_its_sections_out_reading_no_track() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let mut engine = two_grounds(&dir);
+        let on = |engine: &crate::persistence::PersistentEngine, ground: &[&str]| {
+            engine
+                .get_sections()
+                .iter()
+                .filter(|s| !s.is_user_defined)
+                .filter(|s| {
+                    s.activity_ids
+                        .iter()
+                        .any(|id| ground.contains(&id.as_str()))
+                })
+                .count()
+        };
+        assert!(on(&engine, &WEST) > 0, "the west ground holds a section");
+        let east_sections = on(&engine, &EAST);
+        assert!(east_sections > 0, "so does the east");
+
+        for id in WEST {
+            engine.remove_activity(id).expect("remove_activity");
+        }
+        assert!(
+            engine.evidence_cache_dirty_clusters() > 0,
+            "the emptied ground owes a cut"
+        );
+        let pool = engine.detect_pool_ids();
+        let (cache, folded) = engine.evidence_cache();
+        let plan = super::detection::plan_pool(
+            &pool,
+            folded,
+            cache,
+            &std::collections::HashMap::new(),
+            &tracematch::SectionConfig::default(),
+        );
+        assert_eq!(plan, Some(Vec::new()), "no track is left to read");
+
+        detect_and_apply(&mut engine);
+        assert_eq!(engine.evidence_cache_dirty_clusters(), 0);
+        assert_eq!(engine.evidence_cache_folded_count(), 3);
+        let standing: Vec<&str> = engine
+            .get_sections()
+            .iter()
+            .filter(|s| !s.is_user_defined)
+            .flat_map(|s| s.activity_ids.iter().map(String::as_str))
+            .collect();
+        assert!(
+            standing.iter().all(|id| EAST.contains(id)),
+            "no section names a removed ride: {standing:?}"
+        );
+        assert_eq!(
+            on(&engine, &EAST),
+            east_sections,
+            "the east keeps its sections"
+        );
+        assert!(!engine.detection_owed());
+    }
+}
+
+/// What [`PersistentEngine::write_eviction`] wrote, for
+/// [`PersistentEngine::publish_eviction`] to put in memory after the commit.
+pub(crate) struct Eviction {
+    ids: Vec<String>,
+    /// The ids the evidence cache had folded and no longer holds.
+    taken: Vec<String>,
+    /// The evidence cache and its folded shadow with the evicted ids taken
+    /// out, and whether the stored row holds them; `None` when the cache
+    /// folded none of the ids.
+    cache: Option<(Arc<crate::SectionEvidenceCache>, Arc<HashSet<String>>, bool)>,
 }
 
 /// Every traversal of a section line by one activity, counted the way

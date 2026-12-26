@@ -1,5 +1,6 @@
 {
   "da": {
+    "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
@@ -334,7 +335,8 @@
     "exerciseLabels.power_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.rollout": "Gym exercise name used as written in English.",
     "exerciseLabels.flip": "Gym exercise name used as written in English.",
-    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
+    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
+    "activity.places.changes.figure.distance": "Distance is the same word in this language."
   },
   "de-CH": {
     "notice.offline": "Offline is the same word in this language.",
@@ -581,6 +583,7 @@
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
   },
   "de-DE": {
+    "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
@@ -1187,6 +1190,7 @@
     "stats.vsSpan": "The abbreviation vs and a placeholder, the same in this language."
   },
   "es": {
+    "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
@@ -1378,6 +1382,7 @@
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
   },
   "fr": {
+    "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
@@ -1750,7 +1755,9 @@
     "exerciseLabels.flip": "Gym exercise name used as written in English.",
     "activity.places.part.cadence": "Cadence is the same word in French.",
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
-    "backgroundJobs.run.things.section": "The French word for section is spelled the same."
+    "backgroundJobs.run.things.section": "The French word for section is spelled the same.",
+    "activity.places.changes.figure.distance": "Distance is the same word in this language.",
+    "fitnessScreen.volume": "A word the language shares with English."
   },
   "it": {
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
@@ -2042,7 +2049,8 @@
     "exerciseLabels.power_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.rollout": "Gym exercise name used as written in English.",
     "exerciseLabels.flip": "Gym exercise name used as written in English.",
-    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
+    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
+    "fitnessScreen.volume": "A word the language shares with English."
   },
   "ja": {
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -2685,9 +2693,11 @@
     "exerciseLabels.flip": "Gym exercise name used as written in English.",
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
     "backgroundJobs.run.things.route": "The Dutch word for route is spelled the same.",
-    "backgroundJobs.run.things.import": "Import is the Dutch word too, here in its plural."
+    "backgroundJobs.run.things.import": "Import is the Dutch word too, here in its plural.",
+    "fitnessScreen.volume": "A word the language shares with English."
   },
   "pl": {
+    "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
@@ -3106,7 +3116,8 @@
     "narrow.climbTotal": "Total is the same word in this language.",
     "weekPlan.source": "intervals.icu is the service’s name, kept as written.",
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language.",
-    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
+    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
+    "fitnessScreen.volume": "A word the language shares with English."
   },
   "pt": {
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
@@ -3333,7 +3344,8 @@
     "exerciseLabels.power_pull": "Gym exercise name used as written in English.",
     "exerciseLabels.rollout": "Gym exercise name used as written in English.",
     "exerciseLabels.flip": "Gym exercise name used as written in English.",
-    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written."
+    "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
+    "fitnessScreen.volume": "A word the language shares with English."
   },
   "zh-Hans": {
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",

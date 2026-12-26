@@ -10,12 +10,14 @@
 use super::ride_parts::Part;
 
 /// The stored points. Raised by a change to the file decoder, to the
-/// preparation in `net/garmin/ingest.rs` or to the track codec.
-pub const TRACK: i64 = 2;
+/// preparation in `net/garmin/ingest.rs` or to the track codec. 3 leaves out a
+/// fix written at latitude 0, longitude 0.
+pub const TRACK: i64 = 3;
 
 /// The sample series. Raised by a change to the file decoder, to the
-/// preparation in `net/garmin/ingest.rs` or to the series codec.
-pub const SERIES: i64 = 2;
+/// preparation in `net/garmin/ingest.rs` or to the series codec. 3 keeps a
+/// TCX's own distance when some of its points lack one.
+pub const SERIES: i64 = 3;
 
 /// The laps or intervals. Raised by a change to the file decoder or to the
 /// preparation that reads laps from a source.
@@ -26,8 +28,10 @@ pub const LAPS: i64 = 3;
 pub const FIGURES: i64 = 5;
 
 /// The time in each zone. Raised by a change to how a ride is binned into
-/// zones or to the file decoder whose samples are binned.
-pub const ZONES: i64 = 3;
+/// zones, to the file decoder whose samples are binned, or to which threshold
+/// rows a file's figures leave behind, which the pass keeps again from the
+/// kept original.
+pub const ZONES: i64 = 4;
 
 /// The exercise sets. Raised by a change to how a source's sets are read.
 pub const STRENGTH: i64 = 1;

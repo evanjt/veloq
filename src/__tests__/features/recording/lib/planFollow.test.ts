@@ -24,13 +24,12 @@ import type { RecordingBackup } from '@/types';
 import {
   FfiAbsoluteUnits,
   FfiPlanLineKind,
-  FfiPlanOwner,
-  FfiPlannedCategory,
   FfiTargetMetric,
   type FfiPlanLine,
   type FfiPlannedEvent,
 } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
 
 jest.mock('expo-file-system/legacy', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-file-system/legacy', [
@@ -378,17 +377,8 @@ describe('planFollowRideRun', () => {
   });
 
   describe('followablePlan', () => {
-    const event = (lines: FfiPlanLine[]): FfiPlannedEvent => ({
-      id: 7,
-      owner: FfiPlanOwner.Source,
-      key: '7',
-      name: 'Track session',
-      day: '2026-01-02',
-      sport: 'Run',
-      category: FfiPlannedCategory.Workout,
-      lines,
-      bar: [],
-    });
+    const event = (lines: FfiPlanLine[]): FfiPlannedEvent =>
+      plannedEvent({ id: 7, name: 'Track session', day: '2026-01-02', sport: 'Run', lines });
 
     it('takes the engine lines in the shape a recording freezes', () => {
       const plan = followablePlan(
@@ -530,17 +520,8 @@ describe('strengthFollow', () => {
 
   describe('followablePlan', () => {
     const line = (text: string): FfiPlanLine => ({ kind: FfiPlanLineKind.Work, text, targets: [] });
-    const event = (id: number, lines: FfiPlanLine[]): FfiPlannedEvent => ({
-      id,
-      owner: FfiPlanOwner.Source,
-      key: String(id),
-      name: 'Legs',
-      day: '2026-01-02',
-      sport: 'WeightTraining',
-      category: FfiPlannedCategory.Workout,
-      lines,
-      bar: [],
-    });
+    const event = (id: number, lines: FfiPlanLine[]): FfiPlannedEvent =>
+      plannedEvent({ id, name: 'Legs', day: '2026-01-02', sport: 'WeightTraining', lines });
 
     it('finds the paired event and names it', () => {
       const plan = followablePlan([event(1, []), event(2, [line('Squats')])], 2);

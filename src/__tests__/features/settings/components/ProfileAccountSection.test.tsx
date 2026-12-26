@@ -225,6 +225,11 @@ describe('ProfileAccountSection', () => {
     }
   });
 
+  it('offers no Edit profile row, since the thresholds page is read-only', async () => {
+    await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
+    expect(screen.queryByTestId('settings-edit-profile-button')).toBeNull();
+  });
+
   it('wipes the demo library when leaving demo is confirmed', async () => {
     const clearCredentials = jest.fn(async () => {});
     useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, clearCredentials });

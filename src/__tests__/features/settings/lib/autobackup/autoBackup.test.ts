@@ -4060,6 +4060,12 @@ describe('icloudBackupCarrier', () => {
       expect(mockCloud.writes).toEqual([]);
     });
 
+    it('reads iCloud as available when the account answers after a first absent reply', async () => {
+      mockCloud.availability = [false, true];
+
+      expect(await icloudBackend.isAvailable()).toBe(true);
+    });
+
     it('keeps waiting for iCloud when the clock jumps past the wait in one tick, as a suspension does', async () => {
       jest.useFakeTimers();
       try {

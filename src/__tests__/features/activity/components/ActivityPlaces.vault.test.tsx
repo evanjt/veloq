@@ -3,11 +3,17 @@
  *
  * Expected behaviour: it says the two sources are linked as one activity, offers Unpair when the
  * pair can be parted and says why when it cannot, says intervals.icu lists it twice only with two
- * copies, and names no heart rate source when none was stamped.
+ * copies, and names no heart rate source when none was stamped. Its Changes group says none have
+ * been recorded when it has none, and names a figure's old and new values with its cause and day.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { FfiPlaceStatus, FfiSourceKind, type FfiActivityPlaces } from 'veloqrs';
+import {
+  FfiPlaceStatus,
+  FfiSourceKind,
+  type FfiActivityChange,
+  type FfiActivityPlaces,
+} from 'veloqrs';
 
 import { initialiseI18n } from '@/i18n';
 import { ActivityPlacesList } from '@/features/activity/components/ActivityPlaces';
@@ -29,7 +35,11 @@ jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/features/settings/light', () => ({ useGarminAccountShown: () => true }));
 jest.mock('@/shared/app/source/useSource', () => ({ useSource: () => null }));
 
-function liftPlaces(liftCanPart: boolean, copies: number): FfiActivityPlaces {
+function liftPlaces(
+  liftCanPart: boolean,
+  copies: number,
+  changes: FfiActivityChange[] = []
+): FfiActivityPlaces {
   return {
     summary: { heldAt: [FfiSourceKind.Intervals] },
     here: { originalFrom: FfiSourceKind.Phone, recordedHere: true, gave: ['strength'] },
@@ -48,6 +58,7 @@ function liftPlaces(liftCanPart: boolean, copies: number): FfiActivityPlaces {
     linkedSources: 2,
     garminUnresolved: false,
     liftCanPart,
+    changes,
   } as FfiActivityPlaces;
 }
 
@@ -78,5 +89,43 @@ describe('ActivityPlacesList', () => {
     expect(await screen.findByTestId('lift-cannot-unpair')).toBeTruthy();
     expect(screen.queryByTestId('lift-unpair')).toBeNull();
     expect(screen.getByText('On intervals.icu twice.')).toBeTruthy();
+  });
+
+  it('says no changes have been recorded, not that nothing ever changed', async () => {
+    mockPlaces.mockResolvedValue(liftPlaces(false, 1));
+    render(<ActivityPlacesList activityId="lift-1" onUnpaired={jest.fn()} />);
+
+    expect(await screen.findByText('No changes have been recorded.')).toBeTruthy();
+  });
+
+  it('lists a figure change with both values, its cause and its day, and a departure', async () => {
+    mockPlaces.mockResolvedValue(
+      liftPlaces(false, 1, [
+        {
+          day: 1_777_798_800,
+          event: 'left_source',
+          source: FfiSourceKind.Intervals,
+          cause: 'section_drawn_from',
+        },
+        {
+          day: 1_776_672_000,
+          event: 'figure_changed',
+          field: 'moving_time',
+          before: '2520',
+          after: '2280',
+          unit: 's',
+          cause: 'source_sent',
+        },
+      ] as FfiActivityChange[])
+    );
+    render(<ActivityPlacesList activityId="lift-1" onUnpaired={jest.fn()} />);
+
+    expect(
+      await screen.findByText('Left intervals.icu. Kept because a section is drawn from it.')
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Moving time 42:00, now 38:00. intervals.icu sent a new value.')
+    ).toBeTruthy();
+    expect(screen.queryByTestId('activity-changes-none')).toBeNull();
   });
 });

@@ -68,7 +68,10 @@ pub fn backup_screen_data_with(
     let scopes_hold_wellness = scopes.contains(&crate::persistence::tables::BackupScope::Wellness);
     // Packs are not sent while activity data is off, so nothing is owing.
     let sending_packs = scopes.contains(&crate::persistence::tables::BackupScope::Activity);
+    let export_trim = crate::persistence::export::PrivacyTrim::activity_state(conn)
+        .map_err(VeloqError::database)?;
     Ok(crate::FfiBackupScreenData {
+        export_trim,
         last_backup_at: status.last_backup_at,
         destinations: status.destinations,
         sealed: status.sealed,
@@ -118,6 +121,8 @@ pub fn backup_screen_data_with(
             crate::net::governor::backfill_allowance_now(),
             crate::net::governor::backfill_day_today(),
             crate::net::governor::GOVERNOR.catch_up_faster(crate::net::governor::GOVERNOR.now()),
+            crate::net::governor::originals_daily_limit()
+                .map_or((0, 0), |limit| (limit.per_day, limit.used)),
         )?,
     })
 }
@@ -125,13 +130,17 @@ pub fn backup_screen_data_with(
 /// What the library still has to download, under the backfill's allowance as
 /// the governor holds it: `allowance` is the one a later day draws against,
 /// `today` the figure today draws with what is drawn of it, and `faster`
-/// whether the athlete already asked for the install's own share. `None` while
-/// nothing is owed, so the page shows no section.
+/// whether the athlete already asked for the install's own share. `originals`
+/// is the original files' own day figure and what they have drawn of it: they
+/// draw a tenth of the backfill's share, so their days are counted at that pace
+/// and the longer of the two is shown. `None` while nothing is owed, so the page
+/// shows no section.
 pub(crate) fn catch_up_data_under(
     conn: &rusqlite::Connection,
     allowance: crate::net::governor::Allowance,
     today: (Option<u32>, u32),
     faster: bool,
+    originals: (u32, u32),
 ) -> Result<Option<crate::FfiCatchUp>, crate::error::VeloqError> {
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let cover = crate::net::stream_backfill::owed_cover(conn).map_err(database)?;
@@ -145,17 +154,26 @@ pub(crate) fn catch_up_data_under(
     let owed = narrow(cover.covered);
     let left_today = crate::net::governor::share_left(today.0, today.1).unwrap_or_default();
     let shipped = crate::net::governor::BACKFILL_ALLOWANCE.per_day;
+    let series_days = crate::net::governor::days_to_draw(cover.series, allowance, left_today);
+    let original_days = crate::net::governor::days_to_draw(
+        cover.originals,
+        crate::net::governor::Allowance {
+            per_fifteen_minutes: None,
+            per_day: (originals.0 > 0).then_some(originals.0),
+        },
+        originals.0.saturating_sub(originals.1),
+    );
     Ok(Some(crate::FfiCatchUp {
         total,
         owed,
         lossless_percent: narrow(u64::from(total - owed) * 100 / u64::from(total)),
         bytes: bytes as f64,
-        per_day: allowance.per_day,
-        days_left: crate::net::governor::days_to_draw(
-            cover.series + cover.originals,
-            allowance,
-            left_today,
-        ),
+        per_day: if cover.series == 0 && cover.originals > 0 && originals.0 > 0 {
+            Some(originals.0)
+        } else {
+            allowance.per_day
+        },
+        days_left: series_days.max(original_days),
         can_go_faster: !faster
             && allowance
                 .per_day
@@ -684,7 +702,11 @@ pub(crate) fn jobs_list_data_under(
     let (share_today, drawn_today) = crate::net::governor::backfill_day_today();
     let left_today = crate::net::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let allowance = crate::net::governor::backfill_allowance_now();
-    let rows = job_rows(live, &owed, &runs);
+    let mut rows = job_rows(live, &owed, &runs);
+    // The health read has a row only while a health store is connected.
+    if !health_store_connected(conn).map_err(database)? {
+        rows.retain(|row| row.job != crate::persistence::job_runs::BackgroundJob::HealthRead);
+    }
     let recent = crate::persistence::job_runs::job_run_history_that_changed(conn, RECENT_RUNS)
         .map_err(database)?;
     Ok(crate::FfiJobsListData {
@@ -694,6 +716,16 @@ pub(crate) fn jobs_list_data_under(
         daily_limit: live.daily_limit,
         staged_history: staged_history_read(conn, allowance, left_today),
     })
+}
+
+/// Whether a phone health store is a connected source of the library.
+fn health_store_connected(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM library_sources
+         WHERE kind IN ('health_connect', 'apple_health') AND removed_at IS NULL)",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// The staged cut's history progress with the days the tracks still owed take

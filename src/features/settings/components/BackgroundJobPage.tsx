@@ -47,9 +47,9 @@ import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
 import { quarantineLossText } from '../lib/backup/quarantineNotice';
+import { sendOwedAgain } from '../lib/autobackup/autoBackup';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
 import { runSettingCommand } from '@/shared/storage/settingsStorage';
-import { performBackup } from '../lib/autobackup';
 import { destinationNames } from '../lib/backup/destinationNames';
 import { JobControls } from './JobControls';
 import { openGarminConnector } from '../lib/openGarminConnector';
@@ -143,7 +143,7 @@ function Progress({ detail, title }: { detail: FfiJobDetail; title: string }) {
   );
 }
 
-function Limits({ detail }: { detail: FfiJobDetail }) {
+function Limits({ detail, waitShown }: { detail: FfiJobDetail; waitShown: boolean }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
@@ -173,7 +173,7 @@ function Limits({ detail }: { detail: FfiJobDetail }) {
             </Text>
           </View>
         ) : null}
-        {holdCause !== undefined && holdUntilMs !== undefined ? (
+        {!waitShown && holdCause !== undefined && holdUntilMs !== undefined ? (
           <Text style={[styles.detail, secondary]} testID="background-job-hold">
             {t(holdKey(holdCause), { time: formatClockOrDate(holdUntilMs) })}
           </Text>
@@ -247,7 +247,8 @@ export function BackgroundJobErrors({
 
 /**
  * The backup's destinations as the engine lists them: each sent with its time,
- * or owed with its date and a Send again that retries what is owed.
+ * or owed with its date and a Send again that retries the owed destinations
+ * only, so one that took its copy is not sent another.
  */
 function BackupDestinations({
   destinations,
@@ -413,6 +414,26 @@ function RunRow({
 }
 
 /**
+ * The one wait the page says, under the title. The original files draw on their own share, so a
+ * wait with some of it left means other activity data used the day's requests.
+ */
+function pageWaitLine(t: TFunction, detail: FfiJobDetail): string | null {
+  const { row, limits } = detail;
+  if (row.waitsOn.tag === FfiJobWait_Tags.AnotherJob) return null;
+  const share = limits.dailyShare;
+  const othersUsedIt =
+    row.job === 'originalFiles' &&
+    row.waitsOn.tag === FfiJobWait_Tags.DailyShare &&
+    share !== undefined &&
+    share.used < share.perDay;
+  const until = row.untilMs ?? share?.resetsAtMs;
+  if (othersUsedIt && until !== undefined) {
+    return t('backgroundJobs.row.waitDailyShareOthers', { time: formatClockOrDate(until) });
+  }
+  return waitLine(t, row, share);
+}
+
+/**
  * What the job's read says beyond its row: the line naming what it waits on,
  * the bytes a stream download owes, the Garmin pull's state and whether route
  * matching holds the elevation download.
@@ -424,8 +445,7 @@ function Facts({ job, detail }: { job: string; detail: FfiJobDetail }) {
   const { row, owedBytes, garminPull, routeMatchingOff, limits } = detail;
   const garminShown = useGarminAccountShown();
 
-  const wait =
-    row.waitsOn.tag === FfiJobWait_Tags.AnotherJob ? null : waitLine(t, row, limits.dailyShare);
+  const wait = pageWaitLine(t, detail);
   const owed =
     job === 'streamBackfill' && row.owed > 0
       ? owedBytes !== undefined && owedBytes > 0
@@ -615,12 +635,14 @@ export function BackgroundJobPage({ job }: { job: string }) {
           <BackupDestinations
             destinations={detail.backupDestinations}
             onSendAgain={() => {
-              void performBackup(true).finally(reread);
+              void sendOwedAgain().finally(reread);
             }}
           />
         ) : null}
         {showProgress && detail ? <Progress detail={detail} title={title} /> : null}
-        {showLimits && detail ? <Limits detail={detail} /> : null}
+        {showLimits && detail ? (
+          <Limits detail={detail} waitShown={pageWaitLine(t, detail) !== null} />
+        ) : null}
         {detail && detail.failures.length > 0 ? (
           <BackgroundJobErrors job={job} failures={detail.failures} />
         ) : null}

@@ -1228,7 +1228,8 @@ function theRoleComesFromTheSport(logger as Logger) as Boolean {
     Test.assertEqual(Lift.ROLE_LIFT, Lift.role(62, null));
     Test.assertEqual(Lift.ROLE_LIFT, Lift.role(null, null));
     Test.assertEqual(Lift.ROLE_NONE, Lift.role(Activity.SPORT_SWIMMING, null));
-    Test.assertEqual(Lift.ROLE_NONE, Lift.role(Activity.SPORT_CYCLING, null));
+    Test.assertEqual(Lift.ROLE_SECTIONS, Lift.role(Activity.SPORT_CYCLING, null));
+    Test.assertEqual(Lift.ROLE_NONE, Lift.role(Activity.SPORT_HIKING, null));
     Test.assertEqual("lift", Lift.roleName(Lift.ROLE_LIFT));
     Test.assertEqual("sections", Lift.roleName(Lift.ROLE_SECTIONS));
     Test.assertEqual("none", Lift.roleName(Lift.ROLE_NONE));
@@ -1477,5 +1478,94 @@ function aSectionWithNoBestGivesNoGapOnTheLineOrAtTheFinish(logger as Logger) as
     Test.assert(done["last"] == null);
     Test.assert(about(done["frac"], 1.0, 0.001));
     Test.assert(about(on["frac"], 0.5, 0.1));
+    return true;
+}
+
+// The field buzzes when a place takes the watch from working into a rest, and reads that from the
+// rest flag before and after. A resend finds the rest already running.
+(:test)
+function aPlaceThatStartsARestIsTheOnlyOneThatChangesTheRestFlag(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    var place = { "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 500,
+        "q" => 1, "p" => 4, "e" => 1, "s" => 0, "rest" => 1, "rs" => 480, "r" => 90, "left" => 70 };
+    Test.assert(!lift.resting);
+    Test.assert(lift.takePlace(place));
+    Test.assert(lift.resting);
+    var wasResting = lift.resting;
+    lift.takePlace(place);
+    Test.assert(wasResting && lift.resting);
+    return true;
+}
+
+(:test)
+function aTimedRestKeepsCountingPastZeroAndNamesTheButton(logger as Logger) as Boolean {
+    var face = new Face();
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    lift.takePlace({ "k" => "place", "v" => 1, "id" => "lift-1", "rev" => 1, "at" => 500,
+        "q" => 1, "p" => 4, "e" => 1, "s" => 0, "rest" => 1, "rs" => 480, "r" => 90, "left" => 70 });
+    Test.assertEqual(lift.restEnd, 570);
+    Test.assertEqual(face.restClock(lift, 560), "0:10");
+    Test.assertEqual(lift.restOver(560), 0);
+    Test.assertEqual(lift.restOver(575), 5);
+    Test.assertEqual(face.restClock(lift, 575), "+0:05");
+    Test.assert(!hasRow(face.restRows(lift, 560), face.text(Rez.Strings.LapStarts), ""));
+    Test.assert(hasRow(face.restRows(lift, 575), face.text(Rez.Strings.LapStarts), ""));
+    return true;
+}
+
+(:test)
+function oneExerciseShowsOneCountAndSeveralShowTheCountInWords(logger as Logger) as Boolean {
+    var face = new Face();
+    var single = liftWith([wireRow(0, 0, "Squat", "", "5 × 60 kg", 60, 1, 3, "", []),
+        wireRow(0, 1, "Squat", "", "5 × 60 kg", 60, 2, 3, "", []),
+        wireRow(0, 2, "Squat", "", "5 × 60 kg", 60, 3, 3, "", [])]);
+    single.forward(100, 0);
+    single.forward(200, 0);
+    Test.assertEqual(single.exercises(), 1);
+    Test.assertEqual(face.countRows(single).size(), 0);
+    Test.assertEqual(face.setLine(single).find("/"), null);
+    var many = fourthOfTwelve();
+    Test.assertEqual(many.exercises(), 12);
+    var rows = face.countRows(many);
+    Test.assertEqual(rows.size(), 1);
+    Test.assertEqual((rows[0] as Array)[0], "3 of 12 done");
+    Test.assertEqual(face.setLine(many).find("/"), null);
+    return true;
+}
+
+// Every line a waiting or ended screen can draw fits whole in the face's chord on this product, in
+// the language the simulator runs, at the heights the screen puts them.
+(:test)
+function everyWaitingAndEndedLineFitsItsPlaceUncut(logger as Logger) as Boolean {
+    var settings = System.getDeviceSettings();
+    var size = settings.screenWidth < settings.screenHeight ? settings.screenWidth : settings.screenHeight;
+    var face = new Face();
+    face.mSize = size;
+    face.mPen = size / 40 < 4 ? 4 : size / 40;
+    var dc = (Graphics.createBufferedBitmap({ :width => size, :height => size }).get() as BufferedBitmap).getDc();
+    var measure = new DcMeasure(dc);
+    var main = [Rez.Strings.Waiting, Rez.Strings.Over, Rez.Strings.PhoneAway, Rez.Strings.OpenVeloq,
+        Rez.Strings.Starting, Rez.Strings.NoAnswer, Rez.Strings.UpdateField, Rez.Strings.NoSets];
+    var hints = [Rez.Strings.WaitingHint, Rez.Strings.PhoneAwayHint, Rez.Strings.NoAnswerHint,
+        Rez.Strings.UpdateFieldHint, Rez.Strings.SaveHint];
+    for (var i = 0; i < main.size(); i++) {
+        var fonts = [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY];
+        var value = face.text(main[i] as ResourceId);
+        var y = (size * 0.44).toNumber();
+        var shown = Face.fitWhole(measure, value, fonts, face.roomAt(dc, y, fonts[0]));
+        Test.assertMessage(value.equals(shown[0]), "line " + i + " cut to " + shown[0]);
+    }
+    var done = face.text(Rez.Strings.AllDone);
+    var finish = Face.fitWhole(measure, done, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY],
+        face.roomAt(dc, (size * 0.27).toNumber(), Graphics.FONT_SMALL));
+    Test.assertMessage(done.equals(finish[0]), "finish cut to " + finish[0]);
+    for (var i = 0; i < hints.size(); i++) {
+        var fonts = [Graphics.FONT_XTINY];
+        var value = face.text(hints[i] as ResourceId);
+        var y = (size * 0.6).toNumber();
+        var shown = Face.fitWhole(measure, value, fonts, face.roomAt(dc, y, fonts[0]));
+        Test.assertMessage(value.equals(shown[0]), "hint " + i + " cut to " + shown[0]);
+    }
     return true;
 }

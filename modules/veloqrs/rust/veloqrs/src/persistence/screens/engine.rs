@@ -368,15 +368,23 @@ impl crate::persistence::PersistentEngine {
     /// `heatmap_tiles_path` is the path when the athlete has heatmap tiles on
     /// and `None` when they do not, and the engine's copy goes with a clear or
     /// a reopen, which is why launch sets it every time.
+    ///
+    /// `held_ids` are the activity ids the phone keeps pictures and saved
+    /// cameras for. The stats name the ones no stored activity has, so a
+    /// removal made while the app was closed is swept without handing every
+    /// stored id across the boundary.
     pub fn launch_data(
         &mut self,
         heatmap_tiles_path: Option<String>,
+        held_ids: &[String],
     ) -> Result<crate::persistence::PersistentEngineStats, crate::error::VeloqError> {
         match heatmap_tiles_path {
             Some(path) => self.set_heatmap_tiles_path(path),
             None => self.clear_heatmap_tiles_path(),
         }
-        self.stats()
+        let mut stats = self.stats()?;
+        stats.unstored_candidate_ids = crate::persistence::ids_not_stored(&self.db, held_ids)?;
+        Ok(stats)
     }
 
     /// Everything the home-screen widget snapshot is composed from.

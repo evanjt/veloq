@@ -501,6 +501,7 @@ describe('connectPageLibrary', () => {
         lastRun: null,
         controls: [],
         notStoppable: false,
+        quiet: false,
         failedActivities: 0,
         failedDestinations: [],
         ...over,

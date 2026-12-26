@@ -18,6 +18,7 @@ import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
 import { ActivityPlacesRow } from './ActivityPlaces';
 import { ActivityNotificationClaim } from './ActivityNotificationClaim';
+import { useActivityLayoutEditor } from '../hooks/useActivityLayoutEditor';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
 import {
@@ -87,15 +88,12 @@ import { Row } from '@/shared/ui/Row';
 import { ChartCardSlotProvider, OfferedAction, useOfferedSlot } from '@/shared/ui/chartCardSlot';
 import { useHeroScrollProps } from '@/shared/ui/heroScroll';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
-import { openLayoutSheet, saveScreenLayout } from '@/shared/app/layoutSheet';
+import { saveScreenLayout } from '@/shared/app/layoutSheet';
 import { sheetSurface } from '@/shared/app/screenHeaders';
-import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import {
   ACTIVITY_LAYOUT_SCREEN,
   activityCardShown,
-  activityLaneLabels,
   chosenLanes,
-  editableActivityBlocks,
   hiddenCards,
   inLaneOrder,
   layoutWithLanes,
@@ -433,20 +431,10 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   }, [sport, hasPowerZones, hasHrZones, hrZones, powerZones, t]);
   const showStats = activityCardShown(layoutBlocks, 'stats');
   const hiddenCount = hiddenCards(layoutBlocks);
-  const editLayout = useCallback(() => {
-    void openLayoutSheet({
-      screen: ACTIVITY_LAYOUT_SCREEN,
-      title: t('layout.editTitle'),
-      blocks: editableActivityBlocks(layoutBlocks),
-      labels: layoutBlockLabels(
-        ACTIVITY_LAYOUT_SCREEN,
-        t,
-        activityLaneLabels(effectiveChartConfigs, t)
-      ),
-    }).then((changed) => {
-      if (changed) onLayoutChanged?.();
-    });
-  }, [layoutBlocks, effectiveChartConfigs, t, onLayoutChanged]);
+  const openLayoutEditor = useActivityLayoutEditor({
+    configs: effectiveChartConfigs,
+    onChanged: onLayoutChanged,
+  });
 
   return (
     <>
@@ -735,7 +723,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 label={t('layout.hiddenEdit', { count: hiddenCount })}
                 variant="ghost"
                 size="sm"
-                onPress={editLayout}
+                onPress={() => void openLayoutEditor(layoutBlocks)}
                 style={styles.hiddenBlocks}
               />
             ) : null}

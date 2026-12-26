@@ -7,7 +7,7 @@ import { LogBox, AppState, Platform, View } from 'react-native';
 import { installGlobalCrashHandler, setCrashScreen } from '@/shared/debug/crashLog';
 import { ForcedRenderCrash } from '@/shared/debug/forcedRenderCrash';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, useSegments, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { PaperProvider } from 'react-native-paper';
@@ -25,6 +25,7 @@ import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
 import { useLockCovered, whenFrontUnlocked } from '@/shared/app/appLock';
 import { AppLockGate } from '@/composition/AppLockGate';
 import { refreshSampleWidgets } from '@/features/home';
+import { sweepUnstoredActivities } from '@/features/maps/light';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
 import {
   isHeatmapEnabled,
@@ -72,6 +73,7 @@ import {
   recordingOwnerId,
   resumeHeldRecordingForAthlete,
   RecordingReturnPill,
+  WatchLiftOffer,
   installRecordingSession,
   crashRideSource,
   followLiveLiftOnWatch,
@@ -128,6 +130,7 @@ import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { reconsiderFallback } from '@/shared/native/eventFallback';
+import { askBackgroundWatchSync } from '@/shared/native/garminWatch';
 import {
   runEngineInit,
   startEngineInitRun,
@@ -147,7 +150,7 @@ import { registerBackgroundNotificationTask } from '@/features/insights';
 // Registers each feature's sign-out, wipe and storage-size steps; nothing runs them before it loads.
 import '@/composition/lifecycleRegistrations';
 import { debug } from '@/shared/debug/debug';
-import { initialiseApp, retryStartupAreas } from '@/composition/launch';
+import { retryStartupAreas, startLaunch } from '@/composition/launch';
 // Evaluated at launch for its side effect: it holds the native splash, and a
 // lazily required module would only run when the splash is released.
 // eslint-disable-next-line import/no-duplicates
@@ -320,13 +323,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           // range opens from, in one call. These were separate round trips
           // through the binding before first paint, and each one a place a sync
           // page write could hold the launch behind the engine's write lock.
+          const launchInput = {
+            routeWord: i18n.t('routes.routeWord'),
+            sectionWord: i18n.t('routes.sectionWord'),
+            heatmapEnabled: isHeatmapEnabled(),
+          };
           let stats: ReturnType<typeof launch.launchData>;
           try {
-            stats = launch.launchData({
-              routeWord: i18n.t('routes.routeWord'),
-              sectionWord: i18n.t('routes.sectionWord'),
-              heatmapEnabled: isHeatmapEnabled(),
-            });
+            stats = launch.launchData(launchInput);
           } catch (error) {
             console.warn('[Engine] Launch data failed:', engineErrorTag(error) ?? error);
           }
@@ -368,6 +372,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           if (useAuthStore.getState().isDemoMode) {
             seedDemoEngine();
           } else {
+            // A library not yet filled stores nothing to compare with, and
+            // sweeping against it would drop a restored backup's cameras.
+            if (stats && stats.libraryCount > 0) {
+              void sweepUnstoredActivities(
+                (heldIds) =>
+                  launch.launchData({ ...launchInput, heldIds })?.unstoredCandidateIds ?? []
+              ).catch(() => {});
+            }
             // The count is read before the launch sync stores any, so an
             // empty library is offered a backup it can see.
             // libraryCount, not activityCount: indoor activities have no GPS row. An
@@ -494,7 +506,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // still query with yesterday's date, missing today's activities.
   const lastForegroundDateRef = useRef(formatLocalDate(new Date()));
 
-  const rollOverDay = () => {
+  const rollOverDay = useCallback(() => {
     const today = formatLocalDate(new Date());
     if (today !== lastForegroundDateRef.current) {
       lastForegroundDateRef.current = today;
@@ -502,15 +514,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         queryKey: queryKeys.activities.infinite.all,
       });
     }
-  };
+  }, []);
 
   // The runtime caches the zone offset, so it is read again before the day is.
-  const onZoneMayHaveMoved = () => {
+  const onZoneMayHaveMoved = useCallback(() => {
     resetTimezoneCache();
     rollOverDay();
-  };
+  }, [rollOverDay]);
 
-  useEffect(() => onSystemZoneChange(onZoneMayHaveMoved), []);
+  useEffect(() => onSystemZoneChange(onZoneMayHaveMoved), [onZoneMayHaveMoved]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -522,6 +534,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         onAppForeground();
         // A lift the watch can still change takes its link back once the app is in front.
         followLiveLiftOnWatch();
+        // The watch takes what it is still owed, by the sync that runs once Veloq closes.
+        if (Platform.OS === 'android') askBackgroundWatchSync();
         // Coming to front joins every linked room, so the fallback entry is done.
         joinLinkedRooms(() => void dismissLinkWakeNotifications());
         onZoneMayHaveMoved();
@@ -530,7 +544,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [onZoneMayHaveMoved]);
 
   useEffect(() => {
     if (isLoading) return undefined;
@@ -638,6 +652,10 @@ function RootStack({ children }: { children: React.ReactNode }) {
   );
 }
 
+// At module load, not in an effect: the effect waits on the first render under
+// the providers, which can be a frame or two later.
+const launched = startLaunch();
+
 export default function RootLayout() {
   const [appReady, setAppReady] = useState(false);
   const [startupError, setStartupError] = useState<StartupArea[] | null>(null);
@@ -652,10 +670,7 @@ export default function RootLayout() {
     let mounted = true;
     const initialise = async () => {
       try {
-        const areas = await initialiseApp().catch((error: unknown): StartupArea[] => {
-          console.warn('[AppInit] launch rejected:', error);
-          return ['other'];
-        });
+        const areas = await launched;
         if (!mounted) return;
         if (areas) setStartupError(areas);
       } finally {
@@ -764,6 +779,7 @@ export default function RootLayout() {
                     <BottomPillStack
                       pills={{
                         recording: <RecordingReturnPill />,
+                        watchLift: <WatchLiftOffer />,
                         tour: <TourReturnPill />,
                         trackFetch: <TrackFetchPill />,
                       }}

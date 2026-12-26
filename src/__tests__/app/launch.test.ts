@@ -6,7 +6,7 @@ import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { shareExistingFile } from '@/shared/native/shareFile';
 import { PREFERENCE_KEYS } from '@/shared/storage/migrateSettingsToSqlite';
 import { satelliteProviders } from '@/features/maps/components/mapStyles';
-import { initialiseApp, retryStartupAreas } from '@/composition/launch';
+import { initialiseApp, retryStartupAreas, startLaunch } from '@/composition/launch';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useLanguageStore } from '@/shared/app/LanguageStore';
 import { i18n } from '@/i18n';
@@ -417,6 +417,19 @@ describe('launch', () => {
         expect(mockEngine.initWithPath).toHaveBeenCalledTimes(1);
         expect(getItem).not.toHaveBeenCalled();
         expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      });
+
+      it('starts auth initialisation from startLaunch alone, once, with no render', async () => {
+        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
+        migratedLibrary();
+
+        const first = startLaunch();
+        const second = startLaunch();
+
+        expect(second).toBe(first);
+        await expect(first).resolves.toBeNull();
+        expect(useAuthStore.getState().isAuthenticated).toBe(true);
+        expect(mockEngine.initWithPath).toHaveBeenCalledTimes(1);
       });
 
       it('reads no setting while an upgrading open is still running', async () => {
@@ -1049,7 +1062,7 @@ describe('launchDataBundle', () => {
         heatmapEnabled: false,
       });
 
-      expect(mockNativeEngine.launchData).toHaveBeenCalledWith('Route', 'Section', undefined);
+      expect(mockNativeEngine.launchData).toHaveBeenCalledWith('Route', 'Section', undefined, []);
       expect(client.heatmapTilesPath).toBeNull();
     });
 

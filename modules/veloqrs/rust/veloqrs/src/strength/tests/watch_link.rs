@@ -1622,6 +1622,26 @@ fn a_file_set_that_starts_after_the_lift_finished_fills_nothing() {
     );
 }
 
+/// Scenario: a set the phone holds as done from a press that arrived late, so
+/// it has no length, and the file holds a 31 s set ending 9 s before the press.
+///
+/// Expected behaviour: the done set takes the file's length and keeps its reps
+/// and its done time. Nothing is filled from the file, so the count stays 0.
+#[test]
+fn a_done_set_with_no_length_takes_the_length_of_the_file_set_it_matches() {
+    let mut session = live(vec![exercise(ROW, vec![planned(8, 31.0)], 0)]);
+    session.complete_set(0, 0, None, T0 + 100).unwrap();
+    let file = vec![file_set(0, 60, 31.0)];
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 0);
+
+    let row = &session.exercises[0].sets[0];
+    assert_eq!(row.duration_secs, Some(31.0));
+    assert_eq!(row.reps, Some(8));
+    assert_eq!(row.done_at, Some(T0 + 100));
+    assert!(!row.from_watch_file);
+}
+
 fn hello(text: &str) -> Hello {
     read_hello(text).unwrap().expect("a hello")
 }

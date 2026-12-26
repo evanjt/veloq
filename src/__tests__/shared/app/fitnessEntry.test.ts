@@ -1,4 +1,5 @@
 import {
+  FITNESS_CHART_PLACEMENT,
   fitnessEntryFromParams,
   fitnessPlaceOf,
   fitnessTarget,
@@ -77,7 +78,14 @@ describe('fitnessEntry', () => {
 
   describe('fitnessPlaceOf', () => {
     it('lets a chart win over a place that does not draw it', () => {
-      expect(fitnessPlaceOf({ chart: 'ftp', place: 'calendar' })).toBe('trends');
+      expect(fitnessPlaceOf({ chart: 'ftp', place: 'calendar' })).toBe('performance');
+    });
+
+    it('opens the eFTP link on the performance page, where thresholds sit', () => {
+      expect(fitnessPlaceOf({ chart: 'ftp' })).toBe('performance');
+      expect(FITNESS_CHART_PLACEMENT.ftp).toEqual({ place: 'performance', sport: 'Cycling' });
+      expect(fitnessPlaceOf({ chart: 'week' })).toBe('calendar');
+      expect(fitnessPlaceOf({ chart: 'calendar' })).toBe('calendar');
     });
 
     it('opens on the named place when no chart is named', () => {

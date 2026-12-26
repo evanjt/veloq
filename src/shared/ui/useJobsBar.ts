@@ -33,7 +33,13 @@ export function useJobsBar(): JobsBarState {
 
   useEffect(() => {
     if (run === null) return undefined;
-    const at = jobsBarNextChange(run, Date.now(), reduceMotion);
+    const current = Date.now();
+    // The clock may pass a change before this runs, and then no timer would follow.
+    if (jobsBarPhase(run, now, reduceMotion) !== jobsBarPhase(run, current, reduceMotion)) {
+      setNow(current);
+      return undefined;
+    }
+    const at = jobsBarNextChange(run, current, reduceMotion);
     if (at === null) return undefined;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(at - Date.now(), 0));
     return () => clearTimeout(timer);

@@ -30,6 +30,10 @@ Add Apple Health from the **{{label sources.title}}** list on your account page,
 
 Workouts come with the source. Wellness, meaning resting heart rate, HRV, sleep, body weight and steps, is a switch on the source's page, because many people already get those from Garmin or intervals.icu. With it on, Apple Health is one of the sources a wellness day can take a figure from, ranked after intervals.icu, Garmin and Health Connect. [Which figure wins](../advanced/which-figure-wins/) has the order.
 
+## Each read is a job
+
+While Apple Health is connected, the jobs list under Sync and downloads has a row called Reading your health data. Each read is one run in its history, with how many activities it added, changed or removed. If the wellness part of a read fails after the workouts came in, the run ends as partly done with its reason, and the source's page shows the same reason.
+
 ## Deleting a workout
 
 Veloq reads, and writes nothing back. If you delete a workout in the health app it disappears from Veloq too, unless you have added to it. Removing the source is different: every workout stays.

@@ -437,6 +437,20 @@ describe('the feed column of intensity', () => {
   it('writes intensity as a whole percentage with its unit', () => {
     expect(feedCell({ ...card(newestFirst[0]), intensity: 81.4 }, 'intensity')).toBe('81%');
   });
+
+  it("writes a swim's average as the engine's pace and a ride's as a speed", () => {
+    const swim = {
+      ...card(newestFirst[0]),
+      sportType: 'Swim',
+      averageSpeed: 0.8,
+      averagePaceMetricText: '2:05',
+      averagePaceImperialText: '1:54',
+    };
+    expect(feedCell(swim, 'speed')).toBe('2:05 /100 m');
+    expect(feedCell({ ...swim, sportType: 'Ride', averagePaceMetricText: null }, 'speed')).toBe(
+      '2.9 km/h'
+    );
+  });
 });
 
 describe('connectPageActivitiesTotals', () => {

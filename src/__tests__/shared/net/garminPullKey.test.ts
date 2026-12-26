@@ -18,6 +18,9 @@ describe('the Garmin pull status line', () => {
 
   it('names a stopped pass by the reason it stopped', () => {
     expect(garminPullKey('stopped', 'keyRejected', false)).toBe('garmin.pullStoppedKey');
+    expect(garminPullKey('stopped', 'noActivityAccess', false)).toBe(
+      'garmin.statusNoActivityAccess'
+    );
     expect(garminPullKey('stopped', 'unreachable', false)).toBe('garmin.pullStoppedUnreachable');
     expect(garminPullKey('stopped', 'unstorable', false)).toBe('garmin.pullStoppedStorage');
   });

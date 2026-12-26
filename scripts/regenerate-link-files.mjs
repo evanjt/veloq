@@ -6,7 +6,8 @@
 //   2. examples/link/vectors.json under the engine crate, the derivations a
 //      client in another language checks itself against;
 //   3. the generated bindings, from the engine's exported signatures;
-//   4. web/connect/schema.d.ts and web/connect/schema.json, from the others;
+//   4. web/connect/schema.d.ts and web/connect/schema.json, from the others, then `fields` on
+//      each row of both methods.json copies, read from schema.json;
 //   5. site/static/api/index.html, the published API reference, from the schema;
 //   6. site/src/facts.json, the docs facts, which read the method table.
 //   7. the fresh-install schema golden, rewritten from the merged migration list.
@@ -64,6 +65,7 @@ const vectors = run(
 writeFileSync(join(ROOT, VECTORS), vectors);
 run('npm', ['run', '--silent', 'ffi:generate'], { stdio: 'inherit' });
 run('node', ['scripts/generate-link-schema.mjs'], { stdio: 'inherit' });
+run('node', ['scripts/add-method-fields.mjs'], { stdio: 'inherit' });
 run('node', ['scripts/build-api-reference.mjs'], { stdio: 'inherit' });
 // The docs facts read the method table (and the other generated files), so they follow it.
 run('npx', ['tsx', 'scripts/docs-facts.ts'], { stdio: 'inherit' });

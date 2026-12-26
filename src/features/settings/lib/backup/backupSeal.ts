@@ -47,6 +47,29 @@ export function readHeldBackupKeyId(): string | null {
   return heldKeyId();
 }
 
+/** The seals the app kept for keys a change retired, which open their old sets and seal nothing. */
+export interface RetiredSealSource {
+  read(keyId: string): Promise<FfiSeal | undefined>;
+  forget(stillRetired: (keyId: string) => boolean): Promise<void>;
+}
+
+let retiredSeals: RetiredSealSource | null = null;
+
+/** Install the reader of the kept retired seals, or remove it with null. */
+export function setRetiredSealSource(next: RetiredSealSource | null): void {
+  retiredSeals = next;
+}
+
+/** The seal kept for a retired key id, or undefined when none is kept or no source is installed. */
+export async function readRetiredSeal(keyId: string): Promise<FfiSeal | undefined> {
+  return retiredSeals ? retiredSeals.read(keyId) : undefined;
+}
+
+/** Forget every kept seal whose key id is no longer retired. */
+export async function forgetRetiredSeals(stillRetired: (keyId: string) => boolean): Promise<void> {
+  await retiredSeals?.forget(stillRetired);
+}
+
 /** An export refused because the recovery key is not saved yet. */
 export class RecoveryKeyNotSavedError extends Error {
   constructor() {

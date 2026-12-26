@@ -3,7 +3,7 @@ title: intervals.icu
 description: Was die Anmeldung mit intervals.icu bringt, wie es aktuell bleibt und OAuth im Vergleich zu einem API-Schlüssel.
 sidebar:
   order: 2
-translatedFrom: 1b15a343fe66e6317625e76a25c6151508f42bdf
+translatedFrom: 7a548c2f12749b8dd4e62de81b4a41bd3aeea169
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
@@ -13,12 +13,24 @@ claims:
     proof: src/features/auth/hooks/useApiKeyLogin.ts
   - says: Push notifications are available with an OAuth sign-in and not with an API key.
     proof: src/shared/app/source/index.ts#remotePush
-  - says: A signed-in intervals.icu source shows a button to use an API key instead, or OAuth instead, from its own page.
+  - says: A signed-in intervals.icu source shows a button to use an API key, or to sign in with intervals.icu instead, from its own page.
     proof: src/features/settings/components/SourcesList.tsx#useIntervalsKeySwitch
   - says: Fitness, fatigue, form and eFTP come from intervals.icu alone and stay blank without it.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
   - says: Removing an OAuth intervals.icu source also ends Veloq's access at intervals.icu, for every phone using the account.
     proof: src/features/settings/components/SourcesList.tsx#endRemoteAccess
+  - says: The temperature, feels-like and wind on an activity are the weather intervals.icu holds for it, and its activity streams carry them.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/endpoints.rs#DEFAULT_STREAM_TYPES
+  - says: intervals.icu sends them with the activity, and the activity list says whether it holds weather for each one.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/wire.rs#ACTIVITY_FIELDS
+  - says: Veloq asks no weather service and sends no position or time to get any.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/mod.rs#BASE_URL
+  - says: An activity intervals.icu holds no weather for shows none, and a temperature from the device's sensor names the device.
+    proof: src/features/activity/components/stats/useActivityStats.ts#fromWeather
+  - says: The Conditions card's context reads Weather from intervals.icu when the temperature is intervals.icu's.
+    proof: src/features/activity/components/stats/useActivityStats.ts#conditionParts
+  - says: The background jobs page says the sync and the downloads bring the weather intervals.icu holds for each activity.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#Source
 ---
 
 intervals.icu ist die Quelle mit dem größten Umfang. Veloq hat kein eigenes Konto und keinen Server, der dein Training speichert: Die Anmeldung verbindet die Bibliothek auf deinem Telefon mit deinem intervals.icu-Konto, und die Aktivitäten werden auf das Telefon kopiert.
@@ -26,6 +38,14 @@ intervals.icu ist die Quelle mit dem größten Umfang. Veloq hat kein eigenes Ko
 ## Was es bringt
 
 Aktivitäten, Wellness, Fitness und Form, den Trainingskalender sowie dein Profil und deine Zonen. Fitness, Ermüdung, Form und eFTP sind Werte, die intervals.icu berechnet, deshalb bleiben sie ohne intervals.icu leer. Neue Aktivitäten kommen an, wenn intervals.icu sie schickt, was die OAuth-Anmeldung braucht.
+
+## Wetter
+
+Die Temperatur, die gefühlte Temperatur und der Wind bei einer Aktivität sind das Wetter, das intervals.icu für sie hat. intervals.icu schickt es mit der Aktivität, und Veloq kopiert es mit dem Rest auf dein Telefon. Veloq fragt keinen Wetterdienst ab und schickt weder Position noch Zeit, um eines zu bekommen. Bei einer Aktivität, für die intervals.icu kein Wetter hat, wird keines gezeigt.
+
+Bei einer Aktivität zeigt die Zeile der Temperatur **{{label activity.stats.weatherFromIntervals}}**, wenn die Temperatur von intervals.icu stammt. Eine Temperatur, die als die deines Geräts gekennzeichnet ist, stammt vom eigenen Sensor der Aufzeichnung, und die Karte benennt sie entsprechend.
+
+Die Seite der Hintergrundaufgaben gibt für die Synchronisation und die Downloads dieselbe Antwort: **{{label backgroundJobs.page.source.weather}}**. Siehe [Hintergrundaufgaben](../data/background-jobs/).
 
 ## Zwei Arten, sich anzumelden
 

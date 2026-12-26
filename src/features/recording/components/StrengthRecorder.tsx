@@ -75,7 +75,7 @@ export function StrengthRecorder({
     const read = pairedEventId == null ? null : readPlannedWorkout(pairedEventId);
     return read ? { name: read.name, lines: read.lines.map(toPlanStep) } : null;
   });
-  // The athlete's own line, read once like the plan: a saved workout or a copied session
+  // The athlete's own line, read once like the plan: its own workout or a copied session
   // starts from its sets. A line of text alone leaves the start screen as it is.
   const [lineStart] = useState(() => {
     if (!lineId) return null;
@@ -105,6 +105,8 @@ export function StrengthRecorder({
   };
   useWorkoutOnReturn(live);
   const [finishingPause, setFinishingPause] = useState(false);
+  // The ended lift whose review went to the start screen. A start there saves it through the engine.
+  const [startingFrom, setStartingFrom] = useState<string | null>(null);
 
   if (live.session && live.session.endedAt != null && live.session.watchPausedAt != null) {
     if (!finishingPause) {
@@ -123,6 +125,23 @@ export function StrengthRecorder({
     }
   }
 
+  if (live.session && live.session.endedAt != null && startingFrom === live.session.id) {
+    return (
+      <>
+        {startHeader}
+        <StrengthStart
+          start={live.start}
+          refused={live.refused}
+          plan={
+            plan
+              ? { ...plan, start: (lines) => live.startFromPlan(lines, pairedEventId, lineId) }
+              : null
+          }
+        />
+      </>
+    );
+  }
+
   if (live.session && live.session.endedAt != null) {
     return (
       <>
@@ -132,6 +151,7 @@ export function StrengthRecorder({
           finishedAt={live.session.endedAt}
           activityType={activityType}
           lineId={lineId}
+          onStartAnother={() => setStartingFrom(live.session?.id ?? null)}
           onBack={() => {
             setFinishingPause(false);
             live.edit({ kind: 'Resume' });
@@ -160,6 +180,7 @@ export function StrengthRecorder({
         {startHeader}
         <StrengthStart
           onLogPast={() => setManual({})}
+          onLogUnticked={(prefill) => setManual({ prefill })}
           start={live.start}
           refused={live.refused}
           plan={

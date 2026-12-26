@@ -201,6 +201,9 @@ pub struct FfiThresholdHistory {
     pub threshold_paces: Vec<FfiThresholdPaceReading>,
     /// Whether the activities the figures are read from were downloaded.
     pub activity_coverage: crate::RangeCoverage,
+    /// The first local day, `YYYY-MM-DD`, from which every activity in the window is
+    /// downloaded. Absent when the window is complete or nothing is known.
+    pub complete_from: Option<String>,
 }
 
 /// The sections where each experimental feature has something to show.

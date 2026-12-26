@@ -95,7 +95,7 @@ Auf dem iPhone geht die Datei ins Teilen-Blatt. Auf Android wählst du Teilen od
 | `.veloq` | Das älteste Backup, eine JSON-Einstellungsdatei | Ein `{` |
 | `.veloqdb` | Eine Kopie der Datenbank, wird bei der Wiederherstellung umgewandelt | Der SQLite-Header |
 
-Eine einzelne Datei, für sich wiederhergestellt, bringt Namen, Abschnitte und Einstellungen. Die Aktivitäten kommen aus den Dateien daneben, stelle also von einem Ziel aus wieder her, über **{{label backup.history}}**, um sie zurückzubekommen.
+Eine einzelne Datei, für sich wiederhergestellt, bringt Namen, Abschnitte und Einstellungen. Die Aktivitäten kommen aus den Dateien daneben, richte also das Ziel, von dem sie stammt, unter **{{label backup.sectionDestinations}}** ein und stelle sie dann über **{{label backup.history}}** wieder her, um sie zurückzubekommen.
 
 Eine `.veloqdb`-Datei ist eine Kopie der Datenbank, und ihre Aktivitäten sind nicht Teil der Wiederherstellung. Ist intervals.icu verbunden, werden sie von dort neu geladen. Behalte die Datei also, bis sie wieder da sind. Ohne intervals.icu werden sie gar nicht übernommen, und die Wiederherstellung sagt das.
 

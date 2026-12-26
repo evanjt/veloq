@@ -34,6 +34,7 @@ function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
     waitsOn: new FfiJobWait.None(),
     controls: [],
     notStoppable: false,
+    quiet: false,
     failedActivities: 0,
     failedDestinations: [],
     ...over,
@@ -69,6 +70,27 @@ describe('summariseBackgroundJobs', () => {
     expect(
       summariseBackgroundJobs([job('gpxExport', { lastRun: { ...failedRun, outcome: 'stopped' } })])
     ).toEqual({ kind: 'idle', waiting: 0 });
+  });
+
+  it('keeps a quiet job off the mark unless it needs the athlete', () => {
+    expect(
+      summariseBackgroundJobs([job('originalFiles', { quiet: true, state: FfiJobState.Running })])
+    ).toEqual({ kind: 'idle', waiting: 0 });
+    expect(
+      summariseBackgroundJobs([
+        job('originalFiles', { quiet: true, state: FfiJobState.Waiting, owed: 556 }),
+      ])
+    ).toEqual({ kind: 'idle', waiting: 0 });
+    expect(
+      summariseBackgroundJobs([
+        job('originalFiles', {
+          quiet: true,
+          state: FfiJobState.Failed,
+          needs: FfiJobNeeds.Failed,
+          owed: 556,
+        }),
+      ])
+    ).toEqual({ kind: 'failed', count: 1 });
   });
 
   it('counts the jobs that wait or owe work on an idle mark', () => {

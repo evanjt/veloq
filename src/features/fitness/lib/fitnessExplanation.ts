@@ -13,6 +13,11 @@ interface FitnessExplanationInput {
   colors: { fitness: string; fatigue: string; formLine: string };
 }
 
+/** What a load is leads the sheet, shown only where intervals.icu served a ride to explain. */
+function loadRows(t: TFunction, served: number): ExplanationRow[] {
+  return served === 0 ? [] : [{ key: 'load', text: t('fitnessScreen.trainingLoadDescription') }];
+}
+
 /** Who worked out the loads, none in a window with no served ride. */
 function methodRows(t: TFunction, served: number): ExplanationRow[] {
   return served === 0 ? [] : [{ key: 'method', text: t('fitnessScreen.methodIntervals') }];
@@ -21,14 +26,15 @@ function methodRows(t: TFunction, served: number): ExplanationRow[] {
 /**
  * What fitness, fatigue and form are, with the time constants in effect. A read that gave no
  * days leaves fitness and fatigue undefined rather than state time constants the athlete may not
- * have. The method row names intervals.icu as the source of the loads of the window's rides, and the source's
- * fitness page is listed first when the source has one.
+ * have. The load row defines a load and the method row names intervals.icu as the source of the
+ * window's loads, and the source's fitness page is listed first when the source has one.
  */
 export function fitnessExplanation(
   t: TFunction,
   { fitnessDays, fatigueDays, servedRides, links, colors }: FitnessExplanationInput
 ): Explanation {
   const rows: ExplanationRow[] = [
+    ...loadRows(t, servedRides),
     ...(fitnessDays != null
       ? [
           {

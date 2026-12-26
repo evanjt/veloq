@@ -121,6 +121,12 @@ export function initCameraOverrides(): Promise<void> {
   return initPromise;
 }
 
+/** Every activity a camera is saved for, once the stored map is read. */
+export async function heldCameraOverrideIds(): Promise<string[]> {
+  await initCameraOverrides();
+  return [...overrides.keys()];
+}
+
 /**
  * Get saved camera override for an activity (sync lookup).
  */

@@ -11,9 +11,9 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
   - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
@@ -62,7 +62,7 @@ If {{fact recording.forgottenHours}} hours pass since the latest of the start, t
 
 ### The rest alert
 
-The end of a rest is an ordinary scheduled notification titled **{{label strength.nowBar.restOver}}**, with the system's default sound. While the app is alive, a timer presents the alert itself in place of the scheduled one. It needs notifications to be allowed.
+The end of a rest is an ordinary scheduled notification titled **{{label strength.nowBar.restOver}}**, with the system's default sound. While the app is alive, a timer presents the alert itself in place of the scheduled one. It needs notifications to be allowed. The alert goes when the next set starts, and when the lift is finished, saved or discarded.
 
 The system decides the exact moment it delivers a scheduled notification, and Android may deliver one late. Veloq has measured this on an emulator only, not on a phone, so treat the alert as a prompt rather than as a stopwatch.
 

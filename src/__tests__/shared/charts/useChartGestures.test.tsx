@@ -8,12 +8,10 @@ import { SCRUB_SLOP } from '@/shared/charts/scrubPanDecision';
 import { BACK_SWIPE_EDGE_WIDTH } from '@/shared/ui/backSwipeEdge';
 import { pagerPanDecision } from '@/shared/ui/pagerPanDecision';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
-import { confidenceScore, scoreInsight, rankingScore } from '@/features/insights/lib/rules';
 import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type { HrvTrend } from 'veloqrs';
-import type { Insight, SectionRankingScores } from '@/features/insights/types';
+import type { Insight } from '@/features/insights/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
 import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
@@ -245,29 +243,6 @@ function everyInsight(): Insight[] {
   ];
 }
 
-function periodComparison(count: number) {
-  const insight = periodComparisonCards(
-    { count, totalDuration: 3600 * count, totalDistance: 20_000 * count, totalTss: 60 * count },
-    { count, totalDuration: 1800 * count, totalDistance: 10_000 * count, totalTss: 30 * count },
-    null,
-    undefined,
-    {
-      metric: 'tss',
-      current: 60 * count,
-      previous: 30 * count,
-      ratio: 1,
-      comparedStart: 0,
-      direction: 'up',
-      verdict: 'moved',
-    },
-    null,
-    NOW,
-    t
-  )[0];
-  expect(insight).toBeDefined();
-  return insight;
-}
-
 function sectionPr(traversalCount: number) {
   const insight = sectionPrCards(
     [{ sectionId: 's9', sectionName: 'Sprint', bestTime: 90, daysAgo: 2, traversalCount }],
@@ -276,23 +251,6 @@ function sectionPr(traversalCount: number) {
   )[0];
   expect(insight).toBeDefined();
   return insight;
-}
-
-const { rankingWeight } = INSIGHTS_CONFIG.scoring;
-
-function ranked(ranking?: SectionRankingScores): Insight {
-  return {
-    id: 'i',
-    category: 'section_trend',
-    priority: 2,
-    title: 'Sunday Climb getting faster',
-    icon: 'x',
-    iconTone: 'neutral',
-    timestamp: 0,
-    isNew: false,
-    confidence: 1,
-    meta: { sectionId: 's1', ranking },
-  } as Insight;
 }
 
 afterAll(settleVariants);
@@ -638,40 +596,6 @@ describe('useChartConfig', () => {
       }
     });
 
-    it('scores a declared absence differently from a computed confidence', () => {
-      const declared = { confidence: null } as Insight;
-      const computed = { confidence: 0.5 } as Insight;
-
-      expect(confidenceScore(declared)).toBe(0);
-      expect(confidenceScore(computed)).toBeGreaterThan(0);
-      expect(confidenceScore(computed)).not.toBe(confidenceScore(declared));
-    });
-
-    /** A week against a week, from `count` activities in each. */
-
-    it('ranks a thin comparison below a thinner-but-honest trend, and a solid one above it', () => {
-      // Q77's acceptance evidence: an HRV trend on two of seven days computed 8.6
-      // points and lost to a period comparison that computed nothing and took the
-      // flat 15. Now both count, so the one standing on more wins and the one
-      // standing on less loses. Same priority throughout, so confidence and the
-      // category base are what separate them.
-      const hrv = hrvCards(THIN_HRV, NOW, t)[0];
-      const thin = periodComparison(1);
-      const solid = periodComparison(6);
-
-      expect(hrv).toBeDefined();
-      expect(hrv.priority).toBe(thin.priority);
-      expect(scoreInsight(hrv).score).toBeGreaterThan(scoreInsight(thin).score);
-      expect(scoreInsight(solid).score).toBeGreaterThan(scoreInsight(hrv).score);
-    });
-
-    it('never lets a generator that counted nothing outrank one that counted something', () => {
-      const counted = { priority: 2, category: 'period_comparison', confidence: 0.1 } as Insight;
-      const silent = { priority: 2, category: 'period_comparison', confidence: null } as Insight;
-
-      expect(scoreInsight(counted).score).toBeGreaterThan(scoreInsight(silent).score);
-    });
-
     /** One PR, set over `traversalCount` outings. */
 
     it('weighs a record by the outings it was set over', () => {
@@ -679,7 +603,6 @@ describe('useChartConfig', () => {
       // the row carried no count, so the generator declared it had no population.
       expect(sectionPr(2).confidence).toBeLessThan(sectionPr(8).confidence as number);
       expect(sectionPr(50).confidence).toBe(1);
-      expect(scoreInsight(sectionPr(8)).score).toBeGreaterThan(scoreInsight(sectionPr(2)).score);
     });
 
     it('weighs an FTP step by the days of estimate behind it', () => {
@@ -740,23 +663,6 @@ describe('useChartConfig', () => {
       )[0];
 
       expect(noCount.confidence).toBe(0);
-    });
-  });
-
-  describe('insightRanking', () => {
-    it('follows the engine relevance and ignores a component changed on its own', () => {
-      const base = {
-        relevance: 0.5,
-        recency: 0.5,
-        improvement: 0.5,
-        anomaly: 0.5,
-        engagement: 0.5,
-      };
-      const reference = rankingScore(ranked(base));
-
-      expect(reference).toBeCloseTo(rankingWeight * 0.5);
-      expect(rankingScore(ranked({ ...base, improvement: 1, recency: 0 }))).toBe(reference);
-      expect(rankingScore(ranked({ ...base, relevance: 0.8 }))).toBeCloseTo(rankingWeight * 0.8);
     });
   });
 });

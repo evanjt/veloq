@@ -1,7 +1,6 @@
 import { Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { getStyleIcon, type MapStyleType } from './mapStyles';
 import { MapControlButton } from './MapControlButton';
 import {
   activityMapControlCount,
@@ -14,14 +13,18 @@ import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import { useMapChromeFade } from '@/shared/app/mapSheetMode';
 import { type MapPalette } from '@/theme';
 import { DivergingKeyScale } from './DivergingKeyScale';
-import { MapLayersButton, useLayersMenu, type MapLayerRow } from './MapLayersMenu';
+import {
+  MapLayersButton,
+  useLayersMenu,
+  type MapLayerRow,
+  type MapStyleChoiceRow,
+} from './MapLayersMenu';
 
 const NO_ROWS: MapLayerRow[] = [];
 
 interface ActivityMapControlsProps {
-  /** The style a tap of the style toggle draws, which its glyph names. */
-  nextStyle: MapStyleType;
-  onToggleStyle: () => void;
+  /** The drawn style and the setter for a named one; the menu's first row. */
+  style: MapStyleChoiceRow;
   hasGradientData: boolean;
   /** The rows of the layers menu for the heatmap, sections and routes, none when there are none to offer. */
   contextRows?: MapLayerRow[];
@@ -46,8 +49,7 @@ interface ActivityMapControlsProps {
 }
 
 export function ActivityMapControls({
-  nextStyle,
-  onToggleStyle,
+  style,
   hasGradientData,
   contextRows = NO_ROWS,
   gradientActive,
@@ -91,15 +93,16 @@ export function ActivityMapControls({
     : [];
   const rows = detailMapLayerRows({
     testIDPrefix: 'activity-map',
-    styleIcon: getStyleIcon(nextStyle),
-    styleLabel: t('maps.toggleStyle'),
-    onToggleStyle: () => {
-      layers.close();
-      onToggleStyle();
+    style: {
+      ...style,
+      onChoose: (next) => {
+        layers.close();
+        style.onChoose(next);
+      },
     },
     threeD: hasRoute
       ? {
-          label: t(is3DMode ? 'maps.disable3D' : 'maps.enable3D'),
+          label: t('activity.terrainRow'),
           active: is3DMode,
           busy: is3DLoading,
           onToggle: () => {

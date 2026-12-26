@@ -418,6 +418,27 @@ pub fn set_effort_sent(conn: &Connection, key: &UploadKey) -> SqlResult<()> {
     Ok(())
 }
 
+/// The target has the ride's planned-workout pairing.
+pub fn set_paired_sent(conn: &Connection, key: &UploadKey) -> SqlResult<()> {
+    conn.execute(
+        &format!("UPDATE ride_uploads SET paired_sent = 1 WHERE {KEY}"),
+        params![key.activity_id, key.target, key.account_ref],
+    )?;
+    Ok(())
+}
+
+/// Whether the target has the ride's planned-workout pairing. A key with no
+/// row reads as not sent.
+pub fn paired_sent(conn: &Connection, key: &UploadKey) -> SqlResult<bool> {
+    conn.query_row(
+        &format!("SELECT paired_sent FROM ride_uploads WHERE {KEY}"),
+        params![key.activity_id, key.target, key.account_ref],
+        |row| row.get::<_, bool>(0),
+    )
+    .optional()
+    .map(|sent| sent.unwrap_or(false))
+}
+
 /// Release every upload the last launch left mid-flight, counting the attempt
 /// and leaving it in doubt, and answer how many.
 pub fn release_stranded(conn: &Connection, now: i64) -> SqlResult<usize> {
@@ -502,6 +523,55 @@ pub fn move_account(conn: &Connection, from: &str, to: &str) -> SqlResult<usize>
     )
 }
 
+/// Queue the ride `activity_id` for intervals.icu under `account` again, at
+/// the athlete's request, to be sent from its kept original. A ride with no
+/// upload under the account opens one, and one that landed goes back to
+/// `pending` with nothing of the landing kept. Either is marked in doubt, so
+/// the send looks for the ride on the server before it posts.
+///
+/// Refused, writing nothing, while a live intervals.icu holder names the
+/// ride, when no original is kept, or when a recording names the ride, whose
+/// own upload is its recording's to send. Answers whether a row was queued.
+pub fn reoffer(conn: &Connection, activity_id: &str, account: &str) -> SqlResult<bool> {
+    let recorded: bool = conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM recordings r WHERE {} = ?1)",
+            super::recordings::ride_key_sql("r")
+        ),
+        params![activity_id],
+        |row| row.get(0),
+    )?;
+    let kept: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM ride_originals WHERE activity_id = ?1)",
+        params![activity_id],
+        |row| row.get(0),
+    )?;
+    if recorded || !kept || ride_sources::live_intervals_ref(conn, activity_id).is_some() {
+        return Ok(false);
+    }
+    let key = UploadKey::new(activity_id, INTERVALS, account);
+    if get(conn, &key)?.is_none() {
+        return open(
+            conn,
+            &RideUpload {
+                in_doubt: true,
+                ..RideUpload::new(&key, UploadStatus::Pending.as_str())
+            },
+        );
+    }
+    let changed = conn.execute(
+        &format!(
+            "UPDATE ride_uploads SET state = 'pending', upstream_ref = NULL, attempts = 0,
+                 last_attempt_at = NULL, last_error = NULL, in_doubt = 1, linked = 0,
+                 effort_sent = 0, held = 0, confirmed_at = NULL
+             WHERE {KEY} AND {}",
+            UploadMove::Reoffer.leaving_clause()
+        ),
+        params![key.activity_id, key.target, key.account_ref],
+    )?;
+    Ok(changed > 0)
+}
+
 /// Where an upload has got, as `state` stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UploadStatus {
@@ -579,6 +649,7 @@ pub(crate) enum UploadMove {
     ReleaseStranded,
     HoldForOtherAthlete,
     ReleasePermissionBlocked,
+    Reoffer,
 }
 
 impl UploadMove {
@@ -592,7 +663,8 @@ impl UploadMove {
     /// would duplicate. A rejection is read before the begin (the body is
     /// missing) and after the upload (the confirmation finds it gone). A
     /// requeue never takes a ride in flight or landed, since a pending row is
-    /// what the drain sends.
+    /// what the drain sends. Only a re-offer leaves a landed ride, at the
+    /// athlete's request once the target no longer holds it.
     pub(crate) const fn leaves_from(self) -> &'static [UploadStatus] {
         use UploadStatus as S;
         match self {
@@ -613,6 +685,7 @@ impl UploadMove {
             ],
             Self::HoldForOtherAthlete => &[S::Pending, S::Uploading, S::PermissionBlocked],
             Self::ReleasePermissionBlocked => &[S::PermissionBlocked],
+            Self::Reoffer => &[S::Uploaded],
         }
     }
 
@@ -783,7 +856,9 @@ fn link_landed(
     if !stored {
         return Ok(false);
     }
-    if let Some(linked) = ride_sources::intervals_ref_of(conn, &key.activity_id) {
+    // A holder that left intervals.icu names nothing now, so an upload sent
+    // again after it left links as the ride's holder.
+    if let Some(linked) = ride_sources::live_intervals_ref(conn, &key.activity_id) {
         return Ok(linked == upstream_ref);
     }
     if super::activity::synced_copy_of(conn, &key.activity_id, upstream_ref)?.is_some() {

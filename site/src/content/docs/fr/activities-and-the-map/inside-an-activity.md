@@ -23,6 +23,8 @@ claims:
     proof: src/features/activity/components/ActivityPlaces.tsx
   - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
+  - says: Under the places the list shows a Changes group of what Veloq recorded about the activity, a day's repeats of one figure folded into the first value before and the last after, and says none have been recorded when it holds none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
@@ -95,7 +97,9 @@ La liste a une ligne par endroit, et chaque endroit n'affirme que ce que Veloq a
 
 Sous chaque endroit figure ce qu'il a apporté, comme la carte, les graphiques, les tours ou les séries. Un endroit qui n'a rien apporté n'est crédité de rien, donc la fréquence cardiaque n'est nommée que si une source a été enregistrée pour elle.
 
-Depuis la liste, tu peux ouvrir l'activité sur intervals.icu, envoyer ou renvoyer un enregistrement fait par Veloq, connecter Garmin, ou dissocier une séance de musculation.
+Sous les endroits, **{{label activity.places.changes.title}}** liste ce que Veloq a vu changer, du plus récent au plus ancien, chacun avec son jour et sa cause. Une valeur qui a bougé montre l'ancienne et la nouvelle, et dit si intervals.icu a envoyé une nouvelle valeur, si Veloq l'a mesurée de nouveau ou si un fichier joint a fourni un enregistrement plus complet. Pour une source que l'activité a quittée, le texte dit pourquoi l'activité est restée. Plusieurs changements d'une même valeur le même jour n'apparaissent que sur une ligne. Sans rien d'enregistré, le groupe affiche **{{label activity.places.changes.none}}**, ce qui ne veut pas dire que rien n'a jamais changé.
+
+Depuis la liste, tu peux ouvrir l'activité sur intervals.icu, envoyer ou renvoyer un enregistrement fait par Veloq, connecter Garmin, ou dissocier une séance de musculation. Toute activité dont Veloq a gardé le fichier, import compris, peut aussi partir sur intervals.icu, et repartir une fois qu'intervals.icu ne l'a plus. Rien ne part tant que tu n'as pas touché.
 
 Si une partie d'une activité n'a pas pu être lue, un avis dit laquelle, le tracé ou les flux.
 

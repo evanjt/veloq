@@ -32,6 +32,8 @@ Each activity is a dot in its sport's colour, so a run loop and a cycling loop l
 
 The sheet at the bottom has two heights. Lowered, it shows sport chips with counts, the period, and a count line. Raised, with **{{label mapScreen.showFilters}}**, it adds a name search and sliders for date, distance, duration and climb. A slider moves the filter once you let go of a handle. **{{label mapScreen.applyFilterToHeatmap}}** sets whether the filter also narrows the heatmap. On, the heatmap shows only the activities the filter keeps. Off, the heatmap shows the whole library while the dots and tracks still follow the filter. The switch is dimmed, with the reason, while the heatmap is off under Settings or hidden in **{{label maps.layers}}**.
 
+With route matching on and a route or section in the library, the period row ends with **{{label settings.routesAndSections}}**, which opens the Routes list.
+
 - **Period:** all time, this year, six months, three months, a month, a week.
 - **Date:** a custom range of days, which the period button then names. Choosing a period again replaces it.
 - **Distance and duration:** a low and a high end, spanning the shortest and longest of the sports chosen. Distance is in miles on an imperial setting.
@@ -42,13 +44,13 @@ The count line reads like "40 activities · 38 on the map". Tap it to see how ma
 
 ## Layers
 
-**{{label maps.layers}}** switches 3D, Activities, Sections, Heatmap and Routes on or off, each with a key to what its colours mean. It also holds **{{label maps.fitAll}}**. Routes start off. Activities, the heatmap and routes are remembered between visits. Sections and 3D are not.
+**{{label maps.layers}}** opens with Light, Dark and Satellite side by side, and one tap sets the map style you want. Satellite is greyed out offline. Below that it switches 3D terrain, Activities, Sections, Heatmap and Routes on or off, each with a key to what its colours mean. It also holds **{{label maps.fitAll}}**. Routes start off. Activities, the heatmap and routes are remembered between visits. Sections and 3D are not.
 
 {{walk map-layers}}
 
 Sections turn themselves on when you zoom in close and off when you zoom out, until you switch them yourself. They need route matching on.
 
-The other round buttons change the map style, jump once to where you are, and straighten a turned map. 3D tilts the map you are looking at.
+The other round buttons jump once to where you are and straighten a turned map. 3D terrain tilts the map you are looking at.
 
 ## Tapping the map
 

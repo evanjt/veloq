@@ -1878,6 +1878,7 @@ describe('link file regeneration refreshes the docs facts', () => {
     }
     const marker = join(root, 'facts-written.txt');
     write(root, 'scripts/generate-link-schema.mjs', '');
+    write(root, 'scripts/add-method-fields.mjs', '');
     write(root, 'scripts/build-api-reference.mjs', '');
     // cargo prints a table with three methods and npm does nothing. npx accepts only the facts
     // writer, and only once the table holds the three methods.

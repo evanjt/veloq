@@ -7,7 +7,7 @@ import { formatPercent } from '@/shared/format/number';
 import { StyleSheet } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { themePalette } from '@/theme';
-import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/features/settings/lib/insightsListRoutes';
+import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/shared/app/insightsListRoutes';
 import { navigateTab } from '@/shared/app/navigation';
 import { answerSheet } from '@/__tests__/__shared__/answerSheet';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';

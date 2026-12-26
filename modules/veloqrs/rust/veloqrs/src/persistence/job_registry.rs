@@ -115,6 +115,7 @@ const GROUPS: [(FfiJobGroup, &[BackgroundJob]); 5] = [
             BackgroundJob::ActivityRefetch,
             BackgroundJob::GarminPull,
             BackgroundJob::OriginalFiles,
+            BackgroundJob::HealthRead,
         ],
     ),
     (
@@ -265,13 +266,15 @@ pub fn units_of(job: BackgroundJob) -> FfiJobUnits {
         | BackgroundJob::TrackDownload
         | BackgroundJob::ActivityRefetch
         | BackgroundJob::GarminPull
+        | BackgroundJob::HealthRead
         | BackgroundJob::PartRederive
         | BackgroundJob::KeptFileRestore
         | BackgroundJob::CollectionImport
         | BackgroundJob::NewGround
         | BackgroundJob::GpxExport
         | BackgroundJob::ActivityFigures
-        | BackgroundJob::LibraryCopy => (Activities, Activities),
+        | BackgroundJob::LibraryCopy
+        | BackgroundJob::GarminSwap => (Activities, Activities),
     };
     let base = FfiJobUnits {
         handled: some(handled),
@@ -280,7 +283,10 @@ pub fn units_of(job: BackgroundJob) -> FfiJobUnits {
         ..FfiJobUnits::NONE
     };
     match job {
-        BackgroundJob::Sync | BackgroundJob::GarminPull | BackgroundJob::CollectionImport => {
+        BackgroundJob::Sync
+        | BackgroundJob::GarminPull
+        | BackgroundJob::CollectionImport
+        | BackgroundJob::HealthRead => {
             FfiJobUnits {
                 added: some(changed),
                 retired: some(changed),
@@ -342,7 +348,7 @@ pub fn source_of(job: BackgroundJob) -> FfiJobSource {
         | BackgroundJob::TrackDownload
         | BackgroundJob::ActivityRefetch
         | BackgroundJob::RecordingUpload => FfiJobSource::IntervalsIcu,
-        BackgroundJob::GarminPull => FfiJobSource::Garmin,
+        BackgroundJob::GarminPull | BackgroundJob::GarminSwap => FfiJobSource::Garmin,
         BackgroundJob::OfflineMap => FfiJobSource::MapTiles,
         BackgroundJob::Backup => FfiJobSource::BackupPlaces,
         BackgroundJob::Detection
@@ -359,7 +365,8 @@ pub fn source_of(job: BackgroundJob) -> FfiJobSource {
         | BackgroundJob::GpxExport
         | BackgroundJob::ActivityFigures
         | BackgroundJob::LibraryCopy
-        | BackgroundJob::KeptFileRestore => FfiJobSource::ThisDevice,
+        | BackgroundJob::KeptFileRestore
+        | BackgroundJob::HealthRead => FfiJobSource::ThisDevice,
     }
 }
 
@@ -393,7 +400,9 @@ pub fn brings_weather(job: BackgroundJob) -> bool {
         | BackgroundJob::GpxExport
         | BackgroundJob::ActivityFigures
         | BackgroundJob::LibraryCopy
-        | BackgroundJob::KeptFileRestore => false,
+        | BackgroundJob::KeptFileRestore
+        | BackgroundJob::HealthRead
+        | BackgroundJob::GarminSwap => false,
     }
 }
 
@@ -437,6 +446,9 @@ pub struct FfiJobRow {
     /// the library check is read only and short, and the library copy holds
     /// the sync and the jobs that would fetch what it brings across.
     pub not_stoppable: bool,
+    /// The job keeps off the jobs mark, since nothing in the app waits on it.
+    /// A job that needs the athlete still shows there.
+    pub quiet: bool,
     /// The activities this job has a standing error for, each counted once
     /// whatever its reason, zero when it has none or keeps no error store.
     /// Unit: count.
@@ -519,6 +531,8 @@ pub(crate) struct LiveJobs {
     pub(crate) regroup_waits: bool,
     /// The bulk export's counts while it runs.
     pub(crate) gpx_export: Option<Counted>,
+    /// The app is reading a phone health store, with the sessions it has handled.
+    pub(crate) health_read: Option<Counted>,
     /// What holds the elevation and stream downloads, and until when.
     pub(crate) hold: Option<DownloadsHold>,
     /// What holds the original files, which adds their own tenth of the day.
@@ -536,6 +550,9 @@ pub(crate) struct LiveJobs {
     /// The faster pace is on while an upgrade day is stored, so the athlete
     /// can return to the slower one.
     pub(crate) slower_pace_offered: bool,
+    /// What the original files have left of today, for the control that asks
+    /// for more of it.
+    pub(crate) originals_day: Option<crate::net::governor::OriginalsDay>,
     /// The moment this snapshot was read, in epoch milliseconds.
     pub(crate) now_ms: i64,
     /// When each running job started and the activity it has in hand.
@@ -589,6 +606,7 @@ impl LiveJobs {
             route_grouping: false,
             regroup_waits: false,
             gpx_export: None,
+            health_read: None,
             hold: None,
             originals_hold: None,
             offline: false,
@@ -597,6 +615,7 @@ impl LiveJobs {
             originals_limit: None,
             catch_up_offered: false,
             slower_pace_offered: false,
+            originals_day: None,
             now_ms: 0,
             marks: Vec::new(),
         }
@@ -706,6 +725,9 @@ impl LiveJobs {
             .is_some(),
             gpx_export: crate::objects::bulk_export_now()
                 .map(|(done, total)| Counted { done, total }),
+            health_read: crate::persistence::library_sources::PLATFORM_READS
+                .counted()
+                .map(|(done, total)| Counted { done, total }),
             hold: crate::net::resume::downloads_hold(),
             originals_hold: crate::net::resume::original_files_hold(),
             offline: crate::net::connectivity::is_offline(),
@@ -714,6 +736,7 @@ impl LiveJobs {
             originals_limit: crate::net::governor::originals_daily_limit(),
             catch_up_offered: crate::net::governor::catch_up_pace_holds(),
             slower_pace_offered: crate::net::governor::catch_up_slower_offered(),
+            originals_day: crate::net::governor::originals_day(),
         }
     }
 }
@@ -1101,6 +1124,8 @@ fn status_of(job: BackgroundJob) -> StatusFn {
         BackgroundJob::GpxExport => gpx_export,
         BackgroundJob::ActivityFigures => activity_figures,
         BackgroundJob::LibraryCopy => library_copy,
+        BackgroundJob::HealthRead => health_read,
+        BackgroundJob::GarminSwap => |f| f.resting(0),
     }
 }
 
@@ -1399,7 +1424,9 @@ fn garmin_pull(f: &Facts<'_>) -> Status {
         ),
         FfiGarminPullPhase::Done => Status::at(FfiJobState::Done, 0),
         FfiGarminPullPhase::Stopped => match pull.halt {
-            Some(FfiGarminHalt::KeyRejected) => Status::on_athlete(FfiJobState::Held, 0),
+            Some(FfiGarminHalt::KeyRejected | FfiGarminHalt::NoActivityAccess) => {
+                Status::on_athlete(FfiJobState::Held, 0)
+            }
             Some(FfiGarminHalt::Unreachable) if f.live.offline => {
                 Status::waiting(0, (FfiJobWait::Network, None))
             }
@@ -1440,7 +1467,14 @@ fn collection_import(f: &Facts<'_>) -> Status {
 /// and a copy still owed reads waiting, so one night offline is never red.
 fn backup(f: &Facts<'_>) -> Status {
     if f.live.backup {
-        return Status::running(Counted::default(), 0);
+        let (objects, _) = crate::persistence::backup_destinations::sent_this_run();
+        return Status::running(
+            Counted {
+                done: objects,
+                total: 0,
+            },
+            0,
+        );
     }
     if !told_backup_destinations(f).is_empty() {
         return Status::at(FfiJobState::Failed, 0);
@@ -1591,6 +1625,15 @@ fn library_copy(f: &Facts<'_>) -> Status {
     f.resting(owed)
 }
 
+/// The app's read of a phone health store. It runs while the app reads, and
+/// the athlete asks for the next one.
+fn health_read(f: &Facts<'_>) -> Status {
+    match f.live.health_read {
+        Some(counted) => Status::running(counted, 0),
+        None => f.resting(0),
+    }
+}
+
 fn gpx_export(f: &Facts<'_>) -> Status {
     match f.live.gpx_export {
         Some(counted) => Status::running(counted, 0),
@@ -1641,6 +1684,7 @@ fn job_row(
         controls: controls::controls_of(job, &facts, &status),
         units: units_of(job),
         not_stoppable: controls::not_stoppable(job),
+        quiet: job == BackgroundJob::OriginalFiles,
         job,
         group,
         state: status.state,
@@ -1664,7 +1708,7 @@ fn job_row(
 }
 
 mod controls;
-pub(crate) use controls::run_command;
+pub(crate) use controls::{run_command, run_row_retry};
 pub use controls::{FfiControlReason, FfiJobCommandOutcome, FfiJobControl, FfiJobControlState};
 
 #[cfg(test)]

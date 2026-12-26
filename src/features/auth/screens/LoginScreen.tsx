@@ -42,16 +42,25 @@ import {
   useApiKeyPrefill,
   useSessionExpiryNotice,
   LanguagePicker,
-  OAuthLoginForm,
+  StartTiles,
   ApiKeyLoginForm,
   GarminKeySheet,
   SessionExpiredNotice,
 } from '@/features/auth';
+import type { StartTile } from '@/features/auth';
 import { installedStore, platformStore, readStartRows } from '@/features/auth/lib/startComparison';
 import { connectStoreAfterEntry } from '@/features/auth/lib/connectHealthSource';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
+
+const TILE_TEST_ID = {
+  record: 'login-record-start-button',
+  intervals: 'login-oauth-button',
+  store: 'login-store-start-button',
+  garmin: 'login-garmin-start-button',
+  local: 'login-start-without-account-button',
+} as const;
 
 function LoginScreenContent() {
   const { t } = useTranslation();
@@ -179,7 +188,6 @@ function LoginScreenContent() {
     enterFilesMode();
   };
 
-  const recordRow = startRows.find((row) => row.id === 'record');
   const storeRow = startRows.find((row) => row.store !== undefined);
   const handleStoreStart = () => {
     if (!storeRow?.store) return;
@@ -187,26 +195,15 @@ function LoginScreenContent() {
     void connectStoreAfterEntry(t, storeRow.store);
   };
 
-  /** What one start brings and when it alerts, drawn under its own button. */
-  const renderBrings = (id: 'intervals' | 'garmin' | 'local' | 'store') => {
-    const row = startRows.find((r) => r.id === id);
-    if (!row) return null;
-    return (
-      <View testID={`login-compare-${row.id}`} style={styles.brings}>
-        <Txt role="bodySmall" tone="secondary">
-          {t('login.compareBrings', { kinds: row.kindKeys.map((key) => t(key)).join(', ') })}
-        </Txt>
-        {row.writeKey ? (
-          <Txt role="bodySmall" tone="secondary">
-            {t(row.writeKey)}
-          </Txt>
-        ) : null}
-        <Txt role="bodySmall" tone="secondary">
-          {t(row.notifyKey)}
-        </Txt>
-      </View>
-    );
-  };
+  // What one start brings and when it alerts, read aloud with its tile.
+  const tileHint = (row: (typeof startRows)[number]) =>
+    [
+      t('login.compareBrings', { kinds: row.kindKeys.map((key) => t(key)).join(', ') }),
+      row.writeKey ? t(row.writeKey) : null,
+      t(row.notifyKey),
+    ]
+      .filter(Boolean)
+      .join(' ');
 
   const handleCreateAccount = () => {
     void openExternal(INTERVALS_URLS.signup);
@@ -240,6 +237,52 @@ function LoginScreenContent() {
   const handleOpenGarminKeyPage = useCallback(() => {
     void openExternal(GARMIN_KEY_PAGE);
   }, []);
+
+  // One tile for each start in the engine's table, so none is drawn without a start.
+  const busy = isLoading || isApiKeyLoading;
+  const tileFor = (row: (typeof startRows)[number]): StartTile => {
+    const base = { id: row.id, testID: TILE_TEST_ID[row.id], hint: tileHint(row), disabled: busy };
+    switch (row.id) {
+      case 'record':
+        return {
+          ...base,
+          label: t('login.startRecord'),
+          icon: 'record-circle-outline',
+          onPress: () => handleFilesEntry('/record'),
+        };
+      case 'intervals':
+        return {
+          ...base,
+          label: isLoading ? t('login.connecting') : t('login.loginWithIntervals'),
+          icon: 'login',
+          loading: isLoading,
+          onPress: handleIntervalsStart,
+        };
+      case 'store':
+        return {
+          ...base,
+          label: t('login.startStore', { store: t(row.storeKey ?? 'login.compareStoreTitle') }),
+          icon: 'heart-pulse',
+          onPress: handleStoreStart,
+        };
+      case 'garmin':
+        return {
+          ...base,
+          label: t('login.startGarmin'),
+          icon: 'key-outline',
+          disabled: busy || isGarminLoading,
+          onPress: () => setGarminSheetOpen(true),
+        };
+      case 'local':
+        return {
+          ...base,
+          label: t('login.startWithoutAccount'),
+          icon: 'file-import-outline',
+          onPress: () => handleFilesEntry('/import-collection?pick=1'),
+        };
+    }
+  };
+  const tiles = startRows.map(tileFor);
 
   return (
     <ScreenSafeAreaView testID="login-screen">
@@ -312,65 +355,7 @@ function LoginScreenContent() {
               {t('login.demoCaption')}
             </Text>
 
-            <SectionTitle level="section" style={styles.startHeading}>
-              {t('login.loginHeading')}
-            </SectionTitle>
-            {recordRow ? (
-              <>
-                <Button
-                  testID="login-record-start-button"
-                  label={t(recordRow.titleKey)}
-                  variant="secondary"
-                  onPress={() => handleFilesEntry('/record')}
-                  disabled={isLoading || isApiKeyLoading}
-                  icon="record-circle-outline"
-                />
-                <View testID="login-compare-record" style={styles.brings}>
-                  <Txt role="bodySmall" tone="secondary">
-                    {t('login.recordBrings')}
-                  </Txt>
-                </View>
-              </>
-            ) : null}
-            <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
-            {renderBrings('intervals')}
-            {storeRow?.storeKey ? (
-              <>
-                <Button
-                  testID="login-store-start-button"
-                  label={t('login.startStore', { store: t(storeRow.storeKey) })}
-                  variant="secondary"
-                  onPress={handleStoreStart}
-                  disabled={isLoading || isApiKeyLoading}
-                  icon="heart-pulse"
-                  style={styles.importButton}
-                />
-                {renderBrings('store')}
-              </>
-            ) : null}
-            <Button
-              testID="login-garmin-start-button"
-              label={t('login.startGarmin')}
-              variant="secondary"
-              onPress={() => setGarminSheetOpen(true)}
-              disabled={isLoading || isApiKeyLoading || isGarminLoading}
-              icon="key-outline"
-              style={styles.importButton}
-            />
-            {renderBrings('garmin')}
-            <Button
-              testID="login-start-without-account-button"
-              label={t('login.startWithoutAccount')}
-              variant="secondary"
-              onPress={() => handleFilesEntry('/import-collection?pick=1')}
-              disabled={isLoading || isApiKeyLoading}
-              icon="file-import-outline"
-              style={styles.importButton}
-            />
-            {renderBrings('local')}
-            <Text style={[styles.demoCaption, isDark && styles.textDark]}>
-              {t('login.noAccountCaption')}
-            </Text>
+            <StartTiles tiles={tiles} />
 
             {/* Restore, the API key and Garmin: each enters a different way in */}
             <CollapsibleSection
@@ -508,15 +493,6 @@ function LoginScreenContent() {
 }
 
 const styles = StyleSheet.create({
-  importButton: {
-    marginTop: spacing.sm,
-  },
-  startHeading: {
-    marginBottom: spacing.sm,
-  },
-  brings: {
-    marginTop: spacing.xs,
-  },
   scrollContent: {
     flexGrow: 1,
     padding: layout.screenPadding,

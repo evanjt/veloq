@@ -3,7 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { type PrimarySport } from '@/features/fitness';
+import { type PrimarySport, useHasFitnessSource } from '@/features/fitness';
 import { languageLabel } from '@/shared/app/LanguageStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { type ThemePreference } from '@/shared/app/ThemeProvider';
@@ -48,6 +48,7 @@ function DisplaySettingsComponent({
 }: DisplaySettingsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const hasFitnessSource = useHasFitnessSource();
 
   return (
     <SettingsCard>
@@ -125,37 +126,41 @@ function DisplaySettingsComponent({
 
       <RowDivider inset="edge" />
 
-      {/* Form */}
-      <View style={styles.subsectionHeader}>
-        <Icon
-          name="chart-line"
-          size={iconSize.md}
-          color={isDark ? darkColors.textSecondary : colors.textSecondary}
-        />
-        <Txt role="captionBold" tone="secondary">
-          {t('settings.formDisplay')}
-        </Txt>
-      </View>
-      <View testID="settings-form-display-toggle" style={styles.themePickerContainer}>
-        <ToggleButtonRow
-          value={formDisplay}
-          onValueChange={onFormDisplayChange}
-          options={[
-            { value: 'auto', label: t('settings.formDisplayAuto') },
-            { value: 'absolute', label: t('settings.formDisplayAbsolute') },
-            { value: 'percent', label: t('settings.formDisplayPercent') },
-          ]}
-        />
-      </View>
-      {formDisplay === 'auto' ? (
-        <Txt tone="secondary" style={styles.subsectionHint}>
-          {t('settings.formDisplayAutoHint', {
-            setting:
-              profileFormAsPercent === true
-                ? t('settings.formDisplayPercent')
-                : t('settings.formDisplayAbsolute'),
-          })}
-        </Txt>
+      {/* Form: only a library a source brings fitness to has any to write. */}
+      {hasFitnessSource ? (
+        <>
+          <View style={styles.subsectionHeader}>
+            <Icon
+              name="chart-line"
+              size={iconSize.md}
+              color={isDark ? darkColors.textSecondary : colors.textSecondary}
+            />
+            <Txt role="captionBold" tone="secondary">
+              {t('settings.formDisplay')}
+            </Txt>
+          </View>
+          <View testID="settings-form-display-toggle" style={styles.themePickerContainer}>
+            <ToggleButtonRow
+              value={formDisplay}
+              onValueChange={onFormDisplayChange}
+              options={[
+                { value: 'auto', label: t('settings.formDisplayAuto') },
+                { value: 'absolute', label: t('settings.formDisplayAbsolute') },
+                { value: 'percent', label: t('settings.formDisplayPercent') },
+              ]}
+            />
+          </View>
+          {formDisplay === 'auto' ? (
+            <Txt tone="secondary" style={styles.subsectionHint}>
+              {t('settings.formDisplayAutoHint', {
+                setting:
+                  profileFormAsPercent === true
+                    ? t('settings.formDisplayPercent')
+                    : t('settings.formDisplayAbsolute'),
+              })}
+            </Txt>
+          ) : null}
+        </>
       ) : null}
 
       {/* Primary sport */}

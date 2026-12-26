@@ -7,19 +7,138 @@
 
 use serde_json::Value;
 
+use super::calendar_store::EventDays;
 use super::fitness::sport_settings::SportSettings;
 
-/// What kind of entry a calendar event is.
+/// What kind of entry a calendar event is, one for each category the source
+/// publishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiPlannedCategory {
     Workout,
+    /// A race of any level. The level is the entry's `race_level`.
     Race,
+    /// A note on its days, or on its week when `for_week` is set.
     Note,
+    /// Time away across its days.
+    Holiday,
+    /// An illness, as received.
+    Ill,
+    /// An injury, as received.
+    Injured,
+    /// A target for its week.
     Target,
+    /// The start of a season.
     Season,
-    /// Every other entry: a holiday, an illness, a fitness setting.
+    /// A training plan applied from this day, named by its `plan_name`.
+    Plan,
+    /// A change to the fitness settings: an eFTP, the fitness and fatigue
+    /// days, or the fitness figures.
+    FitnessSetting,
+    /// A category this engine does not know, read by its name and days.
     Other,
+}
+
+/// The level of a race, A the one the season builds to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRaceLevel {
+    A,
+    B,
+    C,
+}
+
+/// How much the athlete can train on a day, as they set it on the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiTrainingAvailability {
+    Normal,
+    Limited,
+    Unavailable,
+}
+
+/// A figure the source works out or sets on an event. Each is the source's
+/// own, named as its, and never worked out here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiSourceFigureKind {
+    /// The planned intensity, as a percentage of threshold.
+    Intensity,
+    StrainScore,
+    /// The planned work, in joules.
+    Joules,
+    /// The planned work above threshold power, in joules.
+    JoulesAboveFtp,
+    /// The threshold power a fitness setting sets, in watts.
+    Ftp,
+    /// The anaerobic capacity a fitness setting sets, in joules.
+    WPrime,
+    /// The peak power a fitness setting sets, in watts.
+    PMax,
+    /// The days fitness is averaged over.
+    FitnessDays,
+    /// The days fatigue is averaged over.
+    FatigueDays,
+}
+
+/// One of the source's figures on an event.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSourceFigure {
+    pub kind: FfiSourceFigureKind,
+    /// Unit: FfiSourceFigureKind.
+    pub value: f64,
+}
+
+/// A file attached to an event, opened by its address.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiEventAttachment {
+    pub name: String,
+    pub url: Option<String>,
+}
+
+/// Whether the athlete may make one change to an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiMayChange {
+    Yes,
+    /// Yes, once the athlete confirms it.
+    AskFirst,
+    No,
+}
+
+/// Why an entry cannot be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLockReason {
+    /// An illness or injury mark, shown and never changed or sent.
+    HealthMark,
+    /// A kind received and shown, which this app does not change: a target,
+    /// a season start, a plan, a fitness setting or an unknown kind.
+    ReceivedOnly,
+    /// The source does not let the athlete edit it.
+    CoachLocked,
+    /// The source holds its steps read only.
+    ReadOnlySteps,
+    /// A race shared between athletes.
+    SharedRace,
+}
+
+/// What the athlete may change of an entry on the source it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiEntryChanges {
+    /// Move it to other days.
+    pub move_days: FfiMayChange,
+    pub name: FfiMayChange,
+    /// Its words, steps and time.
+    pub words: FfiMayChange,
+    pub delete: FfiMayChange,
+    /// Pair an activity with it.
+    pub pair: FfiMayChange,
+    /// Why, when it cannot be moved, named, reworded or deleted.
+    pub locked: Option<FfiLockReason>,
 }
 
 /// The measure a planned workout is prescribed in.
@@ -137,11 +256,25 @@ pub struct FfiPlannedEvent {
     /// The athlete's line in full, `None` for a source's event.
     pub line: Option<crate::persistence::week_plan::WeekPlanLine>,
     pub name: String,
-    /// The local day the event is planned for, `YYYY-MM-DD`.
+    /// The first local day the event covers, `YYYY-MM-DD`.
+    /// Unit: iso_date.
     pub day: String,
+    /// The last local day the event covers, inclusive. The first day for a
+    /// one-day event.
+    /// Unit: iso_date.
+    pub last_day: String,
+    /// The local start time, `HH:MM`, `None` for an event on its day alone.
+    pub starts_at: Option<String>,
+    /// Whether the entry is its week's rather than its day's: a week note, or
+    /// a target.
+    pub for_week: bool,
     /// The activity type the event is planned as, `Ride`, `Run` and so on.
     pub sport: String,
     pub category: FfiPlannedCategory,
+    /// The level of a race. `None` for any other kind, or a race with none.
+    pub race_level: Option<FfiRaceLevel>,
+    /// The category as the source named it. `None` for the athlete's line.
+    pub source_category: Option<String>,
     pub target: Option<FfiPlanTarget>,
     /// The planned moving time, in seconds.
     /// Unit: second.
@@ -153,8 +286,9 @@ pub struct FfiPlannedEvent {
     pub lines: Vec<FfiPlanLine>,
     /// The step bar, one block per line.
     pub bar: Vec<FfiStepBlock>,
-    /// The id, as the library keys activities, of the activity that answered
-    /// this event. `None` when the event is unpaired or the id is empty or zero.
+    /// The id, as the library keys activities, of the first activity that
+    /// answered this event: the athlete's word, else the source's pairing.
+    /// `None` when nothing answered it.
     pub paired_activity_id: Option<String>,
     /// The planned distance, in metres.
     /// Unit: metre.
@@ -167,6 +301,35 @@ pub struct FfiPlannedEvent {
     /// The fatigue the source projects for the event's day.
     /// Unit: tss.
     pub fatigue: Option<f64>,
+    /// Whether the session is planned indoors.
+    pub indoor: bool,
+    /// A target's time.
+    /// Unit: second.
+    pub target_seconds: Option<f64>,
+    /// A target's distance.
+    /// Unit: metre.
+    pub target_metres: Option<f64>,
+    /// A target's load, as the source counts it.
+    /// Unit: tss.
+    pub target_load: Option<f64>,
+    /// How much the athlete can train on the day.
+    pub availability: Option<FfiTrainingAvailability>,
+    /// The most the athlete can train on the day.
+    /// Unit: second.
+    pub max_training_seconds: Option<f64>,
+    /// The sports the athlete can train on the day, as the source names them.
+    pub can_train_sports: Vec<String>,
+    pub tags: Vec<String>,
+    pub attachments: Vec<FfiEventAttachment>,
+    /// The name of the training plan the event came from.
+    pub plan_name: Option<String>,
+    /// Whether someone other than the athlete made the event. No name is
+    /// given.
+    pub made_elsewhere: bool,
+    /// The source's own figures on the event, each named as its.
+    pub figures: Vec<FfiSourceFigure>,
+    /// What the athlete may change of it on the source.
+    pub changes: FfiEntryChanges,
 }
 
 /// The most lines one plan expands to. A repeat count past any real session
@@ -447,15 +610,73 @@ fn expand_plan(
     (lines, bar)
 }
 
-pub(crate) fn category(raw: Option<&str>) -> FfiPlannedCategory {
+/// The kind a received category names, and a race's level.
+pub(crate) fn category(raw: Option<&str>) -> (FfiPlannedCategory, Option<FfiRaceLevel>) {
+    use FfiPlannedCategory as Kind;
     match raw.unwrap_or("") {
-        "WORKOUT" => FfiPlannedCategory::Workout,
-        "RACE" | "RACE_A" | "RACE_B" | "RACE_C" => FfiPlannedCategory::Race,
-        "NOTE" => FfiPlannedCategory::Note,
-        "TARGET" => FfiPlannedCategory::Target,
-        "SEASON" | "SEASON_START" => FfiPlannedCategory::Season,
-        _ => FfiPlannedCategory::Other,
+        "WORKOUT" => (Kind::Workout, None),
+        "RACE" => (Kind::Race, None),
+        "RACE_A" => (Kind::Race, Some(FfiRaceLevel::A)),
+        "RACE_B" => (Kind::Race, Some(FfiRaceLevel::B)),
+        "RACE_C" => (Kind::Race, Some(FfiRaceLevel::C)),
+        "NOTE" => (Kind::Note, None),
+        "HOLIDAY" => (Kind::Holiday, None),
+        "SICK" => (Kind::Ill, None),
+        "INJURED" => (Kind::Injured, None),
+        "TARGET" => (Kind::Target, None),
+        "SEASON" | "SEASON_START" => (Kind::Season, None),
+        "PLAN" => (Kind::Plan, None),
+        "SET_EFTP" | "FITNESS_DAYS" | "SET_FITNESS" => (Kind::FitnessSetting, None),
+        _ => (Kind::Other, None),
     }
+}
+
+fn availability(raw: Option<&str>) -> Option<FfiTrainingAvailability> {
+    match raw? {
+        "NORMAL" => Some(FfiTrainingAvailability::Normal),
+        "LIMITED" => Some(FfiTrainingAvailability::Limited),
+        "UNAVAILABLE" => Some(FfiTrainingAvailability::Unavailable),
+        _ => None,
+    }
+}
+
+fn words(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn attachments(value: Option<&Value>) -> Vec<FfiEventAttachment> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let text = |key: &str| {
+                        item.get(key)
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_string)
+                    };
+                    let url = text("url");
+                    Some(FfiEventAttachment {
+                        name: text("filename").or_else(|| url.clone())?,
+                        url,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn plan_target(raw: Option<&str>) -> Option<FfiPlanTarget> {
@@ -467,31 +688,41 @@ fn plan_target(raw: Option<&str>) -> Option<FfiPlanTarget> {
     }
 }
 
-/// One stored event body as the screens read it. `None` when the body does
-/// not parse or has no numeric id or dated start.
+/// One offered row: the stored body, and the days and week mark the store
+/// read from it.
+#[derive(Debug, Clone)]
+pub(crate) struct Offered {
+    pub(crate) raw: String,
+    pub(crate) days: EventDays,
+    pub(crate) for_week: bool,
+}
+
+/// One stored event body as the screens read it, its days from the row's
+/// columns. `None` when the body does not parse or has no numeric id.
 fn planned_event(
-    raw: &str,
+    row: &Offered,
     settings: &SportSettings,
     max_hr_on: &dyn Fn(&str, &str) -> Option<f64>,
 ) -> Option<FfiPlannedEvent> {
-    let event: Value = serde_json::from_str(raw).ok()?;
+    let event: Value = serde_json::from_str(&row.raw).ok()?;
     let id = event.get("id").and_then(|id| {
         id.as_f64()
             .or_else(|| id.as_str().and_then(|s| s.parse::<f64>().ok()))
     })?;
-    let day = event
-        .get("start_date_local")
-        .and_then(Value::as_str)
-        .and_then(|start| start.get(..10))?
-        .to_string();
+    let day = row.days.first_day.clone();
     let text = |key: &str| event.get(key).and_then(Value::as_str);
     let sport = text("type").unwrap_or("").to_string();
-    let category = category(text("category"));
+    let (category, race_level) = category(text("category"));
     let (lines, bar) = match (category, event.get("workout_doc")) {
         (FfiPlannedCategory::Workout, Some(doc)) => {
             expand_plan(doc, settings, max_hr_on(&sport, &day), &sport)
         }
         _ => (Vec::new(), Vec::new()),
+    };
+    let named = |key: &str| {
+        text(key)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string)
     };
     Some(FfiPlannedEvent {
         id: Some(id),
@@ -500,8 +731,14 @@ fn planned_event(
         line: None,
         name: text("name").unwrap_or("").to_string(),
         day,
+        last_day: row.days.last_day.clone(),
+        starts_at: row.days.starts_at.clone(),
+        // A target is always its week's, whatever day it was given.
+        for_week: row.for_week || category == FfiPlannedCategory::Target,
         sport,
         category,
+        race_level,
+        source_category: text("category").map(str::to_string),
         target: plan_target(text("target")),
         moving_time: positive(event.get("moving_time")),
         training_load: positive(event.get("icu_training_load")),
@@ -514,6 +751,22 @@ fn planned_event(
             .map(str::to_string),
         fitness: finite(event.get("icu_ctl")),
         fatigue: finite(event.get("icu_atl")),
+        indoor: event
+            .get("indoor")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        target_seconds: positive(event.get("time_target")),
+        target_metres: positive(event.get("distance_target")),
+        target_load: positive(event.get("load_target")),
+        availability: availability(text("training_availability")),
+        max_training_seconds: positive(event.get("max_training_time")),
+        can_train_sports: words(event.get("can_train_sports")),
+        tags: words(event.get("tags")),
+        attachments: attachments(event.get("attachments")),
+        plan_name: named("plan_name"),
+        made_elsewhere: super::calendar_fields::made_elsewhere(&event),
+        figures: super::calendar_fields::figures(&event),
+        changes: super::calendar_fields::changes(&event, category),
     })
 }
 
@@ -529,8 +782,8 @@ pub(crate) fn paired_activity_id(value: Option<&Value>) -> Option<String> {
 
 /// A dated line of the athlete's week plan as a planned entry: its text, or
 /// its saved workout's name, as the name, its kind as the category, its own
-/// time, distance and note, and the activity recorded from it as the one that
-/// answered it. Time away has no category of its own and reads as Other.
+/// time, distance and note, and the first activity paired with it as the one
+/// that answered it. Time away has no category of its own and reads as Other.
 fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPlannedEvent> {
     use crate::persistence::week_plan::{WeekPlanKind, planned_seconds_of};
     let name = if line.text.is_empty() {
@@ -545,24 +798,43 @@ fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPl
         WeekPlanKind::Target => FfiPlannedCategory::Target,
         WeekPlanKind::Away => FfiPlannedCategory::Other,
     };
+    let day = line.day.clone()?;
     Some(FfiPlannedEvent {
         id: None,
         owner: FfiPlanOwner::Athlete,
         key: line.id.clone(),
         name,
-        day: line.day.clone()?,
+        last_day: day.clone(),
+        day,
+        starts_at: None,
+        for_week: false,
         sport: line.sport.clone(),
         category,
+        race_level: None,
+        source_category: None,
         target: None,
         moving_time: planned_seconds_of(&line),
         training_load: None,
         lines: Vec::new(),
         bar: Vec::new(),
-        paired_activity_id: line.recorded_activity_id.clone(),
+        paired_activity_id: line.activity_ids.first().cloned(),
         distance: line.planned_metres,
         description: Some(line.note.clone()).filter(|note| !note.is_empty()),
         fitness: None,
         fatigue: None,
+        indoor: false,
+        target_seconds: None,
+        target_metres: None,
+        target_load: None,
+        availability: None,
+        max_training_seconds: None,
+        can_train_sports: Vec::new(),
+        tags: Vec::new(),
+        attachments: Vec::new(),
+        plan_name: None,
+        made_elsewhere: false,
+        figures: Vec::new(),
+        changes: super::calendar_fields::own_line_changes(),
         line: Some(line),
     })
 }
@@ -586,17 +858,22 @@ pub(crate) mod pooled {
     }
 
     /// Both plans over an inclusive window: the source's stored calendar
-    /// events and the athlete's dated lines, by day, each day's source events
-    /// first. A body that does not parse, or has no id or day, is skipped. Of
-    /// the source's events only the offered ones are answered: a removed
-    /// source keeps the days before its removal. The athlete's lines are
-    /// answered in any library.
+    /// events that cover any day of it, each once, and the athlete's dated
+    /// lines, by first day, each day's source events first. A body that does
+    /// not parse, or has no id or day, is skipped. Of the source's events only
+    /// the offered ones are answered: a removed source keeps the days before
+    /// its removal. The athlete's lines are answered in any library. Each
+    /// entry names the first activity the athlete's pairs or, where they say
+    /// nothing, the source's give it.
     pub(crate) fn planned_events(
         conn: &Connection,
         oldest_ts: i64,
         newest_ts: i64,
     ) -> Result<Vec<FfiPlannedEvent>> {
-        let mut events = source_events(conn, oldest_ts, newest_ts)?;
+        let mut events: Vec<FfiPlannedEvent> = source_events_answered(conn, oldest_ts, newest_ts)?
+            .into_iter()
+            .map(|(event, _)| event)
+            .collect();
         if let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) {
             events.extend(
                 crate::persistence::week_plan::dated_between(conn, &first, &last)?
@@ -609,6 +886,49 @@ pub(crate) mod pooled {
         Ok(events)
     }
 
+    /// The source's offered events over an inclusive window, each with every
+    /// activity that answered it: the athlete's pairs laid over the source's
+    /// own, `paired_activity_id` the first of them.
+    pub(crate) fn source_events_answered(
+        conn: &Connection,
+        oldest_ts: i64,
+        newest_ts: i64,
+    ) -> Result<Vec<(FfiPlannedEvent, Vec<String>)>> {
+        use crate::persistence::plan_pairs::{SourcePairing, answers};
+        let mut events = source_events(conn, oldest_ts, newest_ts)?;
+        let source: Vec<SourcePairing> = events
+            .iter()
+            .filter_map(|event| {
+                Some(SourcePairing {
+                    event: event.key.clone(),
+                    activity_id: event.paired_activity_id.clone()?,
+                })
+            })
+            .collect();
+        let keys: Vec<(super::FfiPlanOwner, String)> = events
+            .iter()
+            .map(|event| (super::FfiPlanOwner::Source, event.key.clone()))
+            .collect();
+        let mut by_event: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for answer in answers(conn, &source, &keys)? {
+            if answer.owner == super::FfiPlanOwner::Source {
+                by_event
+                    .entry(answer.entry)
+                    .or_default()
+                    .push(answer.activity_id);
+            }
+        }
+        Ok(events
+            .drain(..)
+            .map(|mut event| {
+                let activities = by_event.remove(&event.key).unwrap_or_default();
+                event.paired_activity_id = activities.first().cloned();
+                (event, activities)
+            })
+            .collect())
+    }
+
     fn source_events(
         conn: &Connection,
         oldest_ts: i64,
@@ -617,12 +937,12 @@ pub(crate) mod pooled {
         let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) else {
             return Ok(Vec::new());
         };
-        let bodies = Offer::now(conn)?.bodies(conn, &first, &last)?;
+        let rows = Offer::now(conn)?.touching(conn, &first, &last)?;
         let settings = SportSettings::read(conn);
-        let mut events: Vec<FfiPlannedEvent> = bodies
+        let mut events: Vec<FfiPlannedEvent> = rows
             .iter()
-            .filter_map(|raw| {
-                planned_event(raw, &settings, &|sport, day| {
+            .filter_map(|row| {
+                planned_event(row, &settings, &|sport, day| {
                     let at = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
                         .ok()
                         .and_then(|d| d.and_hms_opt(0, 0, 0))
@@ -794,8 +1114,17 @@ mod tests {
     fn read_one(body: Value) -> FfiPlannedEvent {
         let mut body = body;
         body["id"] = json!(9100);
-        body["start_date_local"] = json!("2026-01-02T00:00:00");
-        planned_event(&body.to_string(), &SportSettings::default(), &|_, _| None).unwrap()
+        if body.get("start_date_local").is_none() {
+            body["start_date_local"] = json!("2026-01-02T00:00:00");
+        }
+        let raw = body.to_string();
+        let columns = crate::persistence::calendar_store::read(&raw);
+        let row = Offered {
+            days: columns.days.expect("a dated start"),
+            for_week: columns.for_week.unwrap_or(false),
+            raw,
+        };
+        planned_event(&row, &SportSettings::default(), &|_, _| None).unwrap()
     }
 
     #[test]
@@ -994,5 +1323,449 @@ mod tests {
             lines[0].targets[0].absolute, None,
             "the line converts only by the plan's own threshold"
         );
+    }
+
+    fn epoch(day: &str) -> i64 {
+        chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp()
+    }
+
+    #[test]
+    fn a_holiday_over_christmas_covers_its_days_and_is_read_from_any_one_of_them() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        let holiday = json!({
+            "id": 9201, "name": "Family at the coast", "category": "HOLIDAY",
+            "start_date_local": "2026-12-24T00:00:00",
+            "end_date_local": "2026-12-27T00:00:00",
+        });
+        engine
+            .replace_calendar_events(
+                epoch("2026-12-20"),
+                epoch("2026-12-31"),
+                &[("9201".into(), epoch("2026-12-24"), holiday.to_string())],
+            )
+            .unwrap();
+
+        let christmas = epoch("2026-12-25");
+        let events = pooled::planned_events(&reader, christmas, christmas + 86_399).unwrap();
+        assert_eq!(events.len(), 1, "the one holiday, once");
+        let away = &events[0];
+        assert_eq!(away.category, FfiPlannedCategory::Holiday);
+        assert_eq!(
+            (away.day.as_str(), away.last_day.as_str()),
+            ("2026-12-24", "2026-12-26")
+        );
+        assert_eq!(away.starts_at, None);
+
+        // A read of the days either side of it holds it once, not once a day.
+        let week =
+            pooled::planned_events(&reader, epoch("2026-12-21"), epoch("2026-12-28")).unwrap();
+        assert_eq!(week.len(), 1);
+        // And the day after it ends holds nothing.
+        let after = epoch("2026-12-27");
+        assert!(
+            pooled::planned_events(&reader, after, after + 86_399)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn each_received_category_reads_as_its_own_kind() {
+        let cases = [
+            ("WORKOUT", FfiPlannedCategory::Workout, None),
+            ("RACE_A", FfiPlannedCategory::Race, Some(FfiRaceLevel::A)),
+            ("RACE_B", FfiPlannedCategory::Race, Some(FfiRaceLevel::B)),
+            ("RACE_C", FfiPlannedCategory::Race, Some(FfiRaceLevel::C)),
+            ("NOTE", FfiPlannedCategory::Note, None),
+            ("HOLIDAY", FfiPlannedCategory::Holiday, None),
+            ("SICK", FfiPlannedCategory::Ill, None),
+            ("INJURED", FfiPlannedCategory::Injured, None),
+            ("TARGET", FfiPlannedCategory::Target, None),
+            ("SEASON_START", FfiPlannedCategory::Season, None),
+            ("PLAN", FfiPlannedCategory::Plan, None),
+            ("SET_EFTP", FfiPlannedCategory::FitnessSetting, None),
+            ("FITNESS_DAYS", FfiPlannedCategory::FitnessSetting, None),
+            ("SET_FITNESS", FfiPlannedCategory::FitnessSetting, None),
+            ("TAPER_BLOCK", FfiPlannedCategory::Other, None),
+        ];
+        for (received, kind, level) in cases {
+            let event = read_one(json!({ "category": received, "name": "Entry" }));
+            assert_eq!(
+                (event.category, event.race_level),
+                (kind, level),
+                "{received}"
+            );
+            assert_eq!(event.source_category.as_deref(), Some(received));
+        }
+    }
+
+    #[test]
+    fn a_b_race_at_half_past_nine_reads_its_level_and_start() {
+        let race = read_one(json!({
+            "category": "RACE_B", "name": "Harbour half", "type": "Run",
+            "start_date_local": "2026-01-02T09:30:00",
+        }));
+        assert_eq!(race.category, FfiPlannedCategory::Race);
+        assert_eq!(race.race_level, Some(FfiRaceLevel::B));
+        assert_eq!(race.starts_at.as_deref(), Some("09:30"));
+        assert_eq!(
+            (race.day.as_str(), race.last_day.as_str()),
+            ("2026-01-02", "2026-01-02")
+        );
+    }
+
+    #[test]
+    fn an_unknown_category_and_field_answers_a_row_with_its_name_and_days() {
+        let (_dir, mut engine, reader) = engine_and_reader();
+        store(
+            &mut engine,
+            &[json!({
+                "id": 9301, "name": "Altitude block", "category": "ALTITUDE_CAMP",
+                "start_date_local": "2026-01-02T00:00:00",
+                "end_date_local": "2026-01-05T00:00:00",
+                "oxygen_tent": { "hours": 10 },
+            })],
+        );
+        let events = pooled::planned_events(&reader, DAY, DAY + 86_399).unwrap();
+        assert_eq!(events.len(), 1);
+        let camp = &events[0];
+        assert_eq!(camp.category, FfiPlannedCategory::Other);
+        assert_eq!(camp.source_category.as_deref(), Some("ALTITUDE_CAMP"));
+        assert_eq!(camp.name, "Altitude block");
+        assert_eq!(
+            (camp.day.as_str(), camp.last_day.as_str()),
+            ("2026-01-02", "2026-01-04")
+        );
+        assert_eq!(camp.changes, locked(FfiLockReason::ReceivedOnly));
+        // An absent field shows nothing.
+        assert!(camp.tags.is_empty() && camp.attachments.is_empty() && camp.figures.is_empty());
+        assert_eq!((camp.plan_name.as_deref(), camp.availability), (None, None));
+        assert!(!camp.indoor && !camp.made_elsewhere && !camp.for_week);
+    }
+
+    #[test]
+    fn a_received_event_carries_every_fact_a_plan_entry_shows() {
+        let event = read_one(json!({
+            "category": "WORKOUT", "name": "Turbo sweet spot", "type": "VirtualRide",
+            "start_date_local": "2026-01-02T18:15:00", "indoor": true,
+            "tags": ["base", "turbo"],
+            "attachments": [{ "id": "a1", "filename": "route.gpx", "url": "https://example.invalid/route.gpx" }],
+            "plan_name": "Spring base", "athlete_id": "i100", "created_by_id": "i200",
+            "time_target": 3600, "distance_target": 40_000.0, "load_target": 80,
+            "training_availability": "LIMITED", "max_training_time": 3600,
+            "can_train_sports": ["Ride", "Swim"],
+            "icu_intensity": 88.5, "strain_score": 120.0, "joules": 900_000,
+            "joules_above_ftp": 60_000, "icu_ftp": 280, "w_prime": 20_000, "p_max": 900,
+            "ctl_days": 42, "atl_days": 7,
+        }));
+        assert_eq!(event.starts_at.as_deref(), Some("18:15"));
+        assert!(event.indoor);
+        assert_eq!(event.tags, vec!["base".to_string(), "turbo".to_string()]);
+        assert_eq!(
+            event.attachments,
+            vec![FfiEventAttachment {
+                name: "route.gpx".into(),
+                url: Some("https://example.invalid/route.gpx".into()),
+            }]
+        );
+        assert_eq!(event.plan_name.as_deref(), Some("Spring base"));
+        assert!(event.made_elsewhere);
+        assert_eq!(
+            (event.target_seconds, event.target_metres, event.target_load),
+            (Some(3600.0), Some(40_000.0), Some(80.0))
+        );
+        assert_eq!(event.availability, Some(FfiTrainingAvailability::Limited));
+        assert_eq!(event.max_training_seconds, Some(3600.0));
+        assert_eq!(
+            event.can_train_sports,
+            vec!["Ride".to_string(), "Swim".to_string()]
+        );
+        let figure = |kind| {
+            event
+                .figures
+                .iter()
+                .find(|f| f.kind == kind)
+                .map(|f| f.value)
+        };
+        assert_eq!(figure(FfiSourceFigureKind::Intensity), Some(88.5));
+        assert_eq!(figure(FfiSourceFigureKind::StrainScore), Some(120.0));
+        assert_eq!(figure(FfiSourceFigureKind::Joules), Some(900_000.0));
+        assert_eq!(figure(FfiSourceFigureKind::JoulesAboveFtp), Some(60_000.0));
+        assert_eq!(figure(FfiSourceFigureKind::Ftp), Some(280.0));
+        assert_eq!(figure(FfiSourceFigureKind::WPrime), Some(20_000.0));
+        assert_eq!(figure(FfiSourceFigureKind::PMax), Some(900.0));
+        assert_eq!(figure(FfiSourceFigureKind::FitnessDays), Some(42.0));
+        assert_eq!(figure(FfiSourceFigureKind::FatigueDays), Some(7.0));
+
+        let mine = read_one(json!({ "athlete_id": "i100", "created_by_id": "i100" }));
+        assert!(!mine.made_elsewhere);
+    }
+
+    #[test]
+    fn a_received_target_is_its_weeks_and_a_week_note_keeps_its_day() {
+        let target = read_one(json!({
+            "category": "TARGET", "type": "Run", "time_target": 18_000,
+            "start_date_local": "2026-01-05T00:00:00", "for_week": false,
+        }));
+        assert!(target.for_week);
+        assert_eq!(target.day, "2026-01-05");
+        let note = read_one(json!({
+            "category": "NOTE", "name": "Travel week",
+            "start_date_local": "2026-01-07T00:00:00", "for_week": true,
+        }));
+        assert!(note.for_week);
+        assert_eq!(note.day, "2026-01-07");
+    }
+
+    fn answers(
+        move_days: FfiMayChange,
+        name: FfiMayChange,
+        words: FfiMayChange,
+        delete: FfiMayChange,
+        pair: FfiMayChange,
+        locked: Option<FfiLockReason>,
+    ) -> FfiEntryChanges {
+        FfiEntryChanges {
+            move_days,
+            name,
+            words,
+            delete,
+            pair,
+            locked,
+        }
+    }
+
+    fn locked(reason: FfiLockReason) -> FfiEntryChanges {
+        use FfiMayChange::No;
+        answers(No, No, No, No, No, Some(reason))
+    }
+
+    #[test]
+    fn what_may_be_changed_follows_one_answer_for_each_kind_of_event() {
+        use FfiMayChange::{AskFirst, No, Yes};
+        let own = json!({ "athlete_id": "i100", "created_by_id": "i100" });
+        let with = |extra: Value| {
+            let mut body = own.clone();
+            for (key, value) in extra.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            body
+        };
+        let cases = [
+            (
+                "made by this app",
+                with(json!({ "category": "WORKOUT", "external_id": "veloq:line-1" })),
+                answers(Yes, Yes, Yes, Yes, Yes, None),
+            ),
+            (
+                "the athlete's own, made there",
+                with(json!({ "category": "WORKOUT" })),
+                answers(Yes, Yes, Yes, AskFirst, Yes, None),
+            ),
+            (
+                "the athlete's own race",
+                with(json!({ "category": "RACE_A" })),
+                answers(Yes, Yes, Yes, AskFirst, Yes, None),
+            ),
+            (
+                "the athlete's own note takes no activity",
+                with(json!({ "category": "NOTE" })),
+                answers(Yes, Yes, Yes, AskFirst, No, None),
+            ),
+            (
+                "made by someone else",
+                with(json!({ "category": "WORKOUT", "created_by_id": "i200" })),
+                answers(Yes, AskFirst, AskFirst, AskFirst, Yes, None),
+            ),
+            (
+                "steps that are read only",
+                with(json!({ "category": "WORKOUT", "structure_read_only": true })),
+                answers(No, No, No, No, Yes, Some(FfiLockReason::ReadOnlySteps)),
+            ),
+            (
+                "a shared race",
+                with(json!({ "category": "RACE_A", "shared_event_id": 77 })),
+                answers(No, No, No, No, Yes, Some(FfiLockReason::SharedRace)),
+            ),
+            (
+                "the athlete may not edit it",
+                with(json!({ "category": "WORKOUT", "athlete_cannot_edit": true })),
+                answers(No, No, No, No, Yes, Some(FfiLockReason::CoachLocked)),
+            ),
+            (
+                "a target",
+                with(json!({ "category": "TARGET", "external_id": "veloq:line-2" })),
+                locked(FfiLockReason::ReceivedOnly),
+            ),
+            (
+                "a season start",
+                with(json!({ "category": "SEASON_START" })),
+                locked(FfiLockReason::ReceivedOnly),
+            ),
+            (
+                "a plan",
+                with(json!({ "category": "PLAN" })),
+                locked(FfiLockReason::ReceivedOnly),
+            ),
+            (
+                "a settings event",
+                with(json!({ "category": "SET_EFTP" })),
+                locked(FfiLockReason::ReceivedOnly),
+            ),
+            (
+                "an unknown kind",
+                with(json!({ "category": "ALTITUDE_CAMP" })),
+                locked(FfiLockReason::ReceivedOnly),
+            ),
+            (
+                "an illness",
+                with(json!({ "category": "SICK" })),
+                locked(FfiLockReason::HealthMark),
+            ),
+            (
+                "an injury",
+                with(json!({ "category": "INJURED" })),
+                locked(FfiLockReason::HealthMark),
+            ),
+            (
+                "an injury this app wrote",
+                with(json!({ "category": "INJURED", "external_id": "veloq:line-3" })),
+                locked(FfiLockReason::HealthMark),
+            ),
+        ];
+        for (case, body, expected) in cases {
+            assert_eq!(read_one(body).changes, expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn the_athletes_own_line_may_be_changed_in_every_way() {
+        let (_dir, engine, reader) = engine_and_reader();
+        let draft = serde_json::from_value(json!({
+            "week": "2025-12-29", "day": "2026-01-02", "sport": "Run", "text": "Easy run",
+        }))
+        .expect("a draft");
+        crate::persistence::week_plan::apply(
+            &engine.db,
+            crate::persistence::week_plan::WeekPlanCommand::Add { draft },
+            DAY,
+        )
+        .expect("added");
+        let entries = pooled::planned_events(&reader, DAY, DAY + 86_399).unwrap();
+        let entry = entries
+            .iter()
+            .find(|e| e.owner == FfiPlanOwner::Athlete)
+            .expect("the line");
+        assert_eq!(entry.last_day, "2026-01-02");
+        use FfiMayChange::Yes;
+        assert_eq!(entry.changes, answers(Yes, Yes, Yes, Yes, Yes, None));
+    }
+
+    /// A small seeded generator, so every run walks the same cases.
+    struct SplitMix(u64);
+
+    impl SplitMix {
+        fn below(&mut self, n: u64) -> i64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((z ^ (z >> 31)) % n) as i64
+        }
+    }
+
+    /// A body's local stamp moved by whole days, its time and form kept.
+    fn moved(stamp: &str, days: i64) -> String {
+        let day = chrono::NaiveDate::parse_from_str(&stamp[..10], "%Y-%m-%d").unwrap()
+            + chrono::Duration::days(days);
+        format!("{day}{}", &stamp[10..])
+    }
+
+    #[test]
+    fn moving_an_event_by_whole_days_moves_its_days_and_moving_back_restores_them() {
+        let mut rng = SplitMix(0x0c41_e7da);
+        let base = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let stamp = |rng: &mut SplitMix| {
+            let day = base + chrono::Duration::days(rng.below(40) - 20);
+            match rng.below(3) {
+                0 => format!("{day}T00:00:00"),
+                _ => format!("{day}T{:02}:{:02}:00", rng.below(24), rng.below(60)),
+            }
+        };
+        for _ in 0..2_000 {
+            let start = stamp(&mut rng);
+            let end = (rng.below(3) > 0).then(|| stamp(&mut rng));
+            let shift = rng.below(800) - 400;
+            let body = |start: &str, end: Option<&str>| {
+                let mut body = json!({ "category": "HOLIDAY", "start_date_local": start });
+                if let Some(end) = end {
+                    body["end_date_local"] = json!(end);
+                }
+                read_one(body)
+            };
+            let before = body(&start, end.as_deref());
+            let there = body(
+                &moved(&start, shift),
+                end.as_deref().map(|e| moved(e, shift)).as_deref(),
+            );
+            let by = |day: &str| {
+                (chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").unwrap()
+                    + chrono::Duration::days(shift))
+                .to_string()
+            };
+            assert_eq!(
+                (
+                    there.day.clone(),
+                    there.last_day.clone(),
+                    there.starts_at.clone()
+                ),
+                (
+                    by(&before.day),
+                    by(&before.last_day),
+                    before.starts_at.clone()
+                ),
+                "{start} to {end:?} moved {shift}"
+            );
+            let back = body(
+                &moved(&moved(&start, shift), -shift),
+                end.as_deref()
+                    .map(|e| moved(&moved(e, shift), -shift))
+                    .as_deref(),
+            );
+            assert_eq!(
+                (back.day, back.last_day, back.starts_at),
+                (before.day, before.last_day, before.starts_at),
+                "{start} to {end:?} moved {shift} and back"
+            );
+        }
+    }
+
+    #[test]
+    fn an_illness_and_its_words_stay_out_of_the_metadata_record() {
+        let (_dir, mut engine, _reader) = engine_and_reader();
+        let words = "Chest infection, antibiotics until Friday";
+        store(
+            &mut engine,
+            &[json!({
+                "id": 9401, "name": "Chest infection", "category": "SICK",
+                "start_date_local": "2026-01-02T00:00:00", "description": words,
+            })],
+        );
+        for scope in [
+            crate::persistence::record_backup::RecordScope::Whole,
+            crate::persistence::record_backup::RecordScope::Automatic,
+        ] {
+            let payload =
+                crate::persistence::record_backup::collect_record_payload_for(&engine.db, scope)
+                    .unwrap();
+            let written = serde_json::to_string(&payload.entries).unwrap();
+            assert!(!written.contains("antibiotics"), "{scope:?}");
+            assert!(!written.contains("Chest infection"), "{scope:?}");
+        }
     }
 }

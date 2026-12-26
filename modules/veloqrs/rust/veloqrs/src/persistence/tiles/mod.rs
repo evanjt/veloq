@@ -287,6 +287,103 @@ fn priority_rank(coord: (u8, u32, u32), priority: Option<(f64, f64, u8)>) -> u8 
     if z.abs_diff(zoom) <= 1 { 0 } else { 1 }
 }
 
+/// The prefix of the folder a format change moves the old zoom folders into.
+/// The leading dot keeps it apart from the zoom folders the map reads.
+const RETIRED_PREFIX: &str = ".retired-";
+
+/// Which thread each removal of the retired folders ran on, for the launch test.
+#[cfg(test)]
+static RETIRED_SWEEPS: Mutex<Vec<(PathBuf, std::thread::ThreadId)>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn retired_sweep_thread(base: &Path) -> Option<std::thread::ThreadId> {
+    RETIRED_SWEEPS
+        .lock_recover()
+        .iter()
+        .rev()
+        .find(|(held, _)| held == base)
+        .map(|(_, thread)| *thread)
+}
+
+/// Moves the zoom folders of the old format under `base` into one retired
+/// folder inside it, so no old tile is read from its usual path. A move within
+/// the set is a rename, which is quick, where the delete is not. Returns false
+/// when a folder could not be moved, so the caller leaves the version stale.
+fn retire_tile_zooms(base: &Path) -> bool {
+    let zooms: Vec<PathBuf> = match std::fs::read_dir(base) {
+        Ok(entries) => entries
+            .flatten()
+            .filter(|entry| {
+                entry.file_name().to_string_lossy().parse::<u8>().is_ok() && entry.path().is_dir()
+            })
+            .map(|entry| entry.path())
+            .collect(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(e) => {
+            log::warn!("[heatmap] Could not list the tiles at {:?}: {}", base, e);
+            return false;
+        }
+    };
+    if zooms.is_empty() {
+        return true;
+    }
+    let retired = base.join(format!("{RETIRED_PREFIX}{}", now_ms()));
+    if let Err(e) = std::fs::create_dir_all(&retired) {
+        log::warn!(
+            "[heatmap] Could not make the retired tiles folder {:?}: {}",
+            retired,
+            e
+        );
+        return false;
+    }
+    for zoom in zooms {
+        let Some(name) = zoom.file_name() else {
+            continue;
+        };
+        if let Err(e) = std::fs::rename(&zoom, retired.join(name)) {
+            log::warn!("[heatmap] Could not retire the tiles at {:?}: {}", zoom, e);
+            return false;
+        }
+    }
+    true
+}
+
+/// Removes the retired folders under `base` on a background thread.
+fn remove_retired_tiles_detached(base: &Path) {
+    let base = base.to_path_buf();
+    crate::threads::spawn_background("veloq-retired", move || {
+        remove_retired_tiles(&base);
+    });
+}
+
+/// Removes every retired folder under `base`. One that cannot be removed stays
+/// for the next launch, which sweeps it again.
+fn remove_retired_tiles(base: &Path) -> usize {
+    #[cfg(test)]
+    RETIRED_SWEEPS
+        .lock_recover()
+        .push((base.to_path_buf(), std::thread::current().id()));
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !entry.file_name().to_string_lossy().starts_with(RETIRED_PREFIX) || !path.is_dir() {
+            continue;
+        }
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => removed += 1,
+            Err(e) => log::warn!(
+                "[heatmap] Could not remove the retired tiles at {:?}: {}",
+                path,
+                e
+            ),
+        }
+    }
+    removed
+}
+
 impl PersistentEngine {
     /// Check whether heatmap tiles need (re)generation.
     /// Returns true if the dirty marker exists or no version file is present (first time / cache cleared).
@@ -330,13 +427,7 @@ impl PersistentEngine {
                 current_version.trim(),
                 TILE_FORMAT_VERSION
             );
-            let cleared = match crate::heatmap::raster::clear_all_tiles(Path::new(&path)) {
-                Ok(_) => true,
-                Err(e) => {
-                    log::warn!("[heatmap] {}", e);
-                    false
-                }
-            };
+            let retired = retire_tile_zooms(Path::new(&path));
             if let Err(e) = std::fs::create_dir_all(&path) {
                 log::warn!(
                     "[heatmap] Failed to create tiles directory {:?}: {}",
@@ -344,9 +435,9 @@ impl PersistentEngine {
                     e
                 );
             }
-            // Stamp the version only once the old set is gone, so a clear that
-            // failed is retried on the next launch rather than read as current.
-            if cleared && let Err(e) = std::fs::write(&version_file, TILE_FORMAT_VERSION) {
+            // Stamp the version only once the old zooms are out of the way, so a
+            // retire that failed is retried on the next launch rather than read as current.
+            if retired && let Err(e) = std::fs::write(&version_file, TILE_FORMAT_VERSION) {
                 log::warn!(
                     "[heatmap] Failed to write version file {:?}: {}",
                     version_file,
@@ -356,6 +447,9 @@ impl PersistentEngine {
             // Format changed - mark dirty so generation runs
             self.mark_heatmap_dirty();
         }
+        // The old tiles, and any left by a launch whose delete did not finish,
+        // are removed off this thread.
+        remove_retired_tiles_detached(Path::new(&path));
 
         // The deep tiles held are counted afresh from the tree, off the
         // caller, which is the JS thread at launch.

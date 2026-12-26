@@ -3,7 +3,7 @@ title: Achtergrondtaken
 description: Wat het scherm met achtergrondtaken opsomt, wat de pagina van een taak toont en wat het detail van een run zegt over hoe hij eindigde.
 sidebar:
   order: 1
-translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
+translatedFrom: 74995a1e2a97578cd9dec44f3a4785edb55cb44f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -41,12 +41,16 @@ claims:
     proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
+  - says: A rebuild whose counts wait on elevation says so in place of its counts.
+    proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run recorded before the end was kept says the end was not recorded.
     proof: src/features/settings/lib/runEnd.ts#runEndLine
   - says: Working out activity figures works out each activity's best efforts, zone times, curve figures and map line from what is stored, and counts the activities still missing any of them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity_figures.rs#owed_count
   - says: While the library copy is owed or running, the sync, section finding, the downloads and the figures wait on it by name, and the copy cannot be stopped.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs#copy_holds
+  - says: The original files job says why it downloads and says a wait once, under the title, with the share it spent shown under Limits.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#pageWaitLine
 ---
 
 Veloq doet wat werk zonder dat erom gevraagd wordt: het haalt nieuwe activiteiten op, downloadt de metingen die ze missen, vindt je secties en schrijft back-ups. Het scherm met achtergrondtaken somt dat werk op en zegt wat elke taak doet.
@@ -83,11 +87,15 @@ Twee taken onder **{{label backgroundJobs.group.libraryUpkeep}}** hebben alleen 
 
 Op een rij drukken opent de pagina van die taak. Hij zegt waar de taak voor dient en toont dan:
 
-- **{{label backgroundJobs.page.source.intervalsIcu}}**: de sectie Bron noemt de dienst waar de taak zijn gegevens vandaan haalt: intervals.icu, Garmin, de kaarttegelserver of de plekken die je voor back-ups koos. Een taak die geen dienst aanroept, leest "{{label backgroundJobs.page.source.thisDevice}}". De sync, de metingen- en hoogtedownloads en het opnieuw ophalen lezen ook "{{label backgroundJobs.page.source.weather}}" Het weer komt mee in de activiteitsgegevens die intervals.icu al stuurt. Geen taak vraagt het apart op.
+- **{{label backgroundJobs.page.source.intervalsIcu}}**: het Bron-gedeelte noemt de dienst waar de taak haar gegevens vandaan haalt: intervals.icu, Garmin, de kaarttegelserver of de plekken die je voor back-ups hebt gekozen. Een taak die geen dienst vraagt, toont “{{label backgroundJobs.page.source.thisDevice}}”. De synchronisatie, de metingen, de hoogtedownloads en het opnieuw ophalen tonen ook “{{label backgroundJobs.page.source.weather}}”. Het weer zit mee in de activiteitsgegevens die intervals.icu al stuurt. Geen taak haalt het apart op.
 - **{{label backgroundJobs.page.progress}}**: hoeveel activiteiten klaar zijn van het totaal en, terwijl hij loopt, de snelheid en de resterende tijd.
 - **{{label backgroundJobs.page.limits}}**: het aandeel van de verzoeken van die dag aan intervals.icu dat de taak heeft gebruikt en wanneer het reset, een pauze als de server of de verzoeklimiet hem heeft gestopt, en de taak waarachter hij wacht.
 - **{{label backgroundJobs.errors.title}}**: wat er misging, gegroepeerd per reden met een aantal. Op een reden drukken opent de activiteiten die erdoor mislukten.
 - **{{label backgroundJobs.page.runs}}**: de meest recente runs, elk met wanneer hij liep, wat hij deed, hoe hij eindigde en hoe lang hij duurde. **{{label backgroundJobs.page.olderRuns}}** haalt de runs daarvoor erbij.
+
+Een wachttijd wordt één keer genoemd, onder de titel, zoals „De downloads van vandaag zijn opgebruikt door andere activiteitsgegevens, hervat 11:18”. **{{label backgroundJobs.page.limits}}** houdt het gebruikte aandeel en de resettijd vast, en een knop die niet kan geeft zijn eigen reden.
+
+**{{label backgroundJobs.jobTitle.originalFiles}}** zegt waarom het bestaat: vanaf versie 0.5 bewaart Veloq het originele bestand van elke activiteit op je telefoon, zodat je bibliotheek van jou is en je er een back-up van kunt maken. De bestanden komen een paar tegelijk binnen op de achtergrond, en er wacht niets anders op.
 
 De Garmin-pull biedt Pauze en Run annuleren aan terwijl hij draait. Een pauze duurt tot je hervat, en Hervatten gaat verder vanaf de maand die de pull had bereikt. Run annuleren beëindigt de ronde en houdt niets vast. Weigert Garmin de sleutel, dan biedt de pagina een link naar de Garmin-pagina, waar de sleutel wordt vervangen.
 
@@ -121,7 +129,7 @@ Op een run drukken opent zijn detail:
 
 - **{{label backgroundJobs.run.why}}**: de reden dat de run eindigde, en wat hij voor een latere run liet liggen, of dat hij niets liet liggen.
 - **{{label backgroundJobs.run.when}}**: wanneer hij begon en eindigde, en hoe lang hij duurde.
-- **{{label backgroundJobs.run.counts}}**: wat hij oppakte, toevoegde, wijzigde, uit dienst nam en waar hij faalde, elk in de eenheid die de taak telt, zoals activiteiten, secties, tegels of bestanden. Een telling die de taak niet meet, wordt niet getoond.
+- **{{label backgroundJobs.run.counts}}**: wat hij oppakte, toevoegde, wijzigde, uit dienst nam en waar hij faalde, elk in de eenheid die de taak telt, zoals activiteiten, secties, tegels of bestanden. Een telling die de taak niet meet, wordt niet getoond. Een herbouw waarvan de tellingen op de hoogtegegevens wachten, toont in plaats daarvan **{{label backgroundJobs.run.countsOwed}}**, tot het downloaden klaar is.
 
 Een sync noemt de activiteiten die hij toevoegde en wijzigde, telt de activiteiten die intervals.icu verlieten als uit dienst genomen en laat een run achter, ook als hij alleen verwijderde. De verwijderde activiteiten staan in de eigen geschiedenis van de activiteit.
 

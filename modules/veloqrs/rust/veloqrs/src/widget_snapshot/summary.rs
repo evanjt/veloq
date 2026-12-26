@@ -6,8 +6,8 @@ use super::*;
 // Summary card
 // ---------------------------------------------------------------------------
 
-/// The metrics the in-app summary card offers as its hero, in its picker's order.
-pub(super) const SUMMARY_HERO_IDS: [&str; 3] = ["fitness", "form", "hrv"];
+/// The metrics a summary card or a widget's own picker offers as its hero, in its picker's order.
+pub(super) const SUMMARY_HERO_IDS: [&str; 4] = ["fitness", "form", "hrv", "weekHours"];
 
 /// The metrics the in-app summary card offers, in the order its picker lists them.
 pub(super) const SUMMARY_METRIC_IDS: [&str; 10] = [

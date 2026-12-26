@@ -27,7 +27,7 @@ import {
   dayText,
   km,
   longKm,
-  kmh,
+  speedOf,
   signedDuration,
   climb,
 } from '../format';
@@ -104,6 +104,7 @@ import { EffortOverlay, useOverlayKeys } from './EffortOverlay';
 import { seriesOf, type ChosenLap, type OverlaySeries } from '../effortOverlay';
 import type { MapOverlay } from '../map/overlayLayers';
 import { courseMenu } from './CourseExports';
+import { RouteHistory } from './RouteHistory';
 import { useSingleExport } from '../useSingleExport';
 
 type RouteDetailResult = Methods['route.detail']['result'];
@@ -127,11 +128,16 @@ export type RouteModel = ReturnType<typeof useRouteModel>;
 /** The attempts as the table and the map's colouring use them, the engine's best marked. */
 function attemptsOfModel(model: RouteModel): Attempt[] {
   const best = model.attempts.value?.best?.activityId;
+  const sports = new Map(
+    (model.attempts.value?.activityMetrics ?? []).map((m) => [m.activityId, m.sportType])
+  );
   return (model.attempts.value?.performances ?? []).map((p) => ({
     activityId: p.activityId,
     name: p.name,
     date: p.date,
     speed: p.speed,
+    paceText: p.paceText ?? null,
+    sportType: sports.get(p.activityId) ?? null,
     movingTime: p.movingTime,
     isBest: p.activityId === best,
     direction: p.direction,
@@ -435,7 +441,8 @@ function AttemptsTable({
         : row.direction === 'reverse'
           ? t('connectPage.sections.reverse')
           : '–',
-    speed: (row) => kmh(row.speed),
+    speed: (row) =>
+      speedOf(row.sportType, row.speed, row.paceText?.metricText, row.paceText?.imperialText),
   };
   const bothWays = hasBothDirections(rows);
   const columns: Column<Row>[] = ATTEMPT_COLUMNS.filter(
@@ -990,6 +997,7 @@ function RouteBody({ route, id }: { route: Route; id: string }) {
           onInclude={(ids) => void change(ids, false)}
         />
       ) : null}
+      <RouteHistory id={id} />
       {(batch.refusal ?? editing.refusal) ? (
         <Alert tone="error">{batch.refusal ?? editing.refusal}</Alert>
       ) : null}

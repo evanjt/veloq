@@ -37,7 +37,7 @@ const ATTRIBUTES = new Set([
 // Screens only the developer switch reaches, which stay in English in every locale.
 const DEBUG_SCREENS = [
   'src/features/settings/components/DebugScreen.tsx',
-  'src/app/dev-gallery.tsx',
+  'src/features/settings/screens/DevGalleryScreen.tsx',
   'src/features/insights/components/InsightDebugPanel.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',
 ];

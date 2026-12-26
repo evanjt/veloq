@@ -230,6 +230,8 @@ interface VeloqWatchModule {
   releaseSync(): void;
   /** A section batch, behind every lift message and never while a lift holds the link. */
   sendSync(message: Record<string, unknown>): Promise<string>;
+  /** Asks for the section sync that runs with Veloq closed. */
+  askBackgroundSync(): void;
   addListener(
     name: 'onMessage' | 'onState' | 'onRetry',
     listener: (event: {

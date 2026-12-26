@@ -349,6 +349,34 @@ fn owe_streams(engine: &PersistentEngine, count: u32) {
     engine.db.execute_batch("COMMIT").unwrap();
 }
 
+/// The originals' own day figure with nothing drawn, for a catch-up read that
+/// has no originals owed.
+const ORIGINALS_IDLE: (u32, u32) = (80, 0);
+
+/// Scenario: only original files are owed and today's originals share is spent.
+///
+/// Expected behaviour: the days left follow the originals' own daily figure and
+/// not the backfill's, and the pace line shows that figure, so a library owing
+/// files for a week does not read two days.
+#[test]
+fn the_catch_up_days_follow_the_originals_own_pace_when_only_originals_are_owed() {
+    use crate::net::governor::{Allowance, BACKFILL_ALLOWANCE};
+
+    let engine = PersistentEngine::in_memory().unwrap();
+    owe_streams(&engine, 4);
+    engine.db.execute("DELETE FROM gps_tracks", []).unwrap();
+    let backfill = Allowance {
+        per_fifteen_minutes: None,
+        per_day: BACKFILL_ALLOWANCE.per_day,
+    };
+    let data = catch_up_data_under(&engine.db, backfill, (backfill.per_day, 0), false, (2, 2))
+        .unwrap()
+        .expect("four originals are owed");
+    assert_eq!(data.owed, 4);
+    assert_eq!(data.per_day, Some(2));
+    assert_eq!(data.days_left, Some(3), "none left today, then two a day");
+}
+
 /// Scenario: the backup page asks what an upgrade's catch-up still owes.
 ///
 /// Expected behaviour: a library with nothing owed has no catch-up section, a
@@ -365,7 +393,7 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
     let today = (slow.per_day, 0);
     let engine = PersistentEngine::in_memory().unwrap();
     assert_eq!(
-        catch_up_data_under(&engine.db, slow, today, false).unwrap(),
+        catch_up_data_under(&engine.db, slow, today, false, ORIGINALS_IDLE).unwrap(),
         None
     );
 
@@ -384,7 +412,7 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
         .execute("DELETE FROM gps_tracks WHERE activity_id = 'owed-0'", [])
         .unwrap();
 
-    let data = catch_up_data_under(&engine.db, slow, today, false)
+    let data = catch_up_data_under(&engine.db, slow, today, false, ORIGINALS_IDLE)
         .unwrap()
         .expect("three activities are still owed");
     assert_eq!((data.total, data.owed), (4, 3));
@@ -394,7 +422,7 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
     assert!(data.can_go_faster);
     assert!(data.bytes > 0.0, "owed downloads are priced");
 
-    let drawn = catch_up_data_under(&engine.db, slow, (slow.per_day, 98), false)
+    let drawn = catch_up_data_under(&engine.db, slow, (slow.per_day, 98), false, ORIGINALS_IDLE)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -407,9 +435,15 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
         per_day: Some(800),
         ..slow
     };
-    let data = catch_up_data_under(&engine.db, faster, (faster.per_day, 0), true)
-        .unwrap()
-        .unwrap();
+    let data = catch_up_data_under(
+        &engine.db,
+        faster,
+        (faster.per_day, 0),
+        true,
+        ORIGINALS_IDLE,
+    )
+    .unwrap()
+    .unwrap();
     assert!(!data.can_go_faster, "already at the install's own share");
     assert_eq!(data.per_day, Some(800));
 
@@ -417,7 +451,7 @@ fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
         per_fifteen_minutes: Some(2_000),
         per_day: None,
     };
-    let data = catch_up_data_under(&engine.db, lifted, (None, 0), false)
+    let data = catch_up_data_under(&engine.db, lifted, (None, 0), false, ORIGINALS_IDLE)
         .unwrap()
         .unwrap();
     assert_eq!((data.per_day, data.days_left), (None, None));
@@ -837,6 +871,7 @@ fn a_rederive_run_names_the_activities_it_changed_and_failed() {
     let engine = PersistentEngine::in_memory().unwrap();
     crate::net::import::rebuild::rederive::record_run(
         &engine.db,
+        &crate::persistence::job_runs::RunKey::mint(),
         false,
         &["a".to_string(), "b".to_string()],
         &[],

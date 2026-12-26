@@ -43,6 +43,8 @@ export type ExportSheetInput =
       hasTrack: boolean;
       /** The activity holds timed samples, which FIT is written from. */
       hasSamples: boolean;
+      /** The track has no stored times, so FIT says they are not downloaded yet. */
+      trackWithoutTimes?: boolean;
       /** The engine holds strength sets for the activity, which JSON and CSV are written from. */
       hasSets: boolean;
       /** Where the FIT file comes from, so its row says whether it is the kept original. */

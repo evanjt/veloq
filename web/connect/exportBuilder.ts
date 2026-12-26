@@ -1,11 +1,9 @@
-// The export builder's decisions, apart from its view: the address a selection opens it at, which
-// forms the phone refuses, and the privacy trim the phone holds. Pure, so a test drives it
-// without a browser.
+// The export builder's decisions, apart from its view: the address a selection opens it at and
+// which forms the phone refuses. Pure, so a test drives it without a browser.
 
 import { EXPORT_HREF } from './library';
 import { parse, queryValue, withQuery, write, type Route } from './router';
 import type { ExportForm } from './exportArchive';
-import type { FfiBackupScreenData } from './schema';
 
 /** Every form the phone writes, in the order the builder offers them. */
 export const EXPORT_FORMS: readonly ExportForm[] = [
@@ -66,16 +64,4 @@ const QUOTED_FORM = new RegExp(`[\`'"](${EXPORT_FORMS.join('|')})[\`'"]`);
 export function refusalOf(form: ExportForm, error: Error | null): string | null {
   if (!error) return null;
   return QUOTED_FORM.exec(error.message)?.[1] === form ? error.message : null;
-}
-
-/**
- * The privacy trim the phone holds: the radius around home that GPX and FIT files leave out, or
- * null when no home is set or the radius is zero, which is the phone's own off.
- */
-export function privacyTrimOf(
-  backup: Pick<FfiBackupScreenData, 'homeLat' | 'homeLng' | 'radiusM'>
-): { radiusM: number } | null {
-  const radiusM = Number(backup.radiusM ?? '0');
-  if (!backup.homeLat || !backup.homeLng || !(radiusM > 0)) return null;
-  return { radiusM };
 }

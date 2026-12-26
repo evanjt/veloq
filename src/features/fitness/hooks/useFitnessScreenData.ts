@@ -12,9 +12,14 @@ import { useRangeCoverage } from '@/shared/native/useRangeCoverage';
 import type { FitnessPlace } from '@/shared/app/fitnessEntry';
 import { useValueWhileActive } from './useValueWhileActive';
 
+const EVERY_SPORT: readonly string[] = [];
+
 interface UseFitnessScreenDataArgs {
   timeRange: TimeRange;
+  /** The sport the curve pages draw. */
   sportMode: PrimarySport;
+  /** The sport families the Trends page sums, none meaning every sport. */
+  trendsFamilies?: readonly string[] | undefined;
   /** The page in front. Zone, coverage and curve reads run only for the pages that show them. */
   place: FitnessPlace;
 }
@@ -26,7 +31,12 @@ interface UseFitnessScreenDataArgs {
  * hook options so that query keys, stale times, and `enabled` flags stay
  * byte-identical to the pre-refactor screen.
  */
-export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitnessScreenDataArgs) {
+export function useFitnessScreenData({
+  timeRange,
+  sportMode,
+  trendsFamilies = EVERY_SPORT,
+  place,
+}: UseFitnessScreenDataArgs) {
   const days = timeRangeToDays(timeRange);
 
   const {
@@ -40,22 +50,27 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
   } = useWellness(timeRange);
   const wellnessCoverage = useWellnessCoverage(timeRange);
 
-  // The zone cards and their census are the Trends page's, and the threshold
-  // pace curves are the Performance and Trends pages'. Those pages stay
+  // The zone cards are the Trends page's, and their census, the decoupling card's period, is
+  // read on Trends and Performance, as are the threshold pace curves. Those pages stay
   // mounted once visited, so each read follows the range only while its page
   // is in front and a range picked elsewhere costs none of them.
   const trendsDays = useValueWhileActive(days, place === 'trends');
   const curveDays = useValueWhileActive(days, place === 'trends' || place === 'performance');
-  const trendsSport = trendsDays === undefined ? undefined : sportMode;
+  const periodDays = curveDays;
+  const zoneFamilies = trendsDays === undefined ? undefined : trendsFamilies;
   const powerZones = useZoneDistribution({
     type: 'power',
-    sport: trendsSport,
+    families: zoneFamilies,
     days: trendsDays ?? days,
   });
-  const hrZones = useZoneDistribution({ type: 'hr', sport: trendsSport, days: trendsDays ?? days });
+  const hrZones = useZoneDistribution({
+    type: 'hr',
+    families: zoneFamilies,
+    days: trendsDays ?? days,
+  });
   // The census over the period the zone cards are captioned with, which is
   // also the period the decoupling ride is picked from.
-  const periodCoverage = useRangeCoverage(trendsDays ?? days, trendsDays !== undefined);
+  const periodCoverage = useRangeCoverage(periodDays ?? days, periodDays !== undefined);
 
   // Only the sport in view renders a threshold from these, so only that one is
   // worth a download and a `curve_bodies` row. Both were on by default, which
@@ -79,6 +94,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     eftpChanges,
     thresholdPaces,
     librarySport,
+    sportFamilies,
     fitnessDays,
     fatigueDays,
     cyclingFtp,
@@ -107,6 +123,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     // The pace the engine chose for the span the curve pages are on.
     thresholdPace: thresholdPaces.get(curveDays ?? days)?.run ?? undefined,
     librarySport,
+    sportFamilies,
     fitnessDays,
     fatigueDays,
     currentFTP: cyclingFtp,

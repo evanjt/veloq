@@ -4,27 +4,40 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * A mount deferred by `delayMs` that comes back after a failure. `onError` takes
  * the mount down and arms it again after the same delay, at most `maxRetries`
  * times, so one render error does not remove it for the life of the screen.
+ * While `hold.held` the first mount waits, and happens at `hold.boundMs` at the latest.
  */
-export function useRearmingMount(delayMs: number, maxRetries: number) {
+export function useRearmingMount(
+  delayMs: number,
+  maxRetries: number,
+  hold?: { held: boolean; boundMs: number }
+) {
   const [mounted, setMounted] = useState(false);
   const retries = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const arm = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      timer.current = null;
-      setMounted(true);
-    }, delayMs);
-  }, [delayMs]);
+  const everMounted = useRef(false);
+  const held = hold?.held ?? false;
+  const boundMs = hold?.boundMs ?? delayMs;
+
+  const arm = useCallback(
+    (ms: number = delayMs) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        everMounted.current = true;
+        setMounted(true);
+      }, ms);
+    },
+    [delayMs]
+  );
 
   useEffect(() => {
-    arm();
+    if (!everMounted.current) arm(held ? boundMs : delayMs);
     return () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
     };
-  }, [arm]);
+  }, [arm, held, boundMs, delayMs]);
 
   const onError = useCallback(() => {
     setMounted(false);

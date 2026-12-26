@@ -1,16 +1,14 @@
 import React, { useCallback, useRef } from 'react';
-import { View, StyleSheet, type ViewInstance } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import Constants from 'expo-constants';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { openSheet } from '@/shared/app/sheetRequest';
-import { offerCrashLog } from '@/shared/app/supportLinks';
 import { buildCommit, formatVersionLine } from '@/shared/format/buildStamp';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import { Row, RowGroup, SectionTitle, SwitchRow, Txt } from '@/shared/ui';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { Icon } from '@/shared/ui/Icon';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { experimentalOnCount } from '@/features/settings/lib/experimental';
@@ -88,8 +86,7 @@ export function DeveloperSection() {
   const experimentalOn = useDebugStore((s) => experimentalOnCount(s));
   const handleVersionTap = useVersionUnlockTap();
 
-  const crashLogAnchor = useRef<ViewInstance>(null);
-  const handleShareCrashLog = useCallback(() => offerCrashLog(t, crashLogAnchor), [t]);
+  // The sheet holds Share in its header and foot, so the row only opens it.
   const handleViewCrashLog = useCallback(() => void openSheet('sheets/crash-log', null), []);
 
   const versionLine = formatVersionLine(Constants.expoConfig?.version ?? '0.0.1', buildCommit());
@@ -117,20 +114,6 @@ export function DeveloperSection() {
             }
             testID="settings-nav-experimental"
           />
-
-          <Row
-            testID="support-crash-log"
-            ref={crashLogAnchor}
-            behaviour="act"
-            accessibilityLabel={t('support.shareCrashLog')}
-            onPress={handleShareCrashLog}
-          >
-            <Icon name="bug-outline" size={iconSize.md} color={mutedColor} />
-            <Text style={[styles.crashLogText, { color: textColor }]}>
-              {t('support.shareCrashLog')}
-            </Text>
-            <ChromeIcon name="share" size={iconSize.md} color={mutedColor} />
-          </Row>
 
           <Row
             testID="support-view-crash-log"

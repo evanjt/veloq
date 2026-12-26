@@ -3,7 +3,9 @@ import { AppState, Linking, Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { batteryOptimisationExempt } from '@/features/recording/lib/recordingNotification';
+import { batteryLineShows } from '@/features/recording/lib/interruptedRecording';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
+import { useRecordingVisitStore } from '@/features/recording/stores/RecordingVisitStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 
@@ -11,16 +13,21 @@ import { InlineNotice } from '@/shared/ui/InlineNotice';
  * One-time, dismissable Android nudge to exempt Veloq from battery
  * optimisation so long recordings are not killed in the background. Opens the
  * system battery-optimisation list (never the per-app dialog directly).
- * Shown only while Android reports the app is not exempt.
+ * Shown only while Android reports the app is not exempt, and never on a visit
+ * that raised a system dialog. `settled` waits for the location question, so the
+ * line does not draw and then withdraw.
  */
-export function BatteryOptimisationNudge() {
+export function BatteryOptimisationNudge({ settled }: { settled: boolean }) {
   const { t } = useTranslation();
   const dismissed = useRecordingPreferences((s) => s.batteryOptDismissed);
   const isLoaded = useRecordingPreferences((s) => s.isLoaded);
   const dismiss = useRecordingPreferences((s) => s.dismissBatteryOptNudge);
   const exempt = useBatteryOptimisationExempt();
+  const dialogRaised = useRecordingVisitStore((s) => s.dialogRaised);
+  const interrupted = useRecordingVisitStore((s) => s.interruptedHeld);
 
-  if (Platform.OS !== 'android' || dismissed || !isLoaded || exempt) return null;
+  if (Platform.OS !== 'android' || !isLoaded || !settled) return null;
+  if (!batteryLineShows({ exempt, dismissed, interrupted, dialogRaised })) return null;
 
   const openBatterySettings = () => {
     Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => {

@@ -31,6 +31,7 @@ fn pass(
     direction: &str,
 ) -> SectionPerformanceRecord {
     let lap = SectionLap {
+        pace_text: None,
         id: format!("lap_{date}"),
         activity_id: format!("act_{date}"),
         time,

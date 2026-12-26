@@ -14,6 +14,8 @@ export {
   FitnessChartCard,
   PerformanceCurveSection,
   FitnessTrendSections,
+  FitnessThresholdSections,
+  FitnessDecouplingSection,
   WellnessTrendsCard,
   WeekPlanCard,
 } from './components/sections';

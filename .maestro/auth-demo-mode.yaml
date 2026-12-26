@@ -23,12 +23,33 @@ tags:
 # Test: Login screen displays correctly
 - assertVisible:
     id: "login-oauth-button"
+# The demo button sits below the fold; a slower scroll does not move this screen.
+- repeat:
+    while:
+      notVisible:
+        id: "login-demo-button"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
 - assertVisible:
     id: "login-demo-button"
 
 - takeScreenshot: "screenshots/auth-login-screen"
 
 # Test: the other ways open, and the API key form is in them
+- repeat:
+    while:
+      notVisible:
+        id: "login-other-ways-button"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
 - tapOn:
     id: "login-other-ways-button"
 - assertVisible:

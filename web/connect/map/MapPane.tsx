@@ -657,7 +657,11 @@ function LoadedMapPane(props: MapPaneProps) {
           width: element.clientWidth,
           height: element.clientHeight,
         };
-        if (state.ready && shouldRefit(state.framedSize, now)) fit();
+        // A style that never finishes loading never frames, and a map built in a box that had
+        // no size yet would sit on the world, so the box is framed here once it has one.
+        if (!state.ready) {
+          if (latest.current.camera.bounds && shouldRefit(state.framedSize, now)) fit(false);
+        } else if (shouldRefit(state.framedSize, now)) fit();
       }, RESIZE_SETTLE_MS);
     });
     resize.observe(element);

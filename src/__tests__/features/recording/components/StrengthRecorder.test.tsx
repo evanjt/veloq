@@ -436,6 +436,7 @@ const START: FfiStrengthStartData = {
   ],
   workouts: [{ id: 'saved-1', name: 'Push day', exerciseCount: 4, setCount: 12 }],
   removed: [],
+  unticked: [],
 };
 
 const BENCH_AND_ROW_EXERCISES = [

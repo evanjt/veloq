@@ -308,6 +308,7 @@ mod tests {
 
     fn attempt(day: f64, speed: f64, direction: &str) -> crate::RoutePerformance {
         crate::RoutePerformance {
+            pace_text: None,
             activity_id: format!("a{day}"),
             name: String::new(),
             date: crate::WholeNumber((1_700_000_000.0 + day * DAY) as i64),

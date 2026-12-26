@@ -56,6 +56,8 @@ import { useFootCover } from '@/shared/ui/bottomPills';
 import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
+import { ROUTES_LIST_ROUTE } from '@/shared/app/insightsListRoutes';
+import { navigateTab } from '@/shared/app/navigation';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import {
   FilterSliders,
@@ -345,6 +347,8 @@ function MapScreenContent({
     sectionsEnabled,
     enabled: isReady,
   });
+  // The Routes list has nothing to show when matching is off or the library has neither.
+  const routesListOffered = sectionsEnabled && (routeCount > 0 || sectionCount > 0);
 
   const {
     activity: selectActivityId,
@@ -676,6 +680,15 @@ function MapScreenContent({
                       value={sliders.range ? CUSTOM_PERIOD : period}
                       onChange={choosePeriod}
                     />
+                    {routesListOffered ? (
+                      <TextLink
+                        testID="map-routes-link"
+                        label={t('settings.routesAndSections')}
+                        size="caption"
+                        style={styles.periodLink}
+                        onPress={() => navigateTab(ROUTES_LIST_ROUTE)}
+                      />
+                    ) : null}
                   </View>
                 </View>
 
@@ -888,12 +901,17 @@ const styles = StyleSheet.create({
   infoBarDark: {
     backgroundColor: colorWithOpacity(darkColors.surfaceInput, opacity.solid),
   },
+  // The link sits at the row's end, and wraps to its own line at large text.
   periodRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingTop: spacing.sm,
   },
   periodSelect: {
     flexShrink: 0,
+  },
+  periodLink: {
+    marginLeft: 'auto',
   },
   // The row keeps a gap to the foot line under it.
   searchControls: {

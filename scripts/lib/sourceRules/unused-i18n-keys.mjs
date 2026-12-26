@@ -48,6 +48,12 @@ const DYNAMIC_KEYS = [
   'backgroundJobs.run.things.recording',
   'backgroundJobs.run.things.route',
   'backgroundJobs.run.things.section',
+  // Each calendar event's category, named from the event's category.
+  'connectPage.calendar.category.fitnessSetting',
+  'connectPage.calendar.category.holiday',
+  'connectPage.calendar.category.ill',
+  'connectPage.calendar.category.injured',
+  'connectPage.calendar.category.plan',
   // The title and description keys of each notification kind, which the engine
   // names in `notificationTypes()` and NotificationSection.tsx passes to `t`.
   'notifications.settings.sectionPr',

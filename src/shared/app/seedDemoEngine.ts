@@ -204,11 +204,12 @@ function demoHolders(fixtureActivities: Activity[]): Record<string, DemoHolders>
  *  to the recent activity, so a few rows are new, and the longer periods give
  *  all to the old one. */
 function holdersFor(days: number, count: number, holder?: DemoHolders): string[] | undefined {
-  if (!holder?.old) return undefined;
+  const old = holder?.old;
+  if (!holder || !old) return undefined;
   const recentPeriod = days === 30 || days === 90;
   const recent = holder.recent;
   return Array.from({ length: count }, (_, i) =>
-    recentPeriod && recent && i % 3 === 0 ? recent : holder.old!
+    recentPeriod && recent && i % 3 === 0 ? recent : old
   );
 }
 

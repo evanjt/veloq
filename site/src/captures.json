@@ -385,8 +385,8 @@
     }
   },
   "background-job-page": {
-    "sha": "08f3b554fc",
-    "build": "08f3b554fc",
+    "sha": "525405cc0e",
+    "build": "525405cc0e+c5475744",
     "theme": "light",
     "walk": {
       "steps": [
@@ -400,8 +400,8 @@
     },
     "sources": {
       "src/app/background-jobs/[job].tsx": "e6fd316312828f51aafddbf16cc6a2616788dec1",
-      "src/i18n/locales/en-GB.json": "37a90c5c4bf823c226d86611e015414d60420776",
-      "src/shared/app/screenHeaders.ts": "592d99af9bffece082516436bf8443f681a6c3a6",
+      "src/i18n/locales/en-GB.json": "fc9f2201424fa8e2c6f2db2e5159c7a47881570b",
+      "src/shared/app/screenHeaders.ts": "2e9549aa7585c1cfce820dc3bae1852204c020d7",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
@@ -413,7 +413,7 @@
     "picture": "site/src/assets/walks/background-job-page.png",
     "dark": {
       "picture": "site/src/assets/walks/background-job-page--dark.png",
-      "build": "08f3b554fc",
+      "build": "525405cc0e+c5475744",
       "bounds": {
         "left": 0,
         "top": 0,
@@ -499,8 +499,8 @@
     "picture": "site/src/assets/walks/background-jobs.png"
   },
   "backup-destinations": {
-    "sha": "4529138948",
-    "build": "4529138948",
+    "sha": "fc8de7a9e",
+    "build": "fc8de7a9e",
     "theme": "light",
     "walk": {
       "steps": [
@@ -525,27 +525,28 @@
     },
     "sources": {
       "src/app/backup-destinations.tsx": "0cc5c625f97216a8bd49b4ad7cb2442590123c0a",
-      "src/features/settings/components/backup/BackupSummary.tsx": "8ece81d4c852835b332ba00872b42aac9de9e51d",
-      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
-      "src/i18n/locales/en-GB.json": "26af878b72e27efdb9810e08b7992e0ddc386f8b",
-      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
+      "src/features/settings/components/LicensesScreen.tsx": "6399323ff12fe84f064a74eca5488f4cf166d798",
+      "src/features/settings/components/backup/BackupSummary.tsx": "d603856ad1238f0af0970ed4298c6b93e8e2574c",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "99bb55c86a798407985f25becd72426d27712479",
+      "src/i18n/locales/en-GB.json": "f8b92a1f891a2c687dc5f6f2090305d723b5f19f",
+      "src/shared/app/screenHeaders.ts": "2e9549aa7585c1cfce820dc3bae1852204c020d7",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
       "left": 0,
       "top": 0,
       "right": 1080,
-      "bottom": 2400
+      "bottom": 2340
     },
     "picture": "site/src/assets/walks/backup-destinations.png",
     "dark": {
       "picture": "site/src/assets/walks/backup-destinations--dark.png",
-      "build": "4529138948",
+      "build": "fc8de7a9e",
       "bounds": {
         "left": 0,
         "top": 0,
         "right": 1080,
-        "bottom": 2400
+        "bottom": 2340
       }
     }
   },
@@ -1981,8 +1982,8 @@
     }
   },
   "settings-backup": {
-    "sha": "a9d0dc33d9",
-    "build": "a9d0dc33d9+26f9bb31",
+    "sha": "fc8de7a9e",
+    "build": "fc8de7a9e",
     "theme": "light",
     "walk": {
       "steps": [
@@ -2003,10 +2004,10 @@
     },
     "sources": {
       "src/app/backup-settings.tsx": "ee86e6e706b55d5c72473b89b9ad624fa70307c6",
-      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
-      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
-      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
-      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+      "src/features/settings/screens/SettingsTabScreen.tsx": "99bb55c86a798407985f25becd72426d27712479",
+      "src/i18n/locales/en-GB.json": "f8b92a1f891a2c687dc5f6f2090305d723b5f19f",
+      "src/shared/app/screenHeaders.ts": "2e9549aa7585c1cfce820dc3bae1852204c020d7",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
       "left": 0,
@@ -2017,7 +2018,7 @@
     "picture": "site/src/assets/walks/settings-backup.png",
     "dark": {
       "picture": "site/src/assets/walks/settings-backup--dark.png",
-      "build": "a9d0dc33d9+26f9bb31",
+      "build": "fc8de7a9e",
       "bounds": {
         "left": 0,
         "top": 0,

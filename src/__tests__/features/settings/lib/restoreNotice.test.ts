@@ -133,7 +133,7 @@ it('asks to set the home again or disregard it when the restore holds none', () 
   ]);
 
   buttons?.[1].onPress?.();
-  expect(mockNavigate).toHaveBeenCalledWith('/backup-settings');
+  expect(mockNavigate).toHaveBeenCalledWith('/backup-export');
   expect(mockDisregard).not.toHaveBeenCalled();
   buttons?.[0].onPress?.();
   expect(mockDisregard).toHaveBeenCalledTimes(1);

@@ -220,6 +220,23 @@ pub async fn fetch_activity_page(
     Ok(ActivityPage::of(entries))
 }
 
+/// One activity by id, as a presence check: the answer's body is not read,
+/// since only whether Garmin still serves the activity is used. A 404 comes
+/// back as `NetError::Http { status: 404, .. }`.
+pub async fn fetch_activity_exists(
+    t: &Transport,
+    activity_id: i64,
+    dispatch: impl Into<Dispatch>,
+) -> Result<(), NetError> {
+    t.get_json::<serde_json::Value>(&activity_path(activity_id), &[], dispatch)
+        .await
+        .map(|_| ())
+}
+
+fn activity_path(activity_id: i64) -> String {
+    format!("/activity-service/activity/{activity_id}")
+}
+
 /// The account's display settings, which name the account the key belongs to.
 /// The answer is read as JSON whatever its shape, since only one field of it
 /// is used.

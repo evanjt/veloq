@@ -193,8 +193,8 @@ function askAboutExportHome(t: TFunction): void {
       },
       {
         label: t('backup.setExportHome'),
-        // The export privacy row sits on the backup screen.
-        onPress: () => router.navigate('/backup-settings'),
+        // The export privacy row sits on the export screen, not the settings summary.
+        onPress: () => router.navigate('/backup-export'),
       },
     ],
   });

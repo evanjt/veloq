@@ -100,9 +100,11 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
 
   const undo = useCallback(
     (change: FfiWeekPlanChange) => {
-      const { remove, restore } = undoOf(change);
+      const { remove, restore, pairs, clear } = undoOf(change);
       for (const id of remove) write(FfiWeekPlanCommand.Remove.new({ id }));
       if (restore.length > 0) write(FfiWeekPlanCommand.Restore.new({ lines: restore }));
+      if (pairs.length > 0) write(FfiWeekPlanCommand.AssignMany.new({ pairs }));
+      for (const activityId of clear) write(FfiWeekPlanCommand.Clear.new({ activityId }));
     },
     [write]
   );
@@ -226,7 +228,10 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
     }
 
     const name = first.line ? lineName(first.line, t) : first.name;
-    const moving = first.activity?.movingTime;
+    // Every activity that answered the entry counts toward its time.
+    const joined = first.activities;
+    const moving =
+      joined.length > 0 ? joined.reduce((sum, activity) => sum + activity.movingTime, 0) : undefined;
     const more = entries.length - 1;
     const spoken = [
       dayLong,
@@ -259,7 +264,7 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
             role="caption"
             tone="secondary"
             numberOfLines={1}
-            testID={`week-plan-recorded-${first.activity?.id}`}
+            testID={`week-plan-recorded-${joined[0]?.id}`}
           >
             {formatDuration(moving)}
           </Txt>

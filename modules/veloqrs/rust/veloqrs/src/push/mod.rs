@@ -108,6 +108,47 @@ pub fn record_watch_held(db_path: &str, message: &str) -> Result<usize, String> 
     .map_err(|e| e.to_string())?
 }
 
+/// The watches the background section sync owes a batch, as a JSON list of ids, against the
+/// library at `db_path`. Read on the pooled reader: an empty list opens no link.
+pub fn watch_sync_owed(db_path: &str) -> Result<String, String> {
+    open_native_engine(db_path)?;
+    let now = chrono::Utc::now().timestamp();
+    let owed = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::watch_sections::owed_watches(conn, now)
+    })
+    .ok_or("no reader for the watch sync")?
+    .map_err(|e| e.to_string())?;
+    serde_json::to_string(&owed).map_err(|e| e.to_string())
+}
+
+/// The next batch the background sync sends `watch_id` in sync `sync` at `place`, as the JSON
+/// message, or `None` when the watch holds what it should. With no position read, the area of the
+/// latest activity goes first. Takes the write lock, since the sections a batch carries are
+/// recorded as sent.
+pub fn watch_sync_batch(
+    db_path: &str,
+    watch_id: &str,
+    sync: i64,
+    place: u32,
+) -> Result<Option<String>, String> {
+    open_native_engine(db_path)?;
+    let now = chrono::Utc::now().timestamp();
+    crate::error::with_engine(|engine| {
+        crate::persistence::watch_sections::next_batch(
+            &engine.db,
+            watch_id,
+            &std::collections::HashMap::new(),
+            now,
+            None,
+            sync,
+            place,
+        )
+        .map(|batch| batch.map(|b| b.to_string()))
+        .map_err(|e| e.to_string())
+    })
+    .map_err(|e| e.to_string())?
+}
+
 fn prepare_extension_session(
     db_path: &str,
     auth_method: &str,

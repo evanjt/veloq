@@ -7,9 +7,8 @@ import {
   activityMapImages,
   FULLSCREEN_MAP_IMAGES,
 } from '@/features/maps/lib/activityMapLayerSpecs';
-import { trophyMetal } from '@/theme';
+import { trophyMetal, mapPalette } from '@/theme';
 import { mapTapTarget } from '@/features/maps/lib/mapTapTarget';
-import { mapPalette } from '@/theme';
 import vm from 'vm';
 import { buildApplyScript, type MapSourceSpec } from '@/features/maps/lib/htmlBuilders';
 import { surfaceRuntimeScript } from '@/features/maps/lib/htmlBuilders/mapSurfaceScripts';

@@ -206,7 +206,7 @@ export function PaceCurveChart({
       criticalSpeedPace
         ? {
             value: criticalSpeedPace,
-            label: `${isRunning ? t('metrics.cs') : t('metrics.css')} ${curvePaceText(curve?.criticalPace, isMetric)}${unitLabel}`,
+            label: `${isRunning ? t('statsScreen.criticalSpeed') : t('statsScreen.criticalSwimSpeed')} ${curvePaceText(curve?.criticalPace, isMetric)}${unitLabel}`,
             testID: `${testIDPrefix}-${isRunning ? 'cs' : 'css'}-label`,
           }
         : null,

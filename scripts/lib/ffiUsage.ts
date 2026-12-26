@@ -379,6 +379,9 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // source, which starts Garmin the same way.
   'SyncManager.pullGarminNow':
     'a Garmin-only start that the start of every source replaced, to be removed with its binding',
+  // The page reads each section's choice from the list row, which carries it.
+  'SectionManager.watchSectionChoices':
+    'the page reads each choice from the list row, so only the Rust tests and a backup read this',
 };
 
 /**

@@ -225,6 +225,7 @@ function RecordingLanes(props: {
       <ActivityLanes
         data={data}
         cadenceUnit={summary.data?.cadenceUnit}
+        sportType={recording.activityType}
         series={{ loading: streams.loading, error: streams.error, retry: streams.retry }}
         position={props.position}
         onPosition={props.onPosition}

@@ -338,3 +338,28 @@ fn test_a_server_fault_still_fails_the_step_and_marks_no_activity() {
     assert_eq!(sync_failure_of("r0"), None);
     assert_eq!(sync_failure_of("r1"), None);
 }
+
+/// Scenario: intervals.icu answers 403 for the streams of one activity.
+///
+/// Expected behaviour: the refusal is the activity's own, so the step
+/// completes, the activity no longer owes its streams, and a second pass
+/// makes no streams request for it.
+#[test]
+fn test_a_403_on_one_activitys_streams_is_withheld_and_not_asked_again() {
+    let _guard = serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
+    library_of(2);
+    let server = MockServer::start();
+    let refused = server.mock(|when, then| {
+        when.method(GET).path("/activity/r0/streams.json");
+        then.status(403);
+    });
+    mock_all_bodies(&server);
+
+    assert!(run_with_bulk(&server, false).is_ok());
+    assert!(owing("r0").is_none_or(|gap| !gap.streams));
+    assert_eq!(refused.hits(), 1);
+
+    assert!(run_with_bulk(&server, false).is_ok());
+    assert_eq!(refused.hits(), 1);
+}

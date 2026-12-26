@@ -238,6 +238,54 @@ describe('manualEntryFormKeyboard', () => {
   });
 });
 
+describe('manualEntryStart', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 1);
+    useVariant('@/shared/app/useMetricSystem', 1);
+  });
+
+  /**
+   * Scenario: an athlete logs a 60 minute class by hand at 19:00. The class ended when they
+   * continued, so it began an hour before, and the store keeps that start rather than 19:00.
+   *
+   * Expected behaviour: the start is the moment the form was submitted less the length, unless the
+   * form was opened from a session that says when it began, and then that start is kept exactly.
+   */
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useRecordingStore.getState().reset();
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 26, 19, 0));
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  vaultIt.each([
+    {
+      case: 'a length typed now starts that long before the submit',
+      prefill: undefined,
+      typed: '60',
+      start: new Date(2026, 11, 26, 18, 0),
+    },
+    {
+      case: 'a session it opened from keeps its own start, to the second',
+      prefill: { startedAt: new Date(2026, 11, 26, 17, 10, 20).getTime(), durationMinutes: '110' },
+      typed: undefined,
+      start: new Date(2026, 11, 26, 17, 10, 20),
+    },
+  ])('$case', ({ prefill, typed, start }) => {
+    const view = render(
+      <ManualEntryForm activityType="Yoga" bottomPadding={0} prefill={prefill} />
+    );
+    if (typed != null) fireEvent.changeText(view.getByTestId('manual-entry-duration'), typed);
+    fireEvent.press(view.getByTestId('manual-entry-continue'));
+
+    expect(useRecordingStore.getState().startTime).toBe(start.getTime());
+    expect(useRecordingStore.getState().sessionId).toBe(new Date(2026, 11, 26, 19, 0).getTime());
+  });
+});
+
 describe('manualEntryNameOnReview', () => {
   beforeAll(() => {
     useVariant('react-i18next', 1);

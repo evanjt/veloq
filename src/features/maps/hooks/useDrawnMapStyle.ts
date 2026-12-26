@@ -36,10 +36,17 @@ export function useMapStyleToggle(
   chosen: MapStyleChoice,
   choose: (next: MapStyleType) => void,
   imagerySharp?: boolean
-): { drawn: MapStyleType; next: MapStyleType; cycle: () => void } {
+): {
+  drawn: MapStyleType;
+  next: MapStyleType;
+  cycle: () => void;
+  /** Sets a named style, for a menu that lists them. */
+  select: (style: MapStyleType) => void;
+  satelliteAvailable: boolean;
+} {
   const drawn = useDrawnMapStyle(chosen, imagerySharp);
   const isOnline = useIsOnline();
   const next = useMemo(() => getNextStyle(drawn, { satellite: isOnline }), [drawn, isOnline]);
   const cycle = useCallback(() => choose(next), [choose, next]);
-  return { drawn, next, cycle };
+  return { drawn, next, cycle, select: choose, satelliteAvailable: isOnline };
 }

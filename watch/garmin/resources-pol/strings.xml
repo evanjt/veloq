@@ -5,7 +5,7 @@
         <string id="SetOf">Seria $1$ z $2$</string>
         <string id="LastTime">Ostatnio $1$</string>
         <string id="NextSet">Następna: $1$</string>
-        <string id="AllDone">Wszystkie serie zrobione</string>
+        <string id="AllDone">Trening Veloq ukończony</string>
         <string id="NoSets">Dodaj serię w Veloq</string>
         <string id="Left">Lewa</string>
         <string id="Right">Prawa</string>
@@ -23,7 +23,10 @@
         <string id="Starting">Rozpoczynam trening</string>
         <string id="NoAnswer">Veloq nie odpowiedział</string>
         <string id="NoAnswerHint">Otwórz ekran siłowy w telefonie</string>
-        <string id="Over">Trening zakończono w telefonie</string>
+        <string id="Over">Zakończono w telefonie</string>
+        <string id="DoneOf">$1$ z $2$ zrobionych</string>
+        <string id="LapStarts">LAP zaczyna kolejną serię</string>
+        <string id="SaveHint">Zatrzymaj zegarek, by zapisać</string>
         <string id="Sets">Serie</string>
         <string id="AvgHr">Śr. tętno</string>
         <string id="Now">Teraz</string>

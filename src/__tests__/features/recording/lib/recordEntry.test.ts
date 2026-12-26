@@ -40,7 +40,7 @@ function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     savedWorkoutId: undefined,
     savedWorkoutName: undefined,
     copiedFromActivityId: undefined,
-    recordedActivityId: undefined,
+    activityIds: [],
     steps: [],
     follow: false,
     kind: FfiWeekPlanKind.Session,
@@ -109,20 +109,19 @@ describe('the lines the record screen offers', () => {
   });
 
   it('leaves out a line already recorded from, and offers nothing for an empty week', () => {
-    const lines = [
-      line({ id: 'done', day: TODAY, recordedActivityId: 'i1' }),
-      line({ id: 'open' }),
-    ];
+    const lines = [line({ id: 'done', day: TODAY, activityIds: ['i1'] }), line({ id: 'open' })];
     expect(startableLines(lines, TODAY).map((l) => l.id)).toEqual(['open']);
     expect(startableLines([], TODAY)).toEqual([]);
   });
 });
 
 describe('how a strength line starts', () => {
-  it('starts from a saved workout, then a copied session', () => {
+  it("starts from the line's own workout and never the saved one, then a copied session", () => {
+    const held = line({ savedWorkoutId: 'w1', workoutId: 'own-1', copiedFromActivityId: 'i1' });
+    expect(lineStrengthStart(held)).toEqual({ kind: 'Entry', id: held.id });
     expect(lineStrengthStart(line({ savedWorkoutId: 'w1', copiedFromActivityId: 'i1' }))).toEqual({
-      kind: 'Workout',
-      id: 'w1',
+      kind: 'Activity',
+      id: 'i1',
     });
     expect(lineStrengthStart(line({ copiedFromActivityId: 'i1' }))).toEqual({
       kind: 'Activity',

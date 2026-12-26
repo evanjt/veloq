@@ -13,6 +13,7 @@ import {
 
 import { resolveEntryGps, type EntryGpsState } from '../lib/recordEntry';
 import { useRecordingPreferences } from '../stores/RecordingPreferencesStore';
+import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
 
 /** How long the first fix may take before the screen says the signal is weak. */
 export const GPS_READINESS_TIMEOUT_MS = 15_000;
@@ -56,6 +57,7 @@ async function askForegroundLocation(): Promise<Answer> {
   try {
     const held = await readLocationGrant();
     if (held.granted) return answerOf(held);
+    useRecordingVisitStore.getState().raiseDialog();
     return answerOf(await requestLocationGrant());
   } catch {
     return { permission: 'denied', precision: 'precise' };

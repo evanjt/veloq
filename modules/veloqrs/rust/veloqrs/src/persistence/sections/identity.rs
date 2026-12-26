@@ -1308,6 +1308,47 @@ pub(crate) fn identity_blob_for(identity: &SectionIdentity) -> Option<Vec<u8>> {
         .ok()
 }
 
+/// Decode the stored section registry on this thread and a reader of its own,
+/// then install it on the engine `install` names if that engine still owes the
+/// restore and the row has not moved.
+///
+/// The decode takes tens of milliseconds on a large library, and the open that
+/// left it owed holds the thread the first screen waits on. A refusal or a
+/// failed read leaves the restore owed, and the first reader makes it.
+pub(crate) fn restore_registry_off_lock(install: u64) {
+    let db_path = crate::persistence::with_persistent_engine_for(install, |engine| {
+        engine.identity_unrestored.then(|| engine.db_path.clone())
+    })
+    .flatten();
+    let Some(db_path) = db_path else {
+        return;
+    };
+    if db_path == crate::persistence::MEMORY_DB_PATH {
+        return;
+    }
+    let stored = match crate::persistence::read_pool::open_reader(&db_path)
+        .and_then(|conn| recut::stored_registry(&conn))
+    {
+        Ok(Some(stored)) => stored,
+        Ok(None) => return,
+        Err(e) => {
+            log::warn!("veloqrs: [section_identity_restore] off-lock read: {e}");
+            return;
+        }
+    };
+    let Some(identity) = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &stored)
+        .and_then(|body| codec::deserialize_gps_composite::<SectionIdentity>(body).ok())
+    else {
+        return;
+    };
+    crate::persistence::with_persistent_engine_for(install, |engine| {
+        // Tests open engines on other files under one install number.
+        if engine.db_path == db_path {
+            engine.install_decoded_registry(&stored, identity);
+        }
+    });
+}
+
 /// The activities a step brings that the registry has not seen.
 fn arrivals_of(
     arrival: &Arrival,

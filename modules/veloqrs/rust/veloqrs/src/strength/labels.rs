@@ -1,22 +1,25 @@
 //! The athlete's exercise labels: one table handed in per language change, held with the
-//! search built over it. `catalogue::display_name` and the exercise search both read it, so
-//! a name and a search hit never disagree about the language.
+//! search built over it on first use. `catalogue::display_name` and the exercise search both
+//! read it, so a name and a search hit never disagree about the language.
 
 use super::exercise_search::ExerciseSearch;
 use crate::poison::RecoverRw;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
-/// A label table with the search built over it.
+/// A label table, with the search built over it on the first search.
 pub struct ExerciseLabels {
     table: HashMap<String, String>,
-    search: ExerciseSearch,
+    // Built on first use, so handing a table in at launch does not wait on the index.
+    search: OnceLock<ExerciseSearch>,
 }
 
 impl ExerciseLabels {
     pub fn new(table: HashMap<String, String>) -> Self {
-        let search = ExerciseSearch::new(&table);
-        Self { table, search }
+        Self {
+            table,
+            search: OnceLock::new(),
+        }
     }
 
     /// The label for a catalogue key, when the table holds one.
@@ -25,7 +28,9 @@ impl ExerciseLabels {
     }
 
     pub fn search(&self, query: &str, relevance: &HashMap<String, f64>) -> Vec<&'static str> {
-        self.search.search(query, relevance)
+        self.search
+            .get_or_init(|| ExerciseSearch::new(&self.table))
+            .search(query, relevance)
     }
 }
 

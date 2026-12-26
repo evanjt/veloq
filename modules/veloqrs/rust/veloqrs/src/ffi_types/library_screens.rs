@@ -2,9 +2,36 @@
 
 use super::*;
 
+/// Where an exported activity track is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiExportTrimAround {
+    /// The track goes out whole.
+    Nothing,
+    /// Around the stored home.
+    Home,
+    /// Around where each track itself starts and stops.
+    Ends,
+}
+
+/// The trim an activity's export applies, answered by the engine so no screen
+/// re-derives it from the stored rows.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiExportTrim {
+    pub around: FfiExportTrimAround,
+    /// Metres cut from each end, zero when nothing is cut.
+    /// Unit: metre.
+    pub radius_m: f64,
+    /// Whether the athlete answered, against the default cut while none was given.
+    pub chosen: bool,
+}
+
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiBackupScreenData {
+    /// The cut an activity's exported track takes, as the engine applies it.
+    pub export_trim: FfiExportTrim,
     pub home_lat: Option<String>,
     pub home_lng: Option<String>,
     pub radius_m: Option<String>,

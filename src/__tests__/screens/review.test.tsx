@@ -111,6 +111,62 @@ describe('review actions', () => {
 });
 
 /**
+ * Scenario: a stopped GPS ride opens review. Either the athlete has not trimmed it, or the draft
+ * already holds a trim from an earlier visit.
+ *
+ * Expected behaviour: the map shows the whole route with a Trim button in its corner, and the
+ * trim panel stays shut until the button is pressed. A draft that holds a trim opens the panel at
+ * once, so a shortened ride is never hidden.
+ */
+describe('review trim behind a Trim button', () => {
+  const track: RecordingStreams = {
+    time: [0, 1, 2, 3, 4],
+    latlng: [
+      [45.0, 10.0],
+      [45.001, 10.001],
+      [45.002, 10.002],
+      [45.003, 10.003],
+      [45.004, 10.004],
+    ],
+    altitude: [100, 101, 102, 103, 104],
+    heartrate: [120, 130, 140, 150, 160],
+    power: [0, 0, 0, 0, 0],
+    cadence: [0, 0, 0, 0, 0],
+    speed: [8, 8, 8, 8, 8],
+    distance: [0, 8, 16, 24, 32],
+  };
+
+  beforeEach(() => {
+    reviewScreen.segments = ['recording', 'review'];
+    reviewScreen.hero = 'actual';
+    useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
+    useRecordingStore.getState().reset();
+    useRecordingStore.getState().startRecording('Ride', 'gps');
+    useRecordingStore.getState().stopRecording();
+    useRecordingStore.setState({ athleteId: 'i1', streams: track });
+  });
+
+  vaultIt.each([
+    ['no trim in the draft', { name: 'Hill repeats' }, false],
+    ['a trim in the draft', { name: 'Hill repeats', trimStart: 1, trimEnd: 3 }, true],
+  ])(
+    '%s: the trim panel waits behind the Trim button unless the draft has a trim',
+    async (_label, review, open) => {
+      useRecordingStore.setState({ review });
+      const view = await render(inStack(<ReviewScreen />));
+
+      if (open) {
+        expect(view.getByTestId('review-trim')).toBeTruthy();
+        return;
+      }
+      expect(view.queryByTestId('review-trim')).toBeNull();
+      await fireEvent.press(view.getByTestId('review-trim-open'));
+      expect(view.getByTestId('review-trim')).toBeTruthy();
+    }
+  );
+});
+
+/**
  * Scenario: an athlete on the review screen presses Discard, with a tap, a
  * screen reader's double tap or a switch, none of which holds a touch down.
  *

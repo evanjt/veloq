@@ -23,6 +23,7 @@ import {
   holdImportWhileSignedOut,
   isHeldWhileSignedOut,
 } from '@/features/settings/lib/heldImport';
+import { NotRecordError } from '@/features/settings/lib/backup/restoreRefusal';
 
 const mockFiles = new Map<string, string>();
 const mockEngineState = { ready: false };
@@ -69,6 +70,12 @@ jest.mock('@/features/settings/lib/backup/backup', () => ({
 
 jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
   markPlatformRecordAnswered: () => mockMarkAnswered(),
+}));
+
+const mockStagedName = jest.fn((_uri: string, _name: string): string | null => null);
+jest.mock('@/shared/native/collectionImport', () => ({
+  ...jest.requireActual('@/shared/native/collectionImport'),
+  stagedImportName: (uri: string, name: string) => mockStagedName(uri, name),
 }));
 
 jest.mock('@/shared/storage/cacheFiles', () => ({
@@ -312,6 +319,25 @@ describe('a record zip picked or downloaded while signed out', () => {
 
     expect(heldFiles()).toHaveLength(1);
     expect(mockFiles.get(heldFiles()[0])).toBe(RECORD_ZIP);
+  });
+
+  it('refuses a zip the engine reads as recordings, keeping nothing', async () => {
+    mockStagedName.mockReturnValueOnce('ride.fit');
+    await expect(holdImportWhileSignedOut(PICKED_ZIP, 'rides.zip')).rejects.toThrow();
+
+    expect(heldFiles()).toEqual([]);
+    expect(mockRestoreRecordBackup).not.toHaveBeenCalled();
+  });
+
+  it('discards a held zip the engine answers with no record, so no later launch refuses it again', async () => {
+    await holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip');
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup.mockRejectedValueOnce(new NotRecordError());
+
+    expect(await applyHeldImport(t)).toBe(true);
+
+    expect(heldFiles()).toEqual([]);
+    expect(mockRestoreRecordBackup).toHaveBeenCalledTimes(1);
   });
 
   it('is restored through the record path at the first signed-in launch', async () => {

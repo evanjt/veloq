@@ -223,7 +223,8 @@ export const icloudBackend: BackupCarrier = {
   async isAvailable(): Promise<boolean> {
     if (settings.getSetting(SETTING_ICLOUD_ENABLED) === '0') return false;
     if (!isMetadataOnly(readBackupScopes())) return false;
-    return isIcloudReachable();
+    // The account can read as absent just after launch, as a listing allows for.
+    return waitForCloud();
   },
 
   /** The switch is on and the account is reachable, whatever the chosen scopes. */

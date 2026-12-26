@@ -20,3 +20,27 @@ appId: ${APP_ID}
             visible: "(?i)discard"
           commands:
             - tapOn: "(?i)discard"
+      # A ride the flow saved stays on the device and makes a later demo entry
+      # ask before it deletes the library, so the flow deletes what it saved.
+      - runFlow:
+          file: open-link.yaml
+          env:
+            LINK: "veloq://recordings"
+            TARGET: "recordings-list"
+      - repeat:
+          while:
+            visible:
+              id: "recording-entry-.*"
+          times: 5
+          commands:
+            - tapOn:
+                id: "recording-entry-.*"
+            - tapOn:
+                id: "recording-overflow-menu"
+            - tapOn: "Delete"
+            - tapOn:
+                id: "dialog-accept"
+            - extendedWaitUntil:
+                visible:
+                  id: "recordings-list"
+                timeout: 10000

@@ -200,14 +200,15 @@ fn shown(body: &serde_json::Value, key: &str, step: f64) -> Option<String> {
 
 /// Write a row for each named figure that differs between two bodies of an
 /// activity, as the app shows it, inside the caller's transaction. A figure
-/// with no value before is a first value and writes none. Returns the rows
-/// written.
+/// with no value before is a first value and writes none. The rows name
+/// `run_key` when a run makes them. Returns the rows written.
 pub(crate) fn note_figure_changes(
     conn: &Connection,
     activity_id: &str,
     before: &str,
     after: &str,
     cause: Cause,
+    run_key: Option<&RunKey>,
 ) -> rusqlite::Result<usize> {
     let (Ok(before), Ok(after)) = (
         serde_json::from_str::<serde_json::Value>(before),
@@ -232,7 +233,7 @@ pub(crate) fn note_figure_changes(
         };
         write_on(
             conn,
-            None,
+            run_key,
             &Change {
                 activity_id: activity_id.to_string(),
                 event: "figure_changed".to_string(),

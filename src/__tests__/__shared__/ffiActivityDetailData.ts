@@ -26,6 +26,7 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     activityCount: 1,
     hasGpsTrack: false,
     hasSamples: false,
+    trackWithoutTimes: false,
     sectionCount: 0,
     routeGroups: [],
     representativeSignature: new ArrayBuffer(0),

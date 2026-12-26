@@ -6,6 +6,7 @@
 //! turns the switch off with its reason.
 
 use super::*;
+use crate::persistence::job_runs::{BackgroundJob, RunItemRole};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -46,6 +47,7 @@ fn at(text: &str) -> DateTime<Utc> {
 
 struct Store {
     settings: RefCell<HashMap<String, String>>,
+    runs: RefCell<Vec<(JobRun, Vec<RunItem>)>>,
     imports: Vec<Imported>,
 }
 
@@ -60,6 +62,7 @@ impl Store {
     fn new(switch: Option<&str>, imports: Vec<(&str, &str)>) -> Self {
         let store = Self {
             settings: RefCell::new(HashMap::new()),
+            runs: RefCell::new(Vec::new()),
             imports: imports
                 .into_iter()
                 .map(|(id, when)| Imported {
@@ -94,6 +97,9 @@ impl AutoStore for Store {
     }
     fn set_setting(&self, key: &str, value: &str) {
         self.settings.borrow_mut().insert(key.into(), value.into());
+    }
+    fn record(&self, _started_at: i64, run: JobRun, items: Vec<RunItem>) {
+        self.runs.borrow_mut().push((run, items));
     }
     fn recent_imports(&self, _earliest: DateTime<Utc>, _now: DateTime<Utc>) -> Vec<Imported> {
         self.imports.clone()
@@ -338,4 +344,41 @@ fn a_departed_intervals_holder_does_not_lead_to_a_body() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// Scenario: a pass swaps one import and another comes back in doubt.
+/// Expected behaviour: the pass leaves one run whose items name both
+/// activities with their outcomes, marked automatic; a pass with nothing to
+/// swap leaves no run.
+#[test]
+fn a_pass_records_one_run_naming_each_swap_and_its_outcome() {
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![
+            ("i1", "2026-10-26T10:00:00Z"),
+            ("i2", "2026-10-26T11:00:00Z"),
+        ],
+    );
+    run_with(&store, &[("i2", FfiSwapOutcome::InDoubt)]);
+    {
+        let runs = store.runs.borrow();
+        assert_eq!(runs.len(), 1);
+        let (run, items) = &runs[0];
+        assert_eq!(run.job, BackgroundJob::GarminSwap);
+        assert_eq!((run.handled, run.changed, run.failed), (2, 1, 1));
+        let named: Vec<(&str, RunItemRole, &str)> = items
+            .iter()
+            .map(|i| (i.id.as_str(), i.role, i.detail.as_str()))
+            .collect();
+        assert!(named.contains(&("i1", RunItemRole::Changed, "automatic")));
+        assert!(named.contains(&("i2", RunItemRole::Failed, "automatic")));
+        assert_eq!(items.len(), 2);
+    }
+    store.runs.borrow_mut().clear();
+    run_with(&store, &[("i2", FfiSwapOutcome::InDoubt)]);
+    assert_eq!(store.runs.borrow().len(), 1, "i2 is tried again");
+    store.runs.borrow_mut().clear();
+    let empty = Store::new(Some("2026-10-26T09:00:00Z"), vec![]);
+    run_with(&empty, &[]);
+    assert!(empty.runs.borrow().is_empty());
 }

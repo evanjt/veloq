@@ -16,7 +16,7 @@
 
 use crate::fit::file_type;
 use crate::fit_raw::{Definition, Message, RawFit};
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Timelike};
 use std::collections::BTreeMap;
 
 /// The `file_id` types read: weight (9) and monitoring (32) as the FIT
@@ -174,7 +174,17 @@ impl FitWellness {
             let Some(local) = chrono::DateTime::from_timestamp(reading.at + offset, 0) else {
                 continue;
             };
-            let day = days.entry(local.date_naive()).or_default();
+            // A count stamped at midnight is the total the day that ended reached.
+            let date = match reading.figure {
+                Figure::Steps { .. } if local.time().num_seconds_from_midnight() == 0 => {
+                    local.date_naive().pred_opt()
+                }
+                _ => Some(local.date_naive()),
+            };
+            let Some(date) = date else {
+                continue;
+            };
+            let day = days.entry(date).or_default();
             match reading.figure {
                 Figure::Steps { activity, steps } => {
                     let held = day.steps.entry(activity).or_default();
@@ -285,6 +295,15 @@ fn decode(bytes: &[u8]) -> Decoded {
             if stamp.is_some() {
                 last = stamp;
             }
+            // The public profile gives a sleep assessment no timestamp; the
+            // night's moment comes from its levels.
+            if definition.global == mesg::SLEEP_ASSESSMENT {
+                score = fields
+                    .get(6)
+                    .filter(|s| (1..=100).contains(s))
+                    .map(|s| s as f64);
+                continue;
+            }
             let Some(at) = stamp
                 .and_then(|s| i64::try_from(s).ok())
                 .map(|s| s + FIT_EPOCH)
@@ -329,12 +348,6 @@ fn decode(bytes: &[u8]) -> Decoded {
                     if let Some(level) = fields.get(0) {
                         levels.push((at, level));
                     }
-                }
-                mesg::SLEEP_ASSESSMENT => {
-                    score = fields
-                        .get(6)
-                        .filter(|s| (1..=100).contains(s))
-                        .map(|s| s as f64);
                 }
                 // `last_night_average` is the night's RMSSD, stored as ms × 128.
                 mesg::HRV_STATUS_SUMMARY => {

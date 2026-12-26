@@ -67,7 +67,7 @@ class SummaryWidgetTest {
                 .put("rhr", "RHR"),
             ),
         )
-        .put("summaryHeroes", JSONArray(listOf("fitness", "form", "hrv")))
+        .put("summaryHeroes", JSONArray(listOf("fitness", "form", "hrv", "weekHours")))
         .put(
           "summaryMetrics",
           JSONArray()
@@ -211,6 +211,16 @@ class SummaryWidgetTest {
   }
 
   @Test
+  fun a_week_hero_draws_no_plot_even_where_the_card_shows_one() {
+    val snap = snapshot(ftpCard)
+    val drawn = SummaryWidget.card(snap, hero("weekHours"))
+    assertEquals("weekHours", drawn.hero.id)
+    assertEquals("none", drawn.sparkline)
+    assertTrue(drawn.heroSparkline.isEmpty())
+    assertEquals(SummaryChart.None, SummaryWidget.chart(snap, drawn))
+  }
+
+  @Test
   fun a_card_that_hides_its_sparkline_keeps_it_hidden_under_a_chosen_hero() {
     val snap = snapshot(card("fitness", "hrv" to "HRV", sparkline = "none"))
     assertEquals("none", SummaryWidget.card(snap, hero("form")).sparkline)
@@ -275,9 +285,9 @@ class SummaryWidgetTest {
   @Test
   fun the_pickers_hero_rows_are_the_snapshots_card_hero_list() {
     val snap = snapshot(ftpCard)
-    assertEquals(listOf("fitness", "form", "hrv"), snap.summaryHeroes)
+    assertEquals(listOf("fitness", "form", "hrv", "weekHours"), snap.summaryHeroes)
     assertEquals(snap.summaryHeroes, SummaryWidget.heroChoices(snap).map { it.id })
-    assertEquals(listOf("Fitness", "Form", "HRV"), SummaryWidget.heroChoices(snap).map { it.label })
+    assertEquals(listOf("Fitness", "Form", "HRV", "Week"), SummaryWidget.heroChoices(snap).map { it.label })
   }
 
   @Test

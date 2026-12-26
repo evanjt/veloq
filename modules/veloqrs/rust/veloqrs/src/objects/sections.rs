@@ -974,6 +974,35 @@ impl SectionManager {
         })?
     }
 
+    /// The sections on the watch `watch_id`'s page, each with its best, whether a newer version
+    /// waits and the athlete's choice: always included first, then the rest in the order sent,
+    /// then those left out. `now` is epoch seconds.
+    async fn watch_section_list(
+        &self,
+        watch_id: String,
+        now: f64,
+        here_lat: Option<f64>,
+        here_lng: Option<f64>,
+    ) -> Result<Vec<crate::persistence::watch_sections::FfiWatchSectionRow>, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_reader(|conn| {
+                    let choices = crate::persistence::watch_sections::load_choices(conn)
+                        .map_err(|e| VeloqError::database(e.to_string()))?;
+                    crate::persistence::watch_sections::list(
+                        conn,
+                        &watch_id,
+                        &choices,
+                        crate::ffi_types::int_from_wire(now),
+                        here_lat.zip(here_lng),
+                    )
+                    .map_err(|e| VeloqError::database(e.to_string()))
+                })?
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
     /// Every section the athlete chose for, as (section id, choice).
     fn watch_section_choices(
         &self,

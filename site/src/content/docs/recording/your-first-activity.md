@@ -34,7 +34,7 @@ Pick a sport from the chips. The last few you used come first, and **{{label rec
 
 - **With GPS** (distance, speed and a map).
 - **Indoors** (a trainer, a treadmill, a pool): no GPS needed, and the figures come from sensors if you have them.
-- **Logged by hand**: the start button opens a form instead of a clock.
+- **Logged by hand**: the start button opens a form instead of a clock. The length you type ends at the moment you tap **{{label recording.continue}}**, so the activity starts that long before it.
 
 Then tap the start button, which names the sport it starts.
 
@@ -48,7 +48,7 @@ The screen shows the clock and figures for the sport, and a map for a GPS activi
 
 ## When you stop
 
-**{{label recording.reviewActivity}}** fills in a name from the time of day and the sport. Give it a type and notes, trim the ends of a GPS track if you stopped late, then save, resume or discard.
+**{{label recording.reviewActivity}}** fills in a name from the time of day and the sport. Give it a type and notes. If you stopped late on a GPS track, tap **{{label recording.trim}}** on the map to trim the ends. Then save, resume or discard.
 
 Veloq saves to the phone first. The first time a save could be uploaded, it asks **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** turns Auto-upload on, and **{{label recording.autoUploadQuestionKeep}}** leaves your recordings on the phone until you send one yourself.
 

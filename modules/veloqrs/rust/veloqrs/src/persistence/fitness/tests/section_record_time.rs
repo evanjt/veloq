@@ -15,6 +15,7 @@ fn named(activity_id: &str, date: i64, distance: f64, time: f64) -> SectionPerfo
         activity_name: activity_id.clone(),
         activity_date: crate::WholeNumber(date),
         laps: vec![SectionLap {
+            pace_text: None,
             id: format!("{activity_id}_lap"),
             activity_id,
             time,

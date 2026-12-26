@@ -71,7 +71,7 @@ export function RecordingGate({
       <SectionTitle align="center" style={styles.title}>
         {signedOut
           ? t('recording.signInRequired')
-          : t('recording.writePermissionRequired', 'Write permission required')}
+          : t('recording.writePermissionRequired', 'Recordings stay on this phone')}
       </SectionTitle>
       <Text style={[styles.description, { color: textSecondary }]}>
         {signedOut ? t('recording.signInDescription') : t('recording.writePermissionLocalOnly')}

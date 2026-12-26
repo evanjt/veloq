@@ -1,13 +1,11 @@
 import React, { useState, memo } from 'react';
 import { View, StyleSheet, Image } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { RowDivider } from '@/shared/ui/RowGroup';
 import { canDrawProfilePhoto } from '@/shared/ui/profileAvatar';
 import { colors, darkColors, iconSize, layout, spacing, typography, sizes } from '@/theme';
 import { getStoredCredentials, useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
 import { useTranslation } from 'react-i18next';
-import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
 import { Txt } from '@/shared/ui/Txt';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
@@ -15,7 +13,6 @@ import { useAccountScreen } from '../hooks/useAccountScreen';
 import type { Athlete } from '@/types';
 import { SettingsCard } from './SettingsCard';
 import { AccountInitials } from './AccountInitials';
-import { navigateTo } from '@/shared/app/navigation';
 
 interface ProfileAccountSectionProps {
   athlete?: Athlete | undefined;
@@ -78,16 +75,6 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
           {profile}
         </ExternalLinkRow>
       )}
-
-      <RowDivider />
-      <Row
-        testID="settings-edit-profile-button"
-        behaviour="navigate"
-        onPress={() => navigateTo('/athlete-thresholds')}
-        accessibilityLabel={t('settings.editProfile')}
-      >
-        <Txt style={settingsStyles.actionRowFill}>{t('settings.editProfile')}</Txt>
-      </Row>
     </SettingsCard>
   );
 }

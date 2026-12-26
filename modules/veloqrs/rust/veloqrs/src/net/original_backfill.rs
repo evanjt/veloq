@@ -176,26 +176,13 @@ fn autostart_reencode() {
     let install = engine_install();
     crate::threads::spawn_background("veloq-reencode", move || {
         let _slot = slot;
-        let mut after = String::new();
-        loop {
-            let Some(Ok(pass)) = with_persistent_engine_for(install, |engine| {
-                crate::persistence::originals::reencode_deflate_originals(
-                    &engine.db,
-                    &after,
-                    REENCODE_BATCH,
-                )
-            }) else {
-                break;
-            };
-            match pass.next {
-                Some(next) => after = next,
-                None => break,
-            }
-            // Local work, so the pause is read and no request share is spent.
-            if PAUSE_REQUESTED.load(Ordering::SeqCst) {
-                break;
-            }
-        }
+        let mut hold = |f: &mut dyn FnMut(&rusqlite::Connection)| {
+            with_persistent_engine_for(install, |engine| f(&engine.db)).is_some()
+        };
+        // Local work, so the pause is read and no request share is spent.
+        crate::persistence::originals::reencode_walk(&mut hold, REENCODE_BATCH, &|| {
+            PAUSE_REQUESTED.load(Ordering::SeqCst)
+        });
     });
 }
 

@@ -12,16 +12,27 @@
  *
  * Each sync reads the phone's position once, only when location is already allowed and never by
  * asking, so the engine sends the sections of the area the athlete is in first.
+ *
+ * A detection run, a section edit and Veloq opening each ask for the background sync, which sends
+ * what the watch is still owed with Veloq closed.
  */
 
-import { sections, strength, type FfiWatchSectionCounts } from 'veloqrs';
+import {
+  sections,
+  strength,
+  type FfiWatchChoice,
+  type FfiWatchSectionCounts,
+  type FfiWatchSectionRow,
+} from 'veloqrs';
 
 import { readHeldPosition } from '@/shared/app/useUserLocation';
 import { debug } from '@/shared/debug/debug';
 import type { LatLngShort } from '@/shared/geo/distance';
+import { getEngine } from '@/shared/native/engine';
 import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import {
   addWatchMessageListener,
+  askBackgroundWatchSync,
   holdWatchSync,
   releaseWatchSync,
   sendSyncToWatch,
@@ -47,6 +58,8 @@ export interface WatchSectionSyncView {
   watchId: string | null;
   /** The engine's count of the sections that watch should hold and confirmed, read as a sync ends. */
   counts: FfiWatchSectionCounts | null;
+  /** The engine's sections for that watch, read with the counts: each with its best and choice. */
+  rows: FfiWatchSectionRow[];
 }
 
 interface Sync {
@@ -59,12 +72,15 @@ interface Sync {
   here: LatLngShort | null;
 }
 
-let view: WatchSectionSyncView = { phase: 'idle', watchId: null, counts: null };
+let view: WatchSectionSyncView = { phase: 'idle', watchId: null, counts: null, rows: [] };
+/** The position the last sync read with, so a choice re-reads the same pick. */
+let lastHere: LatLngShort | null = null;
 let current: Sync | null = null;
 let lastNumber = 0;
 let holding = false;
 let answerTimer: ReturnType<typeof setTimeout> | null = null;
 let stopListening: (() => void) | null = null;
+let followingEngine = false;
 const listeners = new Set<() => void>();
 
 function nowSeconds(): number {
@@ -114,12 +130,36 @@ function release(): void {
 }
 
 async function readCounts(watchId: string, here: LatLngShort | null): Promise<void> {
+  lastHere = here;
   try {
-    const counts = await sections.watchSectionCounts(watchId, nowSeconds(), here?.lat, here?.lng);
-    if (counts && view.watchId === watchId) publish({ counts });
+    const [counts, rows] = await Promise.all([
+      sections.watchSectionCounts(watchId, nowSeconds(), here?.lat, here?.lng),
+      sections.watchSectionList(watchId, nowSeconds(), here?.lat, here?.lng),
+    ]);
+    if (counts && view.watchId === watchId) publish({ counts, rows: rows ?? [] });
   } catch (e) {
     log.warn('section counts read failed:', e);
   }
+}
+
+/** Read the page's counts and rows for `watchId` now, with no sync running. */
+export function refreshWatchSections(watchId: string): Promise<void> {
+  if (view.watchId !== watchId) publish({ watchId, counts: null, rows: [] });
+  return readCounts(watchId, lastHere);
+}
+
+/** Always include a section on the watch, leave it out, or `null` to let the ranking decide. */
+export async function chooseWatchSection(
+  sectionId: string,
+  choice: FfiWatchChoice | null
+): Promise<void> {
+  try {
+    sections.watchSectionSetChoice(sectionId, choice ?? undefined);
+  } catch (e) {
+    log.warn('section choice failed:', e);
+    return;
+  }
+  if (view.watchId) await readCounts(view.watchId, lastHere);
 }
 
 /** The sync ended: with nothing left owed the watch confirmed it all, otherwise it did not. */
@@ -235,8 +275,22 @@ function onMessage(message: WatchMessage): void {
   }
 }
 
-/** Hear the screen's hellos and answers for as long as Veloq runs. Asked again, it does nothing. */
+/** A detection run or a section edit can owe the watch a section. */
+function followEngine(): void {
+  if (followingEngine) return;
+  const engine = getEngine();
+  if (!engine) return;
+  followingEngine = true;
+  engine.subscribe('detectionApplied', askBackgroundWatchSync);
+  engine.subscribe('sections', askBackgroundWatchSync);
+}
+
+/**
+ * Hear the screen's hellos and answers, and the engine's section changes, for as long as Veloq
+ * runs. Asked again, it does nothing.
+ */
 export function listenForWatchSections(): void {
+  followEngine();
   if (stopListening) return;
   stopListening = addWatchMessageListener(onMessage);
 }
@@ -247,6 +301,7 @@ export function listenForWatchSections(): void {
  */
 export async function syncSectionsToWatch(): Promise<boolean> {
   listenForWatchSections();
+  askBackgroundWatchSync();
   if (current?.awaiting || liftIsLive() || !hold()) return false;
   waitForAnswer();
   const result = await sendSyncToWatch({ k: 'hello', v: 1 });

@@ -1313,5 +1313,4 @@ pub fn run_pack_backup_at(
 }
 
 #[cfg(test)]
-#[path = "pack_run_tests.rs"]
 mod tests;

@@ -223,6 +223,43 @@ fn label_number(name: &str) -> Option<&str> {
 
 /// Each section name the upgraded snapshot no longer holds: a minted label is
 /// held as the section's number, and any other name on the section itself.
+/// Each plan line that named a saved lift and now holds neither a copy made
+/// from that lift nor words of its own.
+fn saved_lift_lost(was: &Table, after: &Snapshot) -> Vec<String> {
+    let (Some(lines), Some(workouts)) = (after.get("week_plan_lines"), after.get("plan_workouts"))
+    else {
+        return vec!["week_plan_lines: the lines or their workouts are gone".to_string()];
+    };
+    let mut lost = Vec::new();
+    for row in &was.rows {
+        let (Some(id), Some(saved)) = (was.cell(row, "id"), was.cell(row, "saved_workout_id"))
+        else {
+            continue;
+        };
+        if saved == "Null" {
+            continue;
+        }
+        let Some(line) = lines.rows.iter().find(|r| lines.cell(r, "id") == Some(id)) else {
+            lost.push(format!("week_plan_lines: {id} is gone"));
+            continue;
+        };
+        let copied = lines.cell(line, "workout_id").is_some_and(|workout| {
+            workouts.rows.iter().any(|w| {
+                workouts.cell(w, "id") == Some(workout)
+                    && workouts.cell(w, "from_workout_id") == Some(saved)
+            })
+        });
+        let worded = lines
+            .cell(line, "text")
+            .and_then(text)
+            .is_some_and(|words| !words.trim().is_empty());
+        if !copied && !worded {
+            lost.push(format!("week_plan_lines: {id} lost {saved}"));
+        }
+    }
+    lost
+}
+
 fn section_name_lost(was: &Table, after: &Snapshot) -> Vec<String> {
     let mut lost = Vec::new();
     let (Some(sections), Some(numbers)) = (after.get("sections"), after.get("section_numbers"))
@@ -398,6 +435,17 @@ pub const CHANGES: &[Change] = &[
         },
         by: By::Migration("m20261214_133833_athlete_stamp.sql"),
         reason: "the athlete stamp becomes the demo marker or the intervals source's account",
+    },
+    Change {
+        table: "week_plan_lines",
+        kind: Kind::Rehomed {
+            columns: &["saved_workout_id"],
+            rows: None,
+            held: saved_lift_lost,
+        },
+        by: By::Hook("copy_saved_lifts_to_entries"),
+        reason: "a line owns a copy of the saved lift it named, which keeps the lift's id; a \
+                 line whose lift was already deleted keeps its words or its sport's name",
     },
     Change {
         table: "sections",

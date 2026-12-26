@@ -477,9 +477,9 @@ const ATHLETE_ROWS: [(&str, &str); 4] = [
          VALUES (?1, 0, 1, 2, 1)",
     ),
     (
-        "plan link",
-        "INSERT INTO week_plan_lines (id, week_start, sport, position, recorded_activity_id)
-         VALUES ('line-1', '2026-03-09', 'Ride', 0, ?1)",
+        "plan pair",
+        "INSERT INTO plan_pairs (activity_id, owner, entry, origin, decided_at)
+         VALUES (?1, 'athlete', 'line-1', 'recording', 1)",
     ),
 ];
 

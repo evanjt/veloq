@@ -15,7 +15,7 @@ claims:
   - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
     proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
 ---

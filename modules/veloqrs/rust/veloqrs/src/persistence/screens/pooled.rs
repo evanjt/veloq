@@ -867,6 +867,7 @@ pub(crate) fn activity_detail_data_with_key(
         // track cascades from the row, so holding one is holding the other.
         has_gps_track: activities::has_activity(conn, activity_id).unwrap_or(false),
         has_samples: export_sources.has_samples,
+        track_without_times: export_sources.track_without_times,
         fit_source: export_sources.fit_source,
         fit_kept_from: export_sources.fit_kept_from,
         section_count: sections::section_count(conn),

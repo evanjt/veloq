@@ -148,6 +148,7 @@ const ROUTE_READS = [
   'route.detail',
   'route.performance',
   'route.attempts',
+  'route.history',
   'geo.routeLines',
   'geo.route',
   'geo.routeLatest',

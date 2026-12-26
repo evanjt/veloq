@@ -36,6 +36,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+mod progress;
+
+pub use progress::{Progress, progress_now};
+pub(crate) use progress::{clear_given_up, parse_skipped, progress, screen_read};
+use progress::{given_up_ids, read_skipped, write_skipped};
+
 /// The local day a pass last listed through.
 pub(crate) const WATERMARK: &str = "veloq-garmin-pull-watermark";
 /// The first day the backfill has finished: everything from here to the
@@ -131,6 +137,8 @@ pub enum Halt {
     Paused { until: DateTime<Utc> },
     /// Garmin refused the key. Nothing more is asked until a new one is pasted.
     KeyRejected,
+    /// Garmin took the key but refused its activity list: access was withdrawn.
+    NoActivityAccess,
     /// Garmin could not be reached, or kept answering errors.
     Unreachable,
     /// The library the pass writes into is gone or not yet known.
@@ -144,7 +152,7 @@ impl Halt {
         use crate::net::sync::FfiSyncErrorReason as Reason;
         match self {
             Halt::Cancelled | Halt::Paused { .. } => None,
-            Halt::KeyRejected => Some(Reason::Unauthorized),
+            Halt::KeyRejected | Halt::NoActivityAccess => Some(Reason::Unauthorized),
             Halt::Unreachable => Some(Reason::Network),
             Halt::Unstorable => Some(Reason::Storage),
         }
@@ -526,88 +534,6 @@ fn set_date(store: &dyn PullStore, key: &str, day: NaiveDate) {
     store.set_setting(key, &day.format("%Y-%m-%d").to_string());
 }
 
-/// What the pull has done, read from the settings rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Progress {
-    /// Originals stored from Garmin.
-    pub stored: u32,
-    /// The first day the backfill has finished, `None` before the first pass.
-    pub reached: Option<NaiveDate>,
-    /// Whether the backfill has passed the oldest ride.
-    pub backfill_done: bool,
-    /// Rides whose original failed on [`SKIPS_TO_GIVE_UP`] passes, which no
-    /// later pass tries until the athlete retries them.
-    pub given_up: u32,
-}
-
-/// The pull's progress in the library open now.
-pub fn progress_now() -> Progress {
-    progress(&InstallStore(0))
-}
-
-pub(crate) fn progress(store: &dyn PullStore) -> Progress {
-    progress_from(&|key| store.setting(key))
-}
-
-fn progress_from(setting: &dyn Fn(&str) -> Option<String>) -> Progress {
-    Progress {
-        stored: setting(STORED).and_then(|n| n.parse().ok()).unwrap_or(0),
-        reached: setting(CURSOR).and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok()),
-        backfill_done: setting(BACKFILL_DONE).is_some(),
-        given_up: u32::try_from(
-            parse_skipped(&setting(SKIPPED).unwrap_or_default())
-                .values()
-                .filter(|passes| **passes >= SKIPS_TO_GIVE_UP)
-                .count(),
-        )
-        .unwrap_or(u32::MAX),
-    }
-}
-
-/// The pull as the settings screen reads it: the process's state with the
-/// checkpoints on this device. `None` while no Garmin key is held, since the
-/// pull is not the athlete's then.
-pub(crate) fn screen_read(conn: &rusqlite::Connection) -> Option<crate::FfiGarminPull> {
-    crate::net::garmin_key::GARMIN_KEY.client()?;
-    let seen = progress_from(&|key| checkpoint(conn, key));
-    Some(report(&state(), &seen))
-}
-
-/// [`PullState`] and [`Progress`] as the one record the screen shows.
-pub(crate) fn report(state: &PullState, seen: &Progress) -> crate::FfiGarminPull {
-    use crate::{FfiGarminHalt, FfiGarminPullPhase};
-    let (phase, resume_at, halt) = match state {
-        PullState::Idle => (FfiGarminPullPhase::Idle, None, None),
-        PullState::Running => (FfiGarminPullPhase::Running, None, None),
-        PullState::Done => (FfiGarminPullPhase::Done, None, None),
-        PullState::Paused { until } => (
-            FfiGarminPullPhase::Paused,
-            Some(crate::WholeNumber(until.timestamp_millis())),
-            None,
-        ),
-        PullState::Stopped(halt) => (
-            FfiGarminPullPhase::Stopped,
-            None,
-            match halt {
-                Halt::KeyRejected => Some(FfiGarminHalt::KeyRejected),
-                Halt::Unstorable => Some(FfiGarminHalt::Unstorable),
-                Halt::Unreachable | Halt::Cancelled | Halt::Paused { .. } => {
-                    Some(FfiGarminHalt::Unreachable)
-                }
-            },
-        ),
-    };
-    crate::FfiGarminPull {
-        phase,
-        resume_at,
-        halt,
-        stored: seen.stored,
-        reached_month: seen.reached.map(|d| d.format("%Y-%m").to_string()),
-        backfill_done: seen.backfill_done,
-        given_up: seen.given_up,
-    }
-}
-
 /// Whether an intervals.icu activity body says Garmin supplied it.
 pub(crate) fn body_is_from_garmin(raw: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(raw)
@@ -636,58 +562,10 @@ fn halt_of(e: &GarminError) -> Option<Halt> {
     }
 }
 
-pub(crate) fn parse_skipped(text: &str) -> HashMap<i64, u32> {
-    text.split(',')
-        .filter_map(|pair| {
-            let (id, passes) = pair.split_once('=')?;
-            Some((id.parse().ok()?, passes.parse().ok()?))
-        })
-        .collect()
-}
-
-/// The rides no later pass tries until the athlete retries them.
-fn given_up_ids(store: &dyn PullStore) -> HashSet<i64> {
-    read_skipped(store)
-        .into_iter()
-        .filter(|(_, passes)| *passes >= SKIPS_TO_GIVE_UP)
-        .map(|(id, _)| id)
-        .collect()
-}
-
-fn read_skipped(store: &dyn PullStore) -> HashMap<i64, u32> {
-    parse_skipped(&store.setting(SKIPPED).unwrap_or_default())
-}
-
-/// Forget the rides given up, and the checkpoints that walked past them, so
-/// the next pass lists the history again and tries each of them afresh. A ride
-/// still being tried keeps its count, and so does everything stored. Changes
-/// nothing when no ride is given up.
-pub(crate) fn clear_given_up(store: &dyn PullStore) {
-    let mut skipped = read_skipped(store);
-    let before = skipped.len();
-    skipped.retain(|_, passes| *passes < SKIPS_TO_GIVE_UP);
-    if skipped.len() == before {
-        return;
-    }
-    if skipped.is_empty() {
-        store.delete_setting(SKIPPED);
-    } else {
-        write_skipped(store, &skipped);
-    }
-    for key in [WATERMARK, CURSOR, FLOOR, BACKFILL_DONE] {
-        store.delete_setting(key);
-    }
-}
-
-fn write_skipped(store: &dyn PullStore, skipped: &HashMap<i64, u32>) {
-    let mut pairs: Vec<_> = skipped.iter().collect();
-    pairs.sort();
-    let text: Vec<String> = pairs
-        .iter()
-        .map(|(id, passes)| format!("{id}={passes}"))
-        .collect();
-    store.set_setting(SKIPPED, &text.join(","));
-}
+/// The Garmin ids of rides the library already held that the running pull's
+/// full passes listed and passed over, kept for the run's skipped count.
+static HELD_THIS_RUN: Mutex<std::collections::BTreeSet<i64>> =
+    Mutex::new(std::collections::BTreeSet::new());
 
 /// What a window walked.
 struct Window {
@@ -773,6 +651,11 @@ async fn pull_window(
         .await
     {
         Ok(listed) => listed,
+        // Only the list reads a 403 as withdrawn access: on a download it is
+        // that one ride's file.
+        Err(GarminError::Net(NetError::Http { status: 403, .. })) => {
+            return Err(Halt::NoActivityAccess);
+        }
         Err(e) => return Err(halt_of(&e).unwrap_or(Halt::Unreachable)),
     };
     walk.note(|seen| seen.listed = u32::try_from(listed.len()).unwrap_or(u32::MAX));
@@ -798,6 +681,9 @@ async fn pull_window(
             break;
         }
         if held.contains(&ride.activity_id) {
+            if walk.counts_skips {
+                HELD_THIS_RUN.lock_recover().insert(ride.activity_id);
+            }
             skipped.remove(&ride.activity_id);
             followed.push(ride);
             continue;
@@ -1070,7 +956,9 @@ fn check_record(ran: &Ran<'_>) -> CheckRecord {
         Err(Halt::Paused { .. }) if refused => CheckOutcome::Refused,
         Err(Halt::Paused { .. }) => CheckOutcome::Held,
         Err(Halt::Unreachable) => CheckOutcome::Offline,
-        Err(Halt::KeyRejected | Halt::Unstorable | Halt::Cancelled) => CheckOutcome::Failed,
+        Err(Halt::KeyRejected | Halt::NoActivityAccess | Halt::Unstorable | Halt::Cancelled) => {
+            CheckOutcome::Failed
+        }
     };
     CheckRecord {
         started_at,
@@ -1354,6 +1242,10 @@ pub(crate) struct PullRun {
     pub(crate) stored_keys: Vec<String>,
     /// Garmin's ids of the rides the pull gave up on.
     pub(crate) given_up: Vec<i64>,
+    /// Garmin ids of rides the library already held, passed over by the run.
+    pub(crate) held: Vec<i64>,
+    /// Rides that failed this run and are still tried by a later pass.
+    pub(crate) left: u32,
 }
 
 /// Record a pull's run: the originals it stored, the activities it gave up on and
@@ -1361,13 +1253,16 @@ pub(crate) struct PullRun {
 pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
     use crate::persistence::job_failures::FfiJobFailureReason as Reason;
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemKind, RunItemRole, RunOutcome,
+        record_job_run_items,
     };
     let (outcome, ended_because) = match &run.end {
         Ok(()) => (RunOutcome::Complete, FfiRunEnd::Finished),
         Err(Halt::Cancelled) => (RunOutcome::Stopped, FfiRunEnd::Stopped),
         Err(Halt::Paused { .. }) => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
-        Err(Halt::KeyRejected) => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
+        Err(Halt::KeyRejected | Halt::NoActivityAccess) => {
+            (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired))
+        }
         Err(Halt::Unreachable) => (RunOutcome::Deferred, FfiRunEnd::Offline),
         Err(Halt::Unstorable) => (RunOutcome::Failed, FfiRunEnd::error(Reason::Other)),
     };
@@ -1384,6 +1279,13 @@ pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
             )
             .with_reason(FfiRunEnd::error(Reason::Other).token())
         }))
+        .chain(run.held.iter().map(|id| {
+            RunItem::new(
+                RunItemRole::Skipped,
+                RunItemKind::File,
+                crate::persistence::origin::garmin_source_key(*id),
+            )
+        }))
         .collect();
     record_job_run_items(
         conn,
@@ -1397,7 +1299,7 @@ pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
             retired: 0,
             failed: given_up,
             ended_because: Some(ended_because),
-            left: None,
+            left: Some(run.left),
         },
         Some(run.started_at),
         &items,
@@ -1419,6 +1321,7 @@ async fn run_settled(
     let before = progress(store);
     let given_before = given_up_ids(store);
     store.take_stored();
+    HELD_THIS_RUN.lock_recover().clear();
     let end = loop {
         match run_pass(client, store, today(), cancel).await {
             Err(Halt::Paused { until }) => {
@@ -1449,6 +1352,16 @@ async fn run_settled(
             ids.sort_unstable();
             ids
         },
+        held: std::mem::take(&mut *HELD_THIS_RUN.lock_recover())
+            .into_iter()
+            .collect(),
+        left: u32::try_from(
+            read_skipped(store)
+                .values()
+                .filter(|passes| **passes < SKIPS_TO_GIVE_UP)
+                .count(),
+        )
+        .unwrap_or(u32::MAX),
     });
     end
 }

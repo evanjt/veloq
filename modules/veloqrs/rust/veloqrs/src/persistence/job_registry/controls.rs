@@ -27,6 +27,9 @@ pub enum FfiJobControl {
     CatchUpFaster,
     /// Return an upgrade's catch-up to the slower pace.
     SlowerPace,
+    /// Let original files use what is left of today's requests, past their
+    /// own tenth, for this budget day only.
+    DownloadMoreToday,
     /// Ask again for what the job gave up on.
     RetryFailed,
     /// Open the page of the source the job pulls from, where a refused key is
@@ -66,6 +69,8 @@ pub struct FfiJobControlState {
     pub enabled: bool,
     /// Why it cannot be taken, when `enabled` is false.
     pub reason: Option<FfiControlReason>,
+    /// How many more requests the control would use today, where it says.
+    pub count: Option<u32>,
 }
 
 /// What a command did.
@@ -111,6 +116,10 @@ fn cancellable(job: BackgroundJob) -> bool {
             | BackgroundJob::HeatmapTiles
             | BackgroundJob::GpxExport
             | BackgroundJob::GarminPull
+            | BackgroundJob::PartRepair
+            | BackgroundJob::TemperatureBackfill
+            | BackgroundJob::RecordingUpload
+            | BackgroundJob::OfflineMap
     )
 }
 
@@ -168,6 +177,7 @@ fn offered(control: FfiJobControl) -> FfiJobControlState {
         control,
         enabled: true,
         reason: None,
+        count: None,
     }
 }
 
@@ -176,12 +186,14 @@ fn refused(control: FfiJobControl, reason: FfiControlReason) -> FfiJobControlSta
         control,
         enabled: false,
         reason: Some(reason),
+        count: None,
     }
 }
 
 /// Why `job` cannot be asked to start now, if it cannot.
 fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason> {
-    if owes_work(job, f) == Some(0) {
+    // The library check runs whether or not one is due.
+    if owes_work(job, f) == Some(0) && job != BackgroundJob::LibraryCheck {
         return Some(FfiControlReason::NothingOwed);
     }
     let network = downloads(job)
@@ -351,6 +363,97 @@ pub(crate) fn release_given_up(
     }
 }
 
+/// The control that lets original files use what is left of today's requests:
+/// offered when more files are owed than their own tenth has left, and refused
+/// with the reset time when the day has no room.
+fn download_more_today(f: &Facts<'_>) -> Option<FfiJobControlState> {
+    let day = f.live.originals_day?;
+    let owed = u32::try_from(f.owed.originals).unwrap_or(u32::MAX);
+    if owed <= day.left_of_share {
+        return None;
+    }
+    let control = FfiJobControl::DownloadMoreToday;
+    if day.room == 0 {
+        return Some(refused(
+            control,
+            FfiControlReason::HeldUntil {
+                until_ms: crate::WholeNumber(day.next_reset.timestamp_millis()),
+            },
+        ));
+    }
+    Some(FfiJobControlState {
+        count: Some(owed.min(day.room)),
+        ..offered(control)
+    })
+}
+
+/// Ask again for one row `job` gave up on, after the same read of the job's
+/// row that the job-level Retry makes, so offline and a hold refuse it alike.
+/// `id` is the activity the row names.
+pub(crate) fn run_row_retry(
+    conn: &rusqlite::Connection,
+    job: BackgroundJob,
+    id: &str,
+) -> Result<FfiJobCommandOutcome, crate::error::VeloqError> {
+    use crate::net::{elevation_backfill as elevation, original_backfill as originals};
+    use crate::net::stream_backfill as stream;
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
+    let live = super::LiveJobs::now(conn);
+    let owed = super::OwedWork::read(conn, &live).map_err(database)?;
+    let runs = crate::persistence::job_runs::job_runs(conn).map_err(database)?;
+    let rows = super::job_rows(&live, &owed, &runs);
+    if let Err(reason) = check_command(&rows, job, FfiJobControl::RetryFailed) {
+        return Ok(FfiJobCommandOutcome::Refused { reason });
+    }
+    let released = match job {
+        BackgroundJob::ElevationBackfill => {
+            crate::persistence::PersistentEngine::release_withheld_elevation_of(conn, id)
+        }
+        BackgroundJob::StreamBackfill => {
+            crate::persistence::streams::release_withheld_stream_of(conn, id)
+        }
+        BackgroundJob::OriginalFiles => {
+            crate::persistence::originals::release_withheld_original_of(conn, id)
+        }
+        BackgroundJob::TrackDownload => {
+            let reopened = crate::persistence::with_persistent_engine(|e| {
+                e.reopen_given_up_tracks_of(Some(id))
+            });
+            if let Some(Ok(Some(days))) = reopened {
+                crate::net::gps_pass::request(crate::net::gps_pass::PassRange {
+                    oldest: days.oldest,
+                    newest: days.newest,
+                    head: Vec::new(),
+                });
+            }
+            return Ok(FfiJobCommandOutcome::Done);
+        }
+        _ => {
+            return Ok(FfiJobCommandOutcome::Refused {
+                reason: FfiControlReason::NotOffered,
+            });
+        }
+    };
+    if let Err(error) = released {
+        log::warn!("[Jobs] releasing one row of {} failed: {error}", job.token());
+        return Ok(FfiJobCommandOutcome::Refused {
+            reason: FfiControlReason::NotOffered,
+        });
+    }
+    match job {
+        BackgroundJob::ElevationBackfill => {
+            elevation::start_owed_work();
+        }
+        BackgroundJob::StreamBackfill => {
+            stream::autostart_stream_backfill();
+        }
+        _ => {
+            originals::autostart_original_backfill();
+        }
+    }
+    Ok(FfiJobCommandOutcome::Done)
+}
+
 /// The controls `job` offers in the state `status` reads.
 pub(super) fn controls_of(
     job: BackgroundJob,
@@ -401,6 +504,9 @@ pub(super) fn controls_of(
     ) && f.live.slower_pace_offered
     {
         out.push(offered(FfiJobControl::SlowerPace));
+    }
+    if job == BackgroundJob::OriginalFiles && !stopped {
+        out.extend(download_more_today(f));
     }
     if job == BackgroundJob::GarminPull && !running && garmin_has_given_up_rides(f) {
         out.push(offered(FfiJobControl::RetryFailed));
@@ -466,7 +572,10 @@ fn perform(
 ) -> FfiJobCommandOutcome {
     use crate::net::{elevation_backfill as elevation, original_backfill as originals};
     use crate::net::{governor::GOVERNOR, stream_backfill as stream};
-    use FfiJobControl::{CancelRun, CatchUpFaster, Pause, Resume, RetryFailed, RunNow, SlowerPace};
+    use FfiJobControl::{
+        CancelRun, CatchUpFaster, DownloadMoreToday, Pause, Resume, RetryFailed, RunNow,
+        SlowerPace,
+    };
     let install = crate::persistence::engine_install();
     match (job, control) {
         (BackgroundJob::ElevationBackfill, Pause) => elevation::pause_elevation_backfill(),
@@ -505,6 +614,11 @@ fn perform(
             let started = originals::autostart_original_backfill();
             return originals_run_now_outcome(started, crate::net::resume::original_files_hold());
         }
+        (BackgroundJob::OriginalFiles, DownloadMoreToday) => {
+            GOVERNOR.ask_originals_more(GOVERNOR.now());
+            let started = originals::autostart_original_backfill();
+            return originals_run_now_outcome(started, crate::net::resume::original_files_hold());
+        }
         (BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill, CatchUpFaster) => {
             GOVERNOR.set_catch_up_faster(GOVERNOR.now(), true);
         }
@@ -532,7 +646,11 @@ fn perform(
         (BackgroundJob::Sync, CancelRun) => crate::net::sync::SYNC_SERVICE.request_cancel(),
         (BackgroundJob::LibraryCheck, RunNow) => match conn.path() {
             Some(path) if path != ":memory:" => {
-                crate::persistence::library::check::start_now(path);
+                if !crate::persistence::library::check::start_now(path) {
+                    return FfiJobCommandOutcome::Refused {
+                        reason: FfiControlReason::AlreadyRunning,
+                    };
+                }
             }
             _ => {
                 return FfiJobCommandOutcome::Refused {
@@ -648,11 +766,16 @@ fn perform(
             crate::net::ready_many::READY_MANY.stop();
         }
         (BackgroundJob::HeatmapTiles, RunNow) => {
-            // A refusal is a pass already running or nothing to draw.
-            let started = crate::persistence::with_persistent_engine(|engine| {
-                engine.start_tile_pass()
-            });
-            return started_or(started == Some(true), FfiControlReason::NothingOwed);
+            use crate::persistence::tiles::pass::TileRunNow;
+            return match crate::persistence::tiles::pass::run_now(install) {
+                TileRunNow::Started => FfiJobCommandOutcome::Done,
+                TileRunNow::NothingOwed => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NothingOwed,
+                },
+                TileRunNow::Off | TileRunNow::Unavailable => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                },
+            };
         }
         (BackgroundJob::RouteGrouping, RunNow) => {
             let scheduled = crate::persistence::with_persistent_engine(|engine| {
@@ -684,7 +807,19 @@ fn perform(
         (BackgroundJob::GpxExport, CancelRun) => {
             crate::objects::cancel_bulk_export();
         }
-        (BackgroundJob::RecordingUpload, RunNow) => crate::net::upload_schedule::start_or_wake(),
+        (BackgroundJob::RecordingUpload, RunNow) => crate::net::upload_schedule::run_now(),
+        (BackgroundJob::RecordingUpload, CancelRun) => {
+            crate::net::upload_schedule::cancel();
+        }
+        (BackgroundJob::PartRepair, CancelRun) => {
+            crate::net::import::repair::cancel();
+        }
+        (BackgroundJob::TemperatureBackfill, CancelRun) => {
+            crate::net::import::rebuild::temperature::cancel();
+        }
+        (BackgroundJob::OfflineMap, CancelRun) => {
+            crate::basemap::cancel_offline_map();
+        }
         _ => {
             return FfiJobCommandOutcome::Refused {
                 reason: FfiControlReason::NotOffered,

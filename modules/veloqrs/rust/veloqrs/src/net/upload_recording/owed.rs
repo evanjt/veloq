@@ -45,6 +45,7 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     // nothing to ask with.
     if let Some(athlete) = uplink.signed_in() {
         changed |= offer_garmin_originals(install, &athlete, &mut owed);
+        changed |= send_owed_pairings(install, &athlete, uplink, &mut owed);
         changed |= send_owed_efforts(install, &athlete, uplink, &mut owed);
         send_owed_replacements(install, &athlete, uplink, now_ms, &mut owed);
         changed |= confirm_landed(install, &athlete, uplink, now_ms, &mut owed);
@@ -344,6 +345,46 @@ pub(super) fn reconcile_landed(install: u64, owed: &mut bool) -> bool {
     changed
 }
 
+/// Send every pairing a landed upload could not, as its own request: the
+/// upload already landed, and sending the file again would make a second
+/// activity. A pairing the server refuses sets `owed`.
+pub(super) fn send_owed_pairings(
+    install: u64,
+    athlete: &str,
+    uplink: &dyn Uplink,
+    owed: &mut bool,
+) -> bool {
+    let mut changed = false;
+    if !uplink.writes().pairing {
+        return changed;
+    }
+    for ride in rows(install) {
+        if ride.upload_status != "uploaded" || ride.athlete_id.as_deref() != Some(athlete) {
+            continue;
+        }
+        let (Some(upstream_ref), Some(event)) = (ride.intervals_ref(), planned_event(&ride)) else {
+            continue;
+        };
+        if pairing_sent(install, &ride.id) {
+            continue;
+        }
+        if uplink
+            .send_pairing(ride.athlete_id.as_deref(), upstream_ref, event)
+            .kind
+            != FfiCallKind::Ok
+        {
+            *owed = true;
+            log::warn!(
+                "veloqrs: [upload] could not pair {}, the next sweep retries it",
+                ride.id
+            );
+            continue;
+        }
+        changed |= mark_paired(install, &ride.id);
+    }
+    changed
+}
+
 /// Send every effort a landed upload could not, as its own request: the
 /// upload already landed, and sending the file again would make a second
 /// activity. An effort the server refuses sets `owed`.
@@ -431,17 +472,19 @@ pub(super) fn confirm_landed(
             None => false,
         };
         let owes_effort = writes.effort && ride.rpe.is_some() && !ride.effort_sent();
+        let owes_pairing =
+            writes.pairing && planned_event(&ride).is_some() && !pairing_sent(install, &ride.id);
         if let Some(Ok(true)) = under(install, |e| e.recording_upload_confirmed(&ride.id)) {
             // A join confirms the upload without reading anything back, and the
-            // effort request is its own, so the row stays while the effort is
-            // unsent.
-            if !owes_effort && confirm() {
+            // effort and the pairing are requests of their own, so the row stays
+            // while either is unsent.
+            if !owes_effort && !owes_pairing && confirm() {
                 changed |= delete_confirmed(install, &ride);
             }
             continue;
         }
         match read_back_verdict(&uplink.read_back(Some(athlete), upstream_ref)) {
-            ReadBack::Present if owes_effort => {}
+            ReadBack::Present if owes_effort || owes_pairing => {}
             ReadBack::Present => {
                 if confirm() {
                     changed |= delete_confirmed(install, &ride);

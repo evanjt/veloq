@@ -125,15 +125,23 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
         </View>
         <View>
           <SectionTitle level="group">{t('backgroundJobs.run.counts')}</SectionTitle>
-          <SettingsCard>
-            <RowGroup inset="edge">
-              {counts.map(([key, label, value]) => (
-                <Row key={key} testID={`job-run-${key}`} value={value}>
-                  <Text style={styles.value}>{label}</Text>
-                </Row>
-              ))}
-            </RowGroup>
-          </SettingsCard>
+          {run.countsOwed ? (
+            <SettingsCard padding="md">
+              <Text style={styles.value} testID="job-run-counts-owed">
+                {t('backgroundJobs.run.countsOwed')}
+              </Text>
+            </SettingsCard>
+          ) : (
+            <SettingsCard>
+              <RowGroup inset="edge">
+                {counts.map(([key, label, value]) => (
+                  <Row key={key} testID={`job-run-${key}`} value={value}>
+                    <Text style={styles.value}>{label}</Text>
+                  </Row>
+                ))}
+              </RowGroup>
+            </SettingsCard>
+          )}
         </View>
         {itemsRecorded ? (
           <JobRunGroups runId={runId} groups={groups} />

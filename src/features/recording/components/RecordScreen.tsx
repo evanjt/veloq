@@ -57,6 +57,7 @@ import { locationServicesOffMessage } from '../lib/locationServicesCopy';
 import { useRecordingStore } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
 import { useRecordingPreferences } from '../stores/RecordingPreferencesStore';
+import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
 import { useUploadPermissionStore } from '../stores/UploadPermissionStore';
 import { useEntryLocation } from '../hooks/useEntryLocation';
 import { useForgetAbandonedRouteChoice } from '../hooks/useForgetAbandonedRouteChoice';
@@ -188,6 +189,9 @@ function RecordScreenContent() {
   useEffect(() => {
     void promptInterruptedRecording();
   }, []);
+
+  // A visit's dialogs end with it, so the next visit's battery line is not held back by them.
+  useEffect(() => () => useRecordingVisitStore.getState().endVisit(), []);
 
   // Today's planned workouts. The stored day is read in the initialiser above,
   // so the first paint has it; this asks Rust to refresh the day. The refresh
@@ -353,7 +357,7 @@ function RecordScreenContent() {
               tap lands over the recording it began. A live session sends the
               athlete straight back to it, so it asks nothing. */}
           {sessionStatus === 'idle' && <OutsideAppNotice askOnArrival={gps.promptSettled} />}
-          <BatteryOptimisationNudge />
+          <BatteryOptimisationNudge settled={gps.promptSettled} />
         </View>
       </View>
 

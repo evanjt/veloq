@@ -78,3 +78,19 @@ describe('scroll command offset when a chart is revealed below a pinned header',
     expect(scrollTo).toHaveBeenCalledWith({ y: 258, animated: true });
   });
 });
+
+describe('scroll command when the page grows after the anchor has laid out', () => {
+  it('scrolls to the anchor again on a content size change, until the athlete scrolls', async () => {
+    const { result, scrollTo } = await setup('week');
+    await act(() => result.current.onAnchorLayout('weekly', layoutAt(1500)));
+    scrollTo.mockClear();
+
+    await act(() => result.current.onContentSizeChange());
+    expect(scrollTo).toHaveBeenCalledWith({ y: 1500, animated: true });
+
+    await act(() => result.current.onScrollBeginDrag());
+    scrollTo.mockClear();
+    await act(() => result.current.onContentSizeChange());
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});

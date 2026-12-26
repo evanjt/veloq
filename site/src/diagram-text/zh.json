@@ -1,0 +1,9 @@
+{
+  "backup-key-opens-backup.title": "备份是怎么打开的",
+  "backup-key-opens-backup.data": "一把随机密钥给备份加封",
+  "backup-key-opens-backup.recovery": "恢复密钥始终包裹着这把密钥，所以以同一位运动员身份登录的另一台设备也能打开备份",
+  "backup-key-opens-backup.platform": "如果手机上有一把能随手机迁移到新手机的密钥，这把密钥也会包裹它",
+  "backup-key-opens-backup.typed": "恢复密钥是手动输入的：大小写、空格和连字符都不影响",
+  "backup-key-opens-backup.typed-out": "密钥不匹配：备份打不开",
+  "backup-key-opens-backup.end": "备份打开了。"
+}

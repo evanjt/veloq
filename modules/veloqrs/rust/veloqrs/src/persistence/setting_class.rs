@@ -89,6 +89,9 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // downloads held, and only a yes lifts it.
     (crate::net::stream_backfill::STREAM_HOLD_KEY, Library),
     (crate::net::original_backfill::ORIGINALS_HOLD_KEY, Library),
+    // The codec the library's originals were last re-encoded at belongs to the
+    // library's rows, so the next library starts its own walk.
+    (super::originals::REENCODE_STAMP_KEY, Library),
     (crate::net::garmin::pull::PULL_HOLD_KEY, Library),
     (
         crate::net::import::rebuild::rederive::REDERIVE_HOLD_KEY,

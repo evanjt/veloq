@@ -97,7 +97,7 @@ use crate::net::{LiveSource, live_source};
 use crate::objects::detection::wait_on_slot;
 use crate::observer::Announcement;
 use crate::persistence::cutover::CutoverOutcome;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunItem, RunItemRole, RunOutcome};
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
 use crate::persistence::sections::detection_slot::SlotWait;
 use crate::persistence::settings::detection_switched_off;
@@ -320,7 +320,7 @@ pub(crate) fn pass_running() -> bool {
 // ============================================================================
 
 /// What one pass did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BackfillOutcome {
     /// Tracks the derived queue held when the pass began.
     pub queued: u32,
@@ -338,6 +338,51 @@ pub struct BackfillOutcome {
     /// Detection runs this pass started. One when it elevated anything, zero
     /// otherwise.
     pub detects_started: u32,
+    /// The tracks each count above stands for, named in the run's detail.
+    items: Vec<RunItem>,
+}
+
+impl BackfillOutcome {
+    /// Tracks re-stored with elevation.
+    pub(crate) fn elevate(&mut self, ids: Vec<String>) {
+        self.elevated += ids.len() as u32;
+        self.items.extend(
+            ids.into_iter()
+                .map(|id| RunItem::activity(RunItemRole::Changed, id)),
+        );
+    }
+
+    /// A track upstream has no usable altitude for.
+    pub(crate) fn retire(&mut self, id: impl Into<String>) {
+        self.unavailable += 1;
+        self.items
+            .push(RunItem::activity(RunItemRole::Skipped, id).with_reason("no altitude upstream"));
+    }
+
+    /// A track upstream refused with a 403.
+    pub(crate) fn withhold(&mut self, id: impl Into<String>) {
+        self.withheld += 1;
+        self.items
+            .push(RunItem::activity(RunItemRole::Skipped, id).with_reason("withheld by upstream"));
+    }
+
+    /// Tracks whose fetch failed and stay owed.
+    pub(crate) fn fail(&mut self, ids: Vec<String>) {
+        self.failed += ids.len() as u32;
+        self.items.extend(ids.into_iter().map(|id| {
+            RunItem::activity(RunItemRole::Failed, id)
+                .with_reason("fetch failed, asked again next run")
+        }));
+    }
+
+    fn absorb(&mut self, next: BackfillOutcome) {
+        self.queued += next.queued;
+        self.elevated += next.elevated;
+        self.unavailable += next.unavailable;
+        self.withheld += next.withheld;
+        self.failed += next.failed;
+        self.items.extend(next.items);
+    }
 }
 
 /// How a call to [`run_elevation_backfill`] ended.
@@ -860,6 +905,10 @@ pub(crate) fn record_run(conn: &rusqlite::Connection, run: &BackfillRun, started
             failed: outcome.failed,
         }),
     };
+    let outcome_items: &[RunItem] = match run {
+        BackfillRun::Finished(outcome) => &outcome.items,
+        _ => &[],
+    };
     backfill_pass::record_run(
         conn,
         BackgroundJob::ElevationBackfill,
@@ -867,7 +916,7 @@ pub(crate) fn record_run(conn: &rusqlite::Connection, run: &BackfillRun, started
         &ended,
         backfill_progress().phase,
         (BACKFILL_PHASE_PAUSED, RunOutcome::Paused),
-        &[],
+        &outcome_items,
     );
 }
 
@@ -923,7 +972,7 @@ fn run_queue(install: u64, session: &LiveSource) -> (BackfillRun, bool) {
     // Whatever is still owed was asked and refused, so it is this pass's
     // failure count. Stored rather than added: the gauge counted every refusal
     // as it happened, and a track that landed on a later round is not one.
-    outcome.failed += owed.len() as u32;
+    outcome.fail(owed.iter().map(|(id, _)| id.clone()).collect());
     BACKFILL.failed.store(outcome.failed, Ordering::Relaxed);
 
     // When a refused or deferred walk resumes, for the terminal phase below.

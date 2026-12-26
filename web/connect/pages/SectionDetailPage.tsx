@@ -4,7 +4,7 @@
 // engine computes every figure; this places it and sends the athlete's edits.
 
 import type { TFunction } from 'i18next';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
@@ -17,7 +17,7 @@ import {
   distanceUnit,
   distanceValue,
   km,
-  kmh,
+  speedOf,
   dayText,
   dayTextOf,
   metricUnits,
@@ -232,7 +232,7 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
   if (detail.data && !detail.data.section) {
     return (
       <section id="section-page">
-        <Retired detail={detail.data} id={id} batch={batch} />
+        <Retired detail={detail.data} id={id} batch={batch} marked={eventOf(route)} />
       </section>
     );
   }
@@ -385,6 +385,8 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
           </Reading>
           <Tabs
             nowrap
+            // An activity's change link carries the event, so it opens on the ledger that holds it.
+            fallback={eventOf(route) === null ? undefined : 'history'}
             label={t('connectPage.sections.tabs')}
             items={[
               {
@@ -409,7 +411,14 @@ function SectionDetail({ route, id }: { route: Route; id: string }) {
               {
                 id: 'history',
                 label: t('connectPage.sections.history'),
-                panel: <History id={id} shown={shownVersions} onToggle={toggleVersion} />,
+                panel: (
+                  <History
+                    id={id}
+                    shown={shownVersions}
+                    onToggle={toggleVersion}
+                    marked={eventOf(route)}
+                  />
+                ),
               },
               {
                 id: 'merge',
@@ -1171,7 +1180,13 @@ function Laps({
       header: t('connectPage.routes.speed'),
       numeric: true,
       sortable: true,
-      cell: (row) => kmh(row.pace),
+      cell: (row) =>
+        speedOf(
+          performance.sportType,
+          row.pace,
+          row.paceText?.metricText,
+          row.paceText?.imperialText
+        ),
     },
     {
       key: 'power',
@@ -1264,14 +1279,24 @@ function Laps({
   );
 }
 
+/** The ledger row the address names with `event`, when it names a whole number. */
+function eventOf(route: Route): number | null {
+  const value = queryValue(route, 'event');
+  return value !== null && /^\d+$/.test(value) ? Number(value) : null;
+}
+
 function History({
   id,
   shown,
   onToggle,
+  marked = null,
 }: {
   id: string;
   shown: readonly number[];
-  onToggle: (version: number) => void;
+  /** Without it the versions are listed with no map to show them on, as for a section that has left. */
+  onToggle: ((version: number) => void) | null;
+  /** The row the address names, drawn marked. */
+  marked?: number | null;
 }) {
   const { t } = useTranslation();
   const read = useRead(
@@ -1290,10 +1315,27 @@ function History({
             ) : (
               <ol className="history">
                 {rows.map((row) => (
-                  <li key={row.id} data-pinned={row.pinned}>
+                  <li
+                    key={row.id}
+                    data-pinned={row.pinned}
+                    aria-current={row.id === marked ? 'true' : undefined}
+                    ref={
+                      row.id === marked
+                        ? (node) => node?.scrollIntoView?.({ block: 'nearest' })
+                        : undefined
+                    }
+                  >
                     <time dateTime={row.at}>{dayTextOf(row.at)}</time>{' '}
                     <HistoryHeadline event={data.history.find((event) => event.id === row.id)} />
-                    {row.activities.length ? ` · ${row.activities.join(', ')}` : ''}
+                    {row.activities.length ? ' · ' : ''}
+                    {row.activities.map((activity, at) => (
+                      <Fragment key={activity.id}>
+                        {at ? ', ' : ''}
+                        <a href={`#/activity/${encodeURIComponent(activity.id)}`}>
+                          {activity.name}
+                        </a>
+                      </Fragment>
+                    ))}
                   </li>
                 ))}
               </ol>
@@ -1305,11 +1347,13 @@ function History({
                   {t('connectPage.routes.version', { n: version.version })} ·{' '}
                   {dayTextOf(version.createdAt)}
                   {version.pinned ? ` · ${t('connectPage.routes.pinned')}` : ''}{' '}
-                  <Button size="sm" onClick={() => onToggle(version.version)}>
-                    {shown.includes(version.version)
-                      ? t('connectPage.sections.hideFromMap')
-                      : t('connectPage.sections.showOnMap')}
-                  </Button>
+                  {onToggle ? (
+                    <Button size="sm" onClick={() => onToggle(version.version)}>
+                      {shown.includes(version.version)
+                        ? t('connectPage.sections.hideFromMap')
+                        : t('connectPage.sections.showOnMap')}
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -1340,7 +1384,18 @@ function HistoryHeadline({
     } as never,
     metricUnits()
   );
-  return <>{copy.headline ?? t('connectPage.sections.changed')}</>;
+  const lines = [copy.reason, ...copy.records].filter((line): line is string => line != null);
+  return (
+    <>
+      {copy.headline ?? t('connectPage.sections.changed')}
+      {lines.map((line) => (
+        <span key={line} className="history-reason">
+          {' · '}
+          {line}
+        </span>
+      ))}
+    </>
+  );
 }
 
 function MergeCandidates({
@@ -1487,39 +1542,54 @@ function MergeCandidates({
 }
 
 /** A section no longer in the list: when and how it left, and the way back when the engine keeps one. */
-function Retired({ detail, id, batch }: { detail: Detail; id: string; batch: Batch }) {
+function Retired({
+  detail,
+  id,
+  batch,
+  marked,
+}: {
+  detail: Detail;
+  id: string;
+  batch: Batch;
+  marked: number | null;
+}) {
   const { t } = useTranslation();
   const retirement = detail.retirement;
   if (!retirement) return <EmptyState title={t('connectPage.routes.sectionFailed')} />;
   return (
-    <Card>
-      <h2 className="panel-title">{t('connectPage.sections.retiredHeading')}</h2>
-      <p>
-        {t('connectPage.sections.retiredBody', {
-          date: dayTextOf(retirement.at),
-        })}
-        {retirement.into ? (
-          <>
-            {' '}
-            <a href={`#/section/${encodeURIComponent(retirement.into)}`}>
-              {retirement.intoName ?? t(NO_NAME)}
-            </a>
-          </>
-        ) : null}
-      </p>
-      <Button
-        disabledReason={batch.blocked ? t(batch.blocked) : undefined}
-        onClick={() =>
-          void batch.run(
-            [{ method: 'section.restore', params: { id } }],
-            t('connectPage.sections.restoredShort'),
-            [],
-            ''
-          )
-        }
-      >
-        {t('connectPage.sections.restore')}
-      </Button>
-    </Card>
+    <>
+      <Card>
+        <h2 className="panel-title">{t('connectPage.sections.retiredHeading')}</h2>
+        <p>
+          {t('connectPage.sections.retiredBody', {
+            date: dayTextOf(retirement.at),
+          })}
+          {retirement.into ? (
+            <>
+              {' '}
+              <a href={`#/section/${encodeURIComponent(retirement.into)}`}>
+                {retirement.intoName ?? t(NO_NAME)}
+              </a>
+            </>
+          ) : null}
+        </p>
+        <Button
+          disabledReason={batch.blocked ? t(batch.blocked) : undefined}
+          onClick={() =>
+            void batch.run(
+              [{ method: 'section.restore', params: { id } }],
+              t('connectPage.sections.restoredShort'),
+              [],
+              ''
+            )
+          }
+        >
+          {t('connectPage.sections.restore')}
+        </Button>
+      </Card>
+      <Card>
+        <History id={id} shown={[]} onToggle={null} marked={marked} />
+      </Card>
+    </>
   );
 }

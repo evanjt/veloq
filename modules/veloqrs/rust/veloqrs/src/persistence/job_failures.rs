@@ -15,8 +15,6 @@
 //! An error shown is one still standing. The attempt store forgets a key when
 //! its work lands, so a failure that later succeeds is in no group.
 
-use std::collections::BTreeSet;
-
 use rusqlite::{Connection, Result as SqlResult, params};
 
 use super::job_runs::BackgroundJob;
@@ -41,6 +39,22 @@ pub enum FfiJobFailureReason {
     TooShort,
     /// A file or response could not be read.
     UnreadableFile,
+    /// An imported FIT that is not an activity: a course, a workout, a monitoring file.
+    NotActivity,
+    /// An imported GPX or TCX with no timed recording.
+    Route,
+    /// An imported file whose bytes changed after the scan read them.
+    ChangedSinceScan,
+    /// An imported file left out after reading it ended the app twice.
+    LeftOut,
+    /// An imported file that was read and did not decode.
+    DidNotDecode,
+    /// An imported file in an archive under a password.
+    Encrypted,
+    /// An imported file, or its archive, past what the import reads.
+    TooLarge,
+    /// An imported file the archive stores in a way the import does not read.
+    UnsupportedFormat,
     /// The device has no space left.
     StorageFull,
     /// A cause no other reason names.
@@ -48,7 +62,7 @@ pub enum FfiJobFailureReason {
 }
 
 impl FfiJobFailureReason {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 17] = [
         Self::Offline,
         Self::ServerRefused,
         Self::SignInExpired,
@@ -56,6 +70,14 @@ impl FfiJobFailureReason {
         Self::NoTrack,
         Self::TooShort,
         Self::UnreadableFile,
+        Self::NotActivity,
+        Self::Route,
+        Self::ChangedSinceScan,
+        Self::LeftOut,
+        Self::DidNotDecode,
+        Self::Encrypted,
+        Self::TooLarge,
+        Self::UnsupportedFormat,
         Self::StorageFull,
         Self::Other,
     ];
@@ -70,6 +92,14 @@ impl FfiJobFailureReason {
             Self::NoTrack => "noTrack",
             Self::TooShort => "tooShort",
             Self::UnreadableFile => "unreadableFile",
+            Self::NotActivity => "notActivity",
+            Self::Route => "route",
+            Self::ChangedSinceScan => "changedSinceScan",
+            Self::LeftOut => "leftOut",
+            Self::DidNotDecode => "didNotDecode",
+            Self::Encrypted => "encrypted",
+            Self::TooLarge => "tooLarge",
+            Self::UnsupportedFormat => "unsupportedFormat",
             Self::StorageFull => "storageFull",
             Self::Other => "other",
         }
@@ -156,16 +186,6 @@ enum Store {
     ParkedUploads,
 }
 
-/// What a failure is about. Only an activity has a row to read a name from.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum Subject {
-    Activity(String),
-    /// A collection entry, by its path.
-    File(String),
-    /// A Garmin ride that has no row, by Garmin's id.
-    Ride(String),
-}
-
 /// The stores each job owns. A job with none has no failures to list.
 fn stores_of(job: BackgroundJob) -> &'static [Store] {
     match job {
@@ -186,6 +206,7 @@ fn stores_of(job: BackgroundJob) -> &'static [Store] {
         | BackgroundJob::TemperatureBackfill
         | BackgroundJob::PartRederive
         | BackgroundJob::Backup
+        | BackgroundJob::HealthRead
         | BackgroundJob::ActivityRefetch
         | BackgroundJob::HeatmapTiles
         | BackgroundJob::NewGround
@@ -193,7 +214,8 @@ fn stores_of(job: BackgroundJob) -> &'static [Store] {
         | BackgroundJob::RouteGrouping
         | BackgroundJob::GpxExport
         | BackgroundJob::ActivityFigures
-        | BackgroundJob::LibraryCopy => &[],
+        | BackgroundJob::LibraryCopy
+        | BackgroundJob::GarminSwap => &[],
     }
 }
 
@@ -224,17 +246,15 @@ pub(crate) fn reason_of(refusal: Option<&str>, error: Option<&str>) -> FfiJobFai
 fn import_reason_of(refusal: Option<&super::import_runs::Refusal>) -> FfiJobFailureReason {
     use super::import_runs::FfiImportReason as Import;
     match refusal.map(|refusal| refusal.reason) {
-        Some(
-            Import::NotActivity
-            | Import::Route
-            | Import::ChangedSinceScan
-            | Import::LeftOut
-            | Import::Unreadable
-            | Import::DidNotDecode
-            | Import::Encrypted
-            | Import::TooLarge
-            | Import::UnsupportedFormat,
-        ) => FfiJobFailureReason::UnreadableFile,
+        Some(Import::NotActivity) => FfiJobFailureReason::NotActivity,
+        Some(Import::Route) => FfiJobFailureReason::Route,
+        Some(Import::ChangedSinceScan) => FfiJobFailureReason::ChangedSinceScan,
+        Some(Import::LeftOut) => FfiJobFailureReason::LeftOut,
+        Some(Import::DidNotDecode) => FfiJobFailureReason::DidNotDecode,
+        Some(Import::Encrypted) => FfiJobFailureReason::Encrypted,
+        Some(Import::TooLarge) => FfiJobFailureReason::TooLarge,
+        Some(Import::UnsupportedFormat) => FfiJobFailureReason::UnsupportedFormat,
+        Some(Import::Unreadable) => FfiJobFailureReason::UnreadableFile,
         Some(Import::NotStored) => reason_of(None, refusal.and_then(|r| r.detail.as_deref())),
         None => FfiJobFailureReason::Other,
     }
@@ -247,222 +267,344 @@ pub(crate) struct RunWindow {
     pub(crate) to_ms: i64,
 }
 
-/// Every (subject, reason) a job's stores hold, each pair once. With a
-/// `window`, only what was written inside it: a store that keeps no time for
-/// its rows (a census refusal, a Garmin activity given up) cannot be placed in a
-/// run and is left out.
-fn standing(
+/// What a store's rows name, which decides what a press on one opens.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SubjectKind {
+    Activity,
+    File,
+}
+
+/// One store read as a statement of `(id, t1, t2)` rows, `t1` and `t2` being
+/// the columns its reason is read from. Both `?1` and `?2` are bound: the run
+/// window, or null for no window.
+struct Source {
+    kind: SubjectKind,
+    sql: String,
+    reason: fn(Option<&str>, Option<&str>) -> FfiJobFailureReason,
+}
+
+fn lost_part_reason(_: Option<&str>, _: Option<&str>) -> FfiJobFailureReason {
+    FfiJobFailureReason::UnreadableFile
+}
+
+fn not_found_reason(_: Option<&str>, _: Option<&str>) -> FfiJobFailureReason {
+    FfiJobFailureReason::NotFound
+}
+
+fn census_reason(kind: Option<&str>, _: Option<&str>) -> FfiJobFailureReason {
+    match kind {
+        Some("too_short") => FfiJobFailureReason::TooShort,
+        _ => FfiJobFailureReason::NoTrack,
+    }
+}
+
+fn series_reason(withheld: Option<&str>, token: Option<&str>) -> FfiJobFailureReason {
+    // A refusal is the server's, whatever an earlier ask kept.
+    if withheld == Some("1") {
+        FfiJobFailureReason::ServerRefused
+    } else {
+        token
+            .and_then(FfiJobFailureReason::from_token)
+            .unwrap_or(FfiJobFailureReason::Other)
+    }
+}
+
+fn elevation_reason(state: Option<&str>, _: Option<&str>) -> FfiJobFailureReason {
+    // Never answered is the device's; refused is the server's.
+    if state.and_then(|s| s.parse::<i64>().ok()) == Some(i64::from(super::ELEVATION_STATE_WITHHELD))
+    {
+        FfiJobFailureReason::ServerRefused
+    } else {
+        FfiJobFailureReason::Offline
+    }
+}
+
+fn parked_reason(_: Option<&str>, error: Option<&str>) -> FfiJobFailureReason {
+    reason_of(None, error)
+}
+
+fn import_file_reason(kind: Option<&str>, detail: Option<&str>) -> FfiJobFailureReason {
+    let refusal = super::import_runs::Refusal::from_columns(
+        kind.map(str::to_string),
+        detail.map(str::to_string),
+    );
+    import_reason_of(refusal.as_ref())
+}
+
+/// The statements that read a job's stores, none of which a window reaches
+/// when its store keeps no time for its rows (a census refusal, an elevation
+/// state): those are left out, as a run cannot be placed in them.
+fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
+    let mut sources = Vec::new();
+    for store in stores_of(job) {
+        let source = match store {
+            Store::Attempts(kinds) => {
+                let kinds = kinds
+                    .iter()
+                    .map(|kind| format!("'{kind}'"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                // A key is `kind:activity` and may carry more after it.
+                Source {
+                    kind: SubjectKind::Activity,
+                    sql: format!(
+                        "SELECT CASE WHEN instr(rest, ':') > 0
+                                     THEN substr(rest, 1, instr(rest, ':') - 1) ELSE rest END AS id,
+                                last_refusal AS t1, last_error AS t2
+                         FROM (SELECT substr(key, 1, instr(key, ':') - 1) AS kind,
+                                      substr(key, instr(key, ':') + 1) AS rest,
+                                      last_refusal, last_error
+                               FROM job_attempts
+                               WHERE attempts > 0 AND instr(key, ':') > 0
+                                 AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2))
+                         WHERE kind IN ({kinds})"
+                    ),
+                    reason: reason_of,
+                }
+            }
+            Store::CensusRefusals | Store::ElevationStates | Store::GarminGivenUp if windowed => {
+                continue;
+            }
+            Store::CensusRefusals => Source {
+                kind: SubjectKind::Activity,
+                sql: format!(
+                    "SELECT c.intervals_id AS id, c.track_refusal AS t1, NULL AS t2
+                     FROM activity_census c
+                     WHERE {} AND ?1 IS NULL AND ?2 IS NULL",
+                    super::activity::CENSUS_TRACK_REFUSED
+                ),
+                reason: census_reason,
+            },
+            Store::SeriesAsks => Source {
+                // An activity whose series landed has no failure standing.
+                kind: SubjectKind::Activity,
+                sql: "SELECT b.activity_id AS id, CAST(b.withheld AS TEXT) AS t1,
+                             CASE WHEN b.withheld = 1 THEN NULL ELSE b.failure END AS t2
+                      FROM activity_stream_backfill b
+                      WHERE (b.withheld = 1 OR b.failure IS NOT NULL)
+                        AND NOT EXISTS (SELECT 1 FROM activity_streams s
+                                        WHERE s.activity_id = b.activity_id)
+                        AND (?1 IS NULL OR b.updated_at * 1000 BETWEEN ?1 AND ?2)"
+                    .to_string(),
+                reason: series_reason,
+            },
+            Store::ElevationStates => Source {
+                kind: SubjectKind::Activity,
+                sql: format!(
+                    "SELECT activity_id AS id, CAST(elevation_state AS TEXT) AS t1, NULL AS t2
+                     FROM gps_tracks
+                     WHERE elevation_state IN ({}, {}) AND ?1 IS NULL AND ?2 IS NULL",
+                    super::ELEVATION_STATE_UNREACHABLE,
+                    super::ELEVATION_STATE_WITHHELD
+                ),
+                reason: elevation_reason,
+            },
+            Store::LostParts => Source {
+                kind: SubjectKind::Activity,
+                sql: "SELECT DISTINCT activity_id AS id, NULL AS t1, NULL AS t2
+                      FROM stored_part_repairs
+                      WHERE lost_at IS NOT NULL
+                        AND (?1 IS NULL OR lost_at * 1000 BETWEEN ?1 AND ?2)"
+                    .to_string(),
+                reason: lost_part_reason,
+            },
+            Store::ParkedUploads => Source {
+                kind: SubjectKind::Activity,
+                sql: "SELECT activity_id AS id, NULL AS t1, last_error AS t2
+                      FROM ride_uploads
+                      WHERE state = 'failed'
+                        AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2)"
+                    .to_string(),
+                reason: parked_reason,
+            },
+            Store::KeptFiles => Source {
+                // A key is `rebuild:activity`; one stored since stands no more.
+                kind: SubjectKind::Activity,
+                sql: format!(
+                    "SELECT substr(a.key, {len} + 2) AS id,
+                            a.last_refusal AS t1, a.last_error AS t2
+                     FROM job_attempts a
+                     WHERE a.attempts > 0 AND substr(a.key, 1, {len} + 1) = '{kind}:'
+                       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                                       WHERE b.activity_id = substr(a.key, {len} + 2))
+                       AND (?1 IS NULL OR a.last_attempt_at BETWEEN ?1 AND ?2)",
+                    kind = crate::net::import::rebuild::ATTEMPT_KIND,
+                    len = crate::net::import::rebuild::ATTEMPT_KIND.len(),
+                ),
+                reason: reason_of,
+            },
+            Store::OriginalAbsent => Source {
+                kind: SubjectKind::Activity,
+                sql: "SELECT activity_id AS id, NULL AS t1, NULL AS t2
+                      FROM original_absent
+                      WHERE ?1 IS NULL OR checked_at BETWEEN ?1 AND ?2"
+                    .to_string(),
+                reason: not_found_reason,
+            },
+            // Read from a setting, with no statement to count by.
+            Store::GarminGivenUp => continue,
+            Store::ImportedFiles => Source {
+                kind: SubjectKind::File,
+                sql: "SELECT e.path AS id, e.reason_kind AS t1, e.reason AS t2
+                      FROM import_entries e
+                      WHERE e.outcome = 'unreadable'
+                        AND NOT EXISTS (
+                            SELECT 1 FROM import_entries later
+                            WHERE later.path = e.path AND later.run_id > e.run_id
+                              AND later.outcome IN ('stored', 'ambiguous', 'linked', 'held'))
+                        AND (?1 IS NULL OR EXISTS (
+                            SELECT 1 FROM import_runs r
+                            WHERE r.id = e.run_id
+                              AND r.started_at * 1000 <= ?2
+                              AND COALESCE(r.ended_at, r.started_at) * 1000 >= ?1))"
+                    .to_string(),
+                reason: import_file_reason,
+            },
+        };
+        sources.push(source);
+    }
+    sources
+}
+
+/// The Garmin rides a pull gave up on, from its setting, which holds the
+/// pull's own short list and no row per activity.
+fn garmin_given_up(
+    conn: &Connection,
+    job: BackgroundJob,
+    windowed: bool,
+) -> SqlResult<Vec<String>> {
+    if windowed
+        || !stores_of(job)
+            .iter()
+            .any(|s| matches!(s, Store::GarminGivenUp))
+    {
+        return Ok(Vec::new());
+    }
+    let text =
+        super::settings::setting_from(conn, crate::net::garmin::pull::SKIPPED)?.unwrap_or_default();
+    Ok(crate::net::garmin::pull::parse_skipped(&text)
+        .into_iter()
+        .filter(|(_, passes)| *passes >= crate::net::garmin::pull::SKIPS_TO_GIVE_UP)
+        .map(|(id, _)| id.to_string())
+        .collect())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Rows the failure statements returned to Rust.
+    static ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn rows_read() -> usize {
+    ROWS_READ.with(std::cell::Cell::get)
+}
+
+fn note_rows(_n: usize) {
+    #[cfg(test)]
+    ROWS_READ.with(|rows| rows.set(rows.get() + _n));
+}
+
+fn window_params(window: Option<RunWindow>) -> (Option<i64>, Option<i64>) {
+    window.map_or((None, None), |w| (Some(w.from_ms), Some(w.to_ms)))
+}
+
+type Pair = (Option<String>, Option<String>);
+
+/// The distinct reason tokens a source holds and how many subjects each
+/// names, one row a pair and never one a subject.
+fn token_groups(
+    conn: &Connection,
+    source: &Source,
+    window: Option<RunWindow>,
+) -> SqlResult<Vec<(Pair, u32)>> {
+    let (from_ms, to_ms) = window_params(window);
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t1, t2, COUNT(DISTINCT id) FROM ({}) GROUP BY t1, t2",
+        source.sql
+    ))?;
+    let groups = stmt
+        .query_map(params![from_ms, to_ms], |row| {
+            Ok(((row.get(0)?, row.get(1)?), row.get::<_, u32>(2)?))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    note_rows(groups.len());
+    Ok(groups)
+}
+
+/// The token pairs of `groups` that read as `reason`, as the JSON the
+/// statements match a row's tokens against.
+fn pairs_json(source: &Source, groups: &[(Pair, u32)], reason: FfiJobFailureReason) -> String {
+    let pairs: Vec<&Pair> = groups
+        .iter()
+        .map(|(pair, _)| pair)
+        .filter(|(t1, t2)| (source.reason)(t1.as_deref(), t2.as_deref()) == reason)
+        .collect();
+    serde_json::to_string(&pairs).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// The match of a row's tokens against the pairs in parameter `n`, null-safe.
+fn in_pairs(n: usize) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM json_each(?{n}) j
+                 WHERE json_extract(j.value, '$[0]') IS t1
+                   AND json_extract(j.value, '$[1]') IS t2)"
+    )
+}
+
+/// Subjects a job has a standing failure for, by reason. A subject one store
+/// names under two token pairs that read as one reason is counted once, and
+/// the stores a job owns never share a reason, so a sum over them is exact.
+fn reason_counts(
     conn: &Connection,
     job: BackgroundJob,
     window: Option<RunWindow>,
-) -> SqlResult<BTreeSet<(Subject, FfiJobFailureReason)>> {
-    let (from_ms, to_ms) = window.map_or((None, None), |w| (Some(w.from_ms), Some(w.to_ms)));
-    let mut found = BTreeSet::new();
-    for store in stores_of(job) {
-        match store {
-            Store::Attempts(kinds) => {
-                let mut stmt = conn.prepare(
-                    "SELECT key, last_refusal, last_error FROM job_attempts
-                     WHERE attempts > 0
-                       AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2)",
+) -> SqlResult<std::collections::BTreeMap<FfiJobFailureReason, u32>> {
+    let (from_ms, to_ms) = window_params(window);
+    let mut by_reason = std::collections::BTreeMap::<FfiJobFailureReason, u32>::new();
+    for source in sources_of(job, window.is_some()) {
+        let groups = token_groups(conn, &source, window)?;
+        let mut shares = std::collections::BTreeMap::<FfiJobFailureReason, Vec<u32>>::new();
+        for ((t1, t2), n) in &groups {
+            shares
+                .entry((source.reason)(t1.as_deref(), t2.as_deref()))
+                .or_default()
+                .push(*n);
+        }
+        for (reason, shared) in shares {
+            let n = if let [only] = shared[..] {
+                only
+            } else {
+                // Two pairs of one reason may name one subject.
+                let pairs = pairs_json(&source, &groups, reason);
+                let n: u32 = conn.query_row(
+                    &format!(
+                        "SELECT COUNT(DISTINCT id) FROM ({}) WHERE {}",
+                        source.sql,
+                        in_pairs(3)
+                    ),
+                    params![from_ms, to_ms, pairs],
+                    |row| row.get(0),
                 )?;
-                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                })?;
-                for row in rows {
-                    let (key, refusal, error) = row?;
-                    let mut parts = key.split(':');
-                    let (Some(kind), Some(activity)) = (parts.next(), parts.next()) else {
-                        continue;
-                    };
-                    if kinds.contains(&kind) {
-                        found.insert((
-                            Subject::Activity(activity.to_string()),
-                            reason_of(refusal.as_deref(), error.as_deref()),
-                        ));
-                    }
-                }
-            }
-            Store::CensusRefusals | Store::GarminGivenUp | Store::ElevationStates
-                if window.is_some() => {}
-            Store::CensusRefusals => {
-                let mut stmt = conn.prepare(&format!(
-                    "SELECT c.intervals_id, c.track_refusal FROM activity_census c WHERE {}",
-                    super::activity::CENSUS_TRACK_REFUSED
-                ))?;
-                let rows = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })?;
-                for row in rows {
-                    let (id, kind) = row?;
-                    let reason = match kind.as_str() {
-                        "too_short" => FfiJobFailureReason::TooShort,
-                        _ => FfiJobFailureReason::NoTrack,
-                    };
-                    found.insert((Subject::Activity(id), reason));
-                }
-            }
-            Store::SeriesAsks => {
-                // An activity whose series landed has no failure standing.
-                let mut stmt = conn.prepare(
-                    "SELECT b.activity_id, b.withheld, b.failure FROM activity_stream_backfill b
-                     WHERE (b.withheld = 1 OR b.failure IS NOT NULL)
-                       AND NOT EXISTS (SELECT 1 FROM activity_streams s
-                                       WHERE s.activity_id = b.activity_id)
-                       AND (?1 IS NULL OR b.updated_at * 1000 BETWEEN ?1 AND ?2)",
-                )?;
-                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, bool>(1)?,
-                        row.get::<_, Option<String>>(2)?,
-                    ))
-                })?;
-                for row in rows {
-                    let (id, withheld, token) = row?;
-                    // A refusal is the server's, whatever an earlier ask kept.
-                    let reason = if withheld {
-                        FfiJobFailureReason::ServerRefused
-                    } else {
-                        token
-                            .as_deref()
-                            .and_then(FfiJobFailureReason::from_token)
-                            .unwrap_or(FfiJobFailureReason::Other)
-                    };
-                    found.insert((Subject::Activity(id), reason));
-                }
-            }
-            Store::ElevationStates => {
-                let mut stmt = conn.prepare(
-                    "SELECT activity_id, elevation_state FROM gps_tracks
-                     WHERE elevation_state IN (?1, ?2)",
-                )?;
-                let rows = stmt.query_map(
-                    params![
-                        i64::from(super::ELEVATION_STATE_UNREACHABLE),
-                        i64::from(super::ELEVATION_STATE_WITHHELD)
-                    ],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-                )?;
-                for row in rows {
-                    let (id, state) = row?;
-                    // Never answered is the device's; refused is the server's.
-                    let reason = if state == i64::from(super::ELEVATION_STATE_WITHHELD) {
-                        FfiJobFailureReason::ServerRefused
-                    } else {
-                        FfiJobFailureReason::Offline
-                    };
-                    found.insert((Subject::Activity(id), reason));
-                }
-            }
-            Store::LostParts => {
-                let mut stmt = conn.prepare(
-                    "SELECT DISTINCT activity_id FROM stored_part_repairs
-                     WHERE lost_at IS NOT NULL
-                       AND (?1 IS NULL OR lost_at * 1000 BETWEEN ?1 AND ?2)",
-                )?;
-                for id in stmt.query_map(params![from_ms, to_ms], |row| row.get::<_, String>(0))? {
-                    found.insert((Subject::Activity(id?), FfiJobFailureReason::UnreadableFile));
-                }
-            }
-            Store::ParkedUploads => {
-                let mut stmt = conn.prepare(
-                    "SELECT activity_id, last_error FROM ride_uploads
-                     WHERE state = 'failed'
-                       AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2)",
-                )?;
-                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-                })?;
-                for row in rows {
-                    let (id, error) = row?;
-                    found.insert((Subject::Activity(id), reason_of(None, error.as_deref())));
-                }
-            }
-            Store::KeptFiles => {
-                let mut stmt = conn.prepare(
-                    "SELECT substr(a.key, length(?3) + 2), a.last_refusal, a.last_error
-                     FROM job_attempts a
-                     WHERE a.attempts > 0 AND substr(a.key, 1, length(?3) + 1) = ?3 || ':'
-                       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
-                                       WHERE b.activity_id = substr(a.key, length(?3) + 2))
-                       AND (?1 IS NULL OR a.last_attempt_at BETWEEN ?1 AND ?2)",
-                )?;
-                let rows = stmt.query_map(
-                    params![from_ms, to_ms, crate::net::import::rebuild::ATTEMPT_KIND],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, Option<String>>(1)?,
-                            row.get::<_, Option<String>>(2)?,
-                        ))
-                    },
-                )?;
-                for row in rows {
-                    let (id, refusal, error) = row?;
-                    found.insert((
-                        Subject::Activity(id),
-                        reason_of(refusal.as_deref(), error.as_deref()),
-                    ));
-                }
-            }
-            Store::OriginalAbsent => {
-                let mut stmt = conn.prepare(
-                    "SELECT activity_id FROM original_absent
-                     WHERE ?1 IS NULL OR checked_at BETWEEN ?1 AND ?2",
-                )?;
-                for id in stmt.query_map(params![from_ms, to_ms], |row| row.get::<_, String>(0))? {
-                    found.insert((Subject::Activity(id?), FfiJobFailureReason::NotFound));
-                }
-            }
-            Store::GarminGivenUp => {
-                let text = super::settings::setting_from(conn, crate::net::garmin::pull::SKIPPED)?
-                    .unwrap_or_default();
-                for (id, passes) in crate::net::garmin::pull::parse_skipped(&text) {
-                    if passes >= crate::net::garmin::pull::SKIPS_TO_GIVE_UP {
-                        // The pull keeps a count and no cause, so no reason is known.
-                        found.insert((Subject::Ride(id.to_string()), FfiJobFailureReason::Other));
-                    }
-                }
-            }
-            Store::ImportedFiles => {
-                let mut stmt = conn.prepare(
-                    "SELECT e.path, e.reason_kind, e.reason FROM import_entries e
-                     WHERE e.outcome = 'unreadable'
-                       AND NOT EXISTS (
-                           SELECT 1 FROM import_entries later
-                           WHERE later.path = e.path AND later.run_id > e.run_id
-                             AND later.outcome IN ('stored', 'ambiguous', 'linked', 'held'))
-                       AND (?1 IS NULL OR EXISTS (
-                           SELECT 1 FROM import_runs r
-                           WHERE r.id = e.run_id
-                             AND r.started_at * 1000 <= ?2
-                             AND COALESCE(r.ended_at, r.started_at) * 1000 >= ?1))",
-                )?;
-                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        super::import_runs::Refusal::from_columns(row.get(1)?, row.get(2)?),
-                    ))
-                })?;
-                for row in rows {
-                    let (path, refusal) = row?;
-                    found.insert((Subject::File(path), import_reason_of(refusal.as_ref())));
-                }
-            }
+                note_rows(1);
+                n
+            };
+            *by_reason.entry(reason).or_default() += n;
         }
     }
-    Ok(found)
+    let rides = garmin_given_up(conn, job, window.is_some())?.len();
+    if rides > 0 {
+        // The pull keeps a count and no cause, so no reason is known.
+        *by_reason.entry(FfiJobFailureReason::Other).or_default() +=
+            u32::try_from(rides).unwrap_or(u32::MAX);
+    }
+    Ok(by_reason)
 }
 
 /// A job's standing failures, each reason with the activities it affects,
 /// largest first. At most one row per reason.
 pub fn job_failures(conn: &Connection, job: BackgroundJob) -> SqlResult<Vec<FfiJobFailureCount>> {
-    counts_of(standing(conn, job, None)?)
+    counts_of(reason_counts(conn, job, None)?)
 }
 
 /// The failures still standing that one run wrote, inside its window, each
@@ -472,16 +614,12 @@ pub(crate) fn job_failures_in(
     job: BackgroundJob,
     window: RunWindow,
 ) -> SqlResult<Vec<FfiJobFailureCount>> {
-    counts_of(standing(conn, job, Some(window))?)
+    counts_of(reason_counts(conn, job, Some(window))?)
 }
 
 fn counts_of(
-    standing: BTreeSet<(Subject, FfiJobFailureReason)>,
+    by_reason: std::collections::BTreeMap<FfiJobFailureReason, u32>,
 ) -> SqlResult<Vec<FfiJobFailureCount>> {
-    let mut by_reason = std::collections::BTreeMap::<FfiJobFailureReason, u32>::new();
-    for (_, reason) in standing {
-        *by_reason.entry(reason).or_default() += 1;
-    }
     let mut counts: Vec<FfiJobFailureCount> = by_reason
         .into_iter()
         .map(|(reason, activities)| FfiJobFailureCount { reason, activities })
@@ -490,43 +628,46 @@ fn counts_of(
     Ok(counts)
 }
 
-/// How many activities a job has a standing failure for, each once.
+/// How many activities a job has a standing failure for, each once. One
+/// statement over the union of its stores, since an activity two stores name
+/// is one.
 pub fn failed_activities(conn: &Connection, job: BackgroundJob) -> SqlResult<u32> {
-    let subjects: BTreeSet<Subject> = standing(conn, job, None)?
-        .into_iter()
-        .map(|(subject, _)| subject)
-        .collect();
-    Ok(u32::try_from(subjects.len()).unwrap_or(u32::MAX))
+    let sources = sources_of(job, false);
+    let mut total = garmin_given_up(conn, job, false)?.len() as u64;
+    if !sources.is_empty() {
+        let union = sources
+            .iter()
+            .map(|source| format!("SELECT id FROM ({})", source.sql))
+            .collect::<Vec<_>>()
+            .join(" UNION ");
+        let n: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM ({union})"),
+            params![None::<i64>, None::<i64>],
+            |row| row.get(0),
+        )?;
+        note_rows(1);
+        total += u64::try_from(n).unwrap_or(0);
+    }
+    Ok(u32::try_from(total).unwrap_or(u32::MAX))
 }
 
-/// A page of failures that have no activity row: the file's name for an
-/// import file and Garmin's id for a ride. The key is kept in `activity_id`
-/// and the start is empty, so the page orders by key, largest first, and the
-/// cursor carries the last key.
-fn page_of_subjects(
-    mut subjects: Vec<Subject>,
+/// A page of Garmin rides given up, which have no activity row: Garmin's id
+/// is kept in `activity_id` and the start is empty, so the page orders by id,
+/// largest first, and the cursor carries the last id.
+fn page_of_rides(
+    mut rides: Vec<String>,
     after: Option<&FfiFailureCursor>,
     limit: u32,
 ) -> Vec<FfiFailedActivity> {
-    let key_of = |subject: &Subject| match subject {
-        Subject::File(key) | Subject::Ride(key) | Subject::Activity(key) => key.clone(),
-    };
-    subjects.sort_by_key(|subject| std::cmp::Reverse(key_of(subject)));
-    subjects
-        .iter()
-        .filter(|subject| after.is_none_or(|cursor| key_of(subject) < cursor.activity_id))
+    rides.sort_by(|a, b| b.cmp(a));
+    rides
+        .into_iter()
+        .filter(|key| after.is_none_or(|cursor| *key < cursor.activity_id))
         .take(limit.min(FAILURE_PAGE) as usize)
-        .map(|subject| FfiFailedActivity {
-            activity_id: key_of(subject),
-            kind: match subject {
-                Subject::Activity(_) => FfiFailedKind::Activity,
-                Subject::File(_) => FfiFailedKind::File,
-                Subject::Ride(_) => FfiFailedKind::GarminRide,
-            },
-            name: match subject {
-                Subject::File(path) => path.rsplit(['/', '\\']).next().unwrap_or(path).to_string(),
-                Subject::Ride(_) | Subject::Activity(_) => String::new(),
-            },
+        .map(|key| FfiFailedActivity {
+            activity_id: key,
+            kind: FfiFailedKind::GarminRide,
+            name: String::new(),
             start_date_local: String::new(),
             sport: String::new(),
         })
@@ -534,7 +675,8 @@ fn page_of_subjects(
 }
 
 /// The activities under one reason, newest start first with the id breaking a
-/// tie, one page after `after`. `limit` is capped at [`FAILURE_PAGE`].
+/// tie, one page after `after`. `limit` is capped at [`FAILURE_PAGE`]. The
+/// order reads the census start, so a page reads a body for its own rows only.
 pub fn job_failure_activities(
     conn: &Connection,
     job: BackgroundJob,
@@ -542,63 +684,109 @@ pub fn job_failure_activities(
     after: Option<&FfiFailureCursor>,
     limit: u32,
 ) -> SqlResult<Vec<FfiFailedActivity>> {
-    let mut ids: Vec<String> = Vec::new();
-    let mut others: Vec<Subject> = Vec::new();
-    for (subject, found) in standing(conn, job, None)? {
-        if found != reason {
-            continue;
-        }
-        match subject {
-            Subject::Activity(id) => ids.push(id),
-            other => others.push(other),
-        }
+    let rides = garmin_given_up(conn, job, false)?;
+    if !rides.is_empty() {
+        return Ok(if reason == FfiJobFailureReason::Other {
+            page_of_rides(rides, after, limit)
+        } else {
+            Vec::new()
+        });
     }
-    if !others.is_empty() {
-        return Ok(page_of_subjects(others, after, limit));
-    }
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_string());
+    let limit = limit.min(FAILURE_PAGE);
     let (after_start, after_id) = after.map_or((None, None), |cursor| {
         (
             Some(cursor.start_date_local.as_str()),
             Some(cursor.activity_id.as_str()),
         )
     });
-    let mut stmt = conn.prepare(
-        "SELECT id, name, start, sport FROM (
-             SELECT t.value AS id,
-                    COALESCE((SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
-                              WHERE b.activity_id = t.value AND json_valid(b.raw)),
-                             (SELECT r.name FROM recordings r
-                              WHERE r.engine_activity_id = t.value OR r.id = t.value LIMIT 1),
-                             '') AS name,
-                    COALESCE((SELECT json_extract(b.raw, '$.start_date_local') FROM activity_bodies b
-                              WHERE b.activity_id = t.value AND json_valid(b.raw)),
-                             (SELECT c.start_date_local FROM activity_census c
-                              WHERE c.intervals_id = t.value LIMIT 1), '') AS start,
-                    COALESCE((SELECT json_extract(b.raw, '$.type') FROM activity_bodies b
-                              WHERE b.activity_id = t.value AND json_valid(b.raw)), '') AS sport
-             FROM json_each(?1) t
-         )
-         WHERE ?2 IS NULL OR start < ?2 OR (start = ?2 AND id < ?3)
+    let mut matching = Vec::new();
+    let mut pair_sets: Vec<String> = Vec::new();
+    let mut kind = SubjectKind::Activity;
+    for source in sources_of(job, false) {
+        let groups = token_groups(conn, &source, None)?;
+        let pairs = pairs_json(&source, &groups, reason);
+        if pairs == "[]" {
+            continue;
+        }
+        kind = source.kind;
+        // The pair sets follow `?1` to `?5`, one parameter a store.
+        matching.push(format!(
+            "SELECT id FROM ({}) WHERE {}",
+            source.sql,
+            in_pairs(6 + pair_sets.len())
+        ));
+        pair_sets.push(pairs);
+    }
+    if matching.is_empty() {
+        return Ok(Vec::new());
+    }
+    let start_of = match kind {
+        SubjectKind::Activity => {
+            "COALESCE((SELECT c.start_date_local FROM activity_census c
+                       WHERE c.intervals_id = ids.id LIMIT 1), '')"
+        }
+        SubjectKind::File => "''",
+    };
+    let sql = format!(
+        "WITH ids AS ({}),
+              keyed AS (SELECT ids.id AS id, {start_of} AS start FROM ids)
+         SELECT id, start FROM keyed
+         WHERE ?3 IS NULL OR start < ?3 OR (start = ?3 AND id < ?4)
          ORDER BY start DESC, id DESC
-         LIMIT ?4",
-    )?;
-    stmt.query_map(
-        params![ids, after_start, after_id, limit.min(FAILURE_PAGE)],
-        |row| {
-            Ok(FfiFailedActivity {
-                activity_id: row.get(0)?,
-                kind: FfiFailedKind::Activity,
-                name: row.get(1)?,
-                start_date_local: row.get(2)?,
-                sport: row.get(3)?,
-            })
-        },
-    )?
-    .collect()
+         LIMIT ?5",
+        matching.join(" UNION ")
+    );
+    let mut values: Vec<rusqlite::types::Value> = vec![
+        rusqlite::types::Value::Null,
+        rusqlite::types::Value::Null,
+        after_start.map_or(rusqlite::types::Value::Null, |s| s.to_string().into()),
+        after_id.map_or(rusqlite::types::Value::Null, |s| s.to_string().into()),
+        i64::from(limit).into(),
+    ];
+    values.extend(pair_sets.into_iter().map(rusqlite::types::Value::from));
+    let mut stmt = conn.prepare(&sql)?;
+    let page = stmt
+        .query_map(rusqlite::params_from_iter(values), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    note_rows(page.len());
+    page.into_iter()
+        .map(|(id, start)| match kind {
+            SubjectKind::File => Ok(FfiFailedActivity {
+                name: id.rsplit(['/', '\\']).next().unwrap_or(&id).to_string(),
+                activity_id: id,
+                kind: FfiFailedKind::File,
+                start_date_local: String::new(),
+                sport: String::new(),
+            }),
+            SubjectKind::Activity => {
+                // A body is read for the rows of this page only; an activity
+                // with none, as a recording not yet stored, takes the
+                // recording's name.
+                let (name, sport) = conn
+                    .query_row(
+                        "SELECT COALESCE(
+                                    (SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
+                                     WHERE b.activity_id = ?1 AND json_valid(b.raw)),
+                                    (SELECT r.name FROM recordings r
+                                     WHERE r.engine_activity_id = ?1 OR r.id = ?1 LIMIT 1),
+                                    ''),
+                                COALESCE((SELECT json_extract(b.raw, '$.type') FROM activity_bodies b
+                                          WHERE b.activity_id = ?1 AND json_valid(b.raw)), '')",
+                        [&id],
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    )?;
+                Ok(FfiFailedActivity {
+                    activity_id: id,
+                    kind: FfiFailedKind::Activity,
+                    name,
+                    start_date_local: start,
+                    sport,
+                })
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

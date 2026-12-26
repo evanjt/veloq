@@ -117,6 +117,13 @@ fn write_copy(conn: &Connection, dest_path: &str) -> Result<(), String> {
     }
 }
 
+/// Whether a whole copy from an earlier upgrade of `db_path` sits beside it.
+/// A copy under its generation name is always whole, since a partial one
+/// keeps the `.partial` name, so the name is the evidence.
+pub(crate) fn beside(db_path: &str) -> bool {
+    !earlier_copies(db_path).is_empty()
+}
+
 /// Take the copy before a migration pass. Returns the path written, which
 /// [`record`] stamps once the pass succeeds. `None` for a fresh install, an
 /// in-memory database, or a copy that failed.

@@ -63,6 +63,7 @@ describe('exporting an activity file', () => {
   it.each([
     ['gpx', 'export.activityGpx', 'noTrack'],
     ['fit', 'export.activityFit', 'noRows'],
+    ['fit', 'export.activityFit', 'noTimes'],
     ['gpx', 'export.activityGpx', 'trimmedAway'],
     ['fit', 'export.activityFit', 'trimmedAway'],
   ] as const)(
@@ -96,6 +97,15 @@ describe('which activity files are offered', () => {
     expect(activityExports({ hasGpsTrack: false, hasSamples: true }, both)).toEqual({
       gpx: { available: false, reason: 'noTrack' },
       fit: { available: true },
+    });
+  });
+
+  it('names the missing times for a track with none, ahead of the missing samples', () => {
+    expect(
+      activityExports({ hasGpsTrack: true, hasSamples: false, trackWithoutTimes: true }, both)
+    ).toEqual({
+      gpx: { available: true },
+      fit: { available: false, reason: 'noTimes' },
     });
   });
 });

@@ -98,6 +98,14 @@ internal object WatchLink {
     return startAnswer(link.state, stopsPending.get())
   }
 
+  /** The holds open now. */
+  val held: Set<LinkHold>
+    get() = link.held
+
+  /** The id of the connected watch messages go to, as a message from it names it, or null. */
+  val watchId: String?
+    get() = link.watchId
+
   /** Send the listener one retry event after [delayMs], on the link's thread. Replaces any earlier. */
   fun askRetry(delayMs: Long) {
     main.post { link.askRetry(delayMs) }

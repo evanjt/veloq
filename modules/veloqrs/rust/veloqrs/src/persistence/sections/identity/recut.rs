@@ -173,7 +173,8 @@ impl PersistentEngine {
     /// registered section holds nothing cut over another line and is stamped
     /// here, without a read.
     pub(crate) fn registry_recut_owed(&mut self) -> bool {
-        self.identity_restore_if_owed();
+        // The stamp first: a settled library owes no re-cut, and its open
+        // leaves the registry's decode for later.
         if schema_info::get(&self.db, RECUT_KEY)
             .ok()
             .flatten()
@@ -181,6 +182,7 @@ impl PersistentEngine {
         {
             return false;
         }
+        self.identity_restore_if_owed();
         if !self.identity.rows.is_empty() {
             return true;
         }
@@ -316,7 +318,7 @@ impl PersistentEngine {
     }
 }
 
-fn stored_registry(conn: &Connection) -> SqlResult<Option<Vec<u8>>> {
+pub(super) fn stored_registry(conn: &Connection) -> SqlResult<Option<Vec<u8>>> {
     conn.query_row(
         "SELECT blob FROM identity_state WHERE key = ?",
         rusqlite::params![SECTION_IDENTITY_KEY],

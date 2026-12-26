@@ -3,7 +3,7 @@ title: Tâches d'arrière-plan
 description: Ce que liste l'écran des tâches d'arrière-plan, ce que montre la page d'une tâche, et ce que le détail d'une exécution dit sur sa fin.
 sidebar:
   order: 1
-translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
+translatedFrom: 74995a1e2a97578cd9dec44f3a4785edb55cb44f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -41,12 +41,16 @@ claims:
     proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
+  - says: A rebuild whose counts wait on elevation says so in place of its counts.
+    proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run recorded before the end was kept says the end was not recorded.
     proof: src/features/settings/lib/runEnd.ts#runEndLine
   - says: Working out activity figures works out each activity's best efforts, zone times, curve figures and map line from what is stored, and counts the activities still missing any of them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity_figures.rs#owed_count
   - says: While the library copy is owed or running, the sync, section finding, the downloads and the figures wait on it by name, and the copy cannot be stopped.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs#copy_holds
+  - says: The original files job says why it downloads and says a wait once, under the title, with the share it spent shown under Limits.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#pageWaitLine
 ---
 
 Veloq fait certaines choses sans qu'on le lui demande : il récupère les nouvelles activités, télécharge les mesures qui leur manquent, trouve tes sections et écrit les sauvegardes. L'écran des tâches d'arrière-plan liste ce travail et dit ce que fait chaque tâche.
@@ -83,13 +87,17 @@ Deux tâches de **{{label backgroundJobs.group.libraryUpkeep}}** n'ont du travai
 
 Appuyer sur une ligne ouvre la page de cette tâche. Elle dit à quoi sert la tâche, puis montre :
 
-- **{{label backgroundJobs.page.source.intervalsIcu}}** : la section Source nomme le service d'où la tâche tire ses données : intervals.icu, Garmin, le serveur de tuiles de carte ou les endroits que tu as choisis pour les sauvegardes. Une tâche qui n'interroge aucun service affiche « {{label backgroundJobs.page.source.thisDevice}} ». La synchronisation, les relevés et les téléchargements d'altitude et la récupération à nouveau affichent aussi « {{label backgroundJobs.page.source.weather}} » La météo arrive dans les données d'activité qu'intervals.icu envoie déjà. Aucune tâche ne la demande à part.
+- **{{label backgroundJobs.page.source.intervalsIcu}}** : la section Source nomme le service dont la tâche tire ses données : intervals.icu, Garmin, le serveur de tuiles de carte ou les emplacements choisis pour les sauvegardes. Une tâche qui ne demande aucun service affiche « {{label backgroundJobs.page.source.thisDevice}} ». La synchronisation, les relevés, les téléchargements d'altitude et le rechargement affichent aussi « {{label backgroundJobs.page.source.weather}} ». La météo arrive dans les données d'activité qu'intervals.icu envoie déjà. Aucune tâche ne la cherche.
 - **{{label backgroundJobs.page.progress}}** : combien d'activités sont faites sur le total et, pendant qu'elle tourne, la cadence et le temps restant.
 - **{{label backgroundJobs.page.limits}}** : la part des requêtes du jour vers intervals.icu que la tâche a utilisée et quand elle se remet à zéro, une pause quand le serveur ou la limite de requêtes l'a arrêtée, et la tâche derrière laquelle elle attend.
 - **{{label backgroundJobs.errors.title}}** : ce qui n'a pas marché, regroupé par raison avec un compteur. Appuyer sur une raison ouvre les activités qui ont échoué pour elle.
 - **{{label backgroundJobs.page.runs}}** : les exécutions les plus récentes, chacune avec le moment où elle a eu lieu, ce qu'elle a fait, comment elle s'est terminée et combien de temps elle a pris. **{{label backgroundJobs.page.olderRuns}}** fait venir celles d'avant.
 
 Une commande qui ne peut pas être utilisée dit pourquoi : la tâche attend derrière une autre, la correspondance des routes est désactivée, il n'y a rien à faire, tu es hors ligne ou déconnecté, ou une pause dure jusqu'à une heure qu'elle nomme.
+
+Une attente est dite une seule fois, sous le titre, par exemple « Les téléchargements du jour sont épuisés par d'autres données d'activité, reprise 11:18 ». **{{label backgroundJobs.page.limits}}** garde la part utilisée et l'heure de remise à zéro, et une commande impossible donne sa propre raison.
+
+**{{label backgroundJobs.jobTitle.originalFiles}}** dit pourquoi elle existe : depuis la version 0.5, Veloq conserve sur ton téléphone le fichier d'origine de chaque activité, pour que ta bibliothèque t'appartienne et reste sauvegardable. Les fichiers arrivent quelques-uns à la fois, en arrière-plan, et rien d'autre ne les attend.
 
 Le rapatriement Garmin propose Pause et Annuler l'exécution pendant qu'il tourne. Une pause dure jusqu'à ce que tu reprennes, et Reprendre repart du mois atteint par le rapatriement. Annuler l'exécution met fin à la passe et ne retient rien. Quand Garmin refuse la clé, la page propose un lien vers la page Garmin, où la clé se remplace.
 
@@ -123,7 +131,7 @@ Appuyer sur une exécution ouvre son détail :
 
 - **{{label backgroundJobs.run.why}}** : la raison pour laquelle l'exécution s'est terminée, et ce qu'elle a laissé pour une exécution ultérieure, ou qu'elle n'a rien laissé.
 - **{{label backgroundJobs.run.when}}** : quand elle a commencé et fini, et combien de temps elle a pris.
-- **{{label backgroundJobs.run.counts}}** : ce qu'elle a pris en charge, ajouté, modifié, retiré et ce qui a échoué, chacun dans l'unité que la tâche compte, comme des activités, des sections, des tuiles ou des fichiers. Un compte que la tâche ne mesure pas n'est pas affiché.
+- **{{label backgroundJobs.run.counts}}** : ce qu'elle a pris en charge, ajouté, modifié, retiré et ce qui a échoué, chacun dans l'unité que la tâche compte, comme des activités, des sections, des tuiles ou des fichiers. Un compte que la tâche ne mesure pas n'est pas affiché. Une reconstruction dont les comptes attendent l'altitude affiche à leur place **{{label backgroundJobs.run.countsOwed}}**, jusqu'à la fin du téléchargement.
 
 Une synchro nomme les activités qu'elle a ajoutées et modifiées, compte comme retirées celles qui ont quitté intervals.icu, et laisse une exécution même quand elle n'a fait que retirer. Les activités retirées sont nommées dans l'historique propre de l'activité.
 

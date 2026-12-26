@@ -527,6 +527,7 @@ impl PersistentEngine {
                             before,
                             after,
                             super::history::Cause::Served,
+                            None,
                         )?;
                     }
                     match before {

@@ -12,7 +12,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::strength::watch_link::watch_pause;
 use crate::persistence::strength_equipment;
 use crate::persistence::strength_live::{
-    LiveEdit, LiveError, LiveOutcome, PlanStep, StartFrom, last_times, read_live,
+    LiveEdit, LiveError, LiveOutcome, PlanStep, StartFrom, last_times, read_live, unticked_lifts,
 };
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
@@ -30,7 +30,7 @@ use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveHeartRate, FfiLiveStrengthExercise,
     FfiLiveStrengthGroup, FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet,
     FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
-    FfiWatchAnswer,
+    FfiStrengthUntickedLift, FfiWatchAnswer,
 };
 use rusqlite::Connection;
 
@@ -137,6 +137,7 @@ pub(crate) fn session_to_ffi_at(
                 .and_then(|name| catalogue::lookup(exercise.exercise_category, name));
             let any_reps = exercise.sets.iter().any(|set| set.reps.is_some());
             let any_duration = exercise.sets.iter().any(|set| set.duration_secs.is_some());
+            let weighted = crate::strength::summary::exercise_weighted(exercise);
             let any_weight = exercise
                 .sets
                 .iter()
@@ -163,6 +164,7 @@ pub(crate) fn session_to_ffi_at(
                         last_reps: before.and_then(|set| set.reps),
                         last_display_weight: before
                             .and_then(|set| set.weight_kg)
+                            .filter(|kg| weighted || *kg > 0.0)
                             .map(|kg| display_weight(kg, unit)),
                         last_duration_secs: before.and_then(|set| set.duration_secs),
                     }
@@ -429,6 +431,9 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
     })
 }
 
+/// How long the start screen offers a lift that ended with no set ticked.
+const UNTICKED_KEPT_SECS: i64 = 24 * 3600;
+
 /// The start screen: whether a session is live, the sessions done the same way
 /// before, newest first, and the saved workouts. One read on any connection.
 pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStartData, VeloqError> {
@@ -455,11 +460,22 @@ pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStart
         .collect();
     let workouts = saved_rows(saved_workouts(conn)?);
     let removed = saved_rows(removed_workouts(conn)?);
+    let unticked = unticked_lifts(conn)
+        .map_err(database)?
+        .into_iter()
+        .filter(|(_, _, ended)| crate::clock::wall_of_instant(*ended) > now - UNTICKED_KEPT_SECS)
+        .map(|(id, started, ended)| FfiStrengthUntickedLift {
+            id,
+            started_at: started as f64,
+            ended_at: ended as f64,
+        })
+        .collect();
     Ok(FfiStrengthStartData {
         live,
         groups,
         workouts,
         removed,
+        unticked,
     })
 }
 
@@ -565,6 +581,9 @@ fn start_session(
             }
             FfiStrengthStartKind::Activity => {
                 engine.start_live_strength_session(&StartFrom::Activity(source()?), now)?
+            }
+            FfiStrengthStartKind::Entry => {
+                engine.start_live_strength_session(&StartFrom::Entry(source()?), now)?
             }
             FfiStrengthStartKind::Workout => engine
                 .start_strength_workout(&source()?, now)
@@ -741,6 +760,12 @@ impl StrengthManager {
             }),
             Err(error) => Err(VeloqError::database(error.to_string())),
         }
+    }
+
+    /// Remove a lift that ended with no set ticked, once the athlete logs it by hand or discards
+    /// it. Any other lift is left, and false answers that.
+    fn discard_unticked_strength_lift(&self, id: String) -> Result<bool, VeloqError> {
+        with_engine(|engine| engine.discard_unticked_lift(&id).map_err(database))?
     }
 
     /// Drop the live session and everything in it; the library is unchanged.

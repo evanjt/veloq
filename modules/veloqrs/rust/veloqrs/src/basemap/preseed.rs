@@ -97,6 +97,9 @@ pub struct SeedOutcome {
     pub bytes: u64,
     /// Whether the budget ended the pass before the plan did.
     pub stopped_at_budget: bool,
+    /// Whether the athlete's cancel ended the pass at a tile boundary, leaving
+    /// the rest of the plan unfetched.
+    pub cancelled: bool,
 }
 
 /// Whether a bounding box is a place.
@@ -227,7 +230,18 @@ pub async fn seed_preseed(
     plan: &[PlannedTile],
     budget: u64,
 ) -> SeedOutcome {
-    seed_preseed_with(store, plan, budget, |url| fetcher.fetch_as_sent(url)).await
+    seed_preseed_until(store, fetcher, plan, budget, &AtomicBool::new(false)).await
+}
+
+/// [`seed_preseed`] that ends at the next tile once `stop` is set.
+pub async fn seed_preseed_until(
+    store: &TileStore,
+    fetcher: &TileFetcher,
+    plan: &[PlannedTile],
+    budget: u64,
+    stop: &AtomicBool,
+) -> SeedOutcome {
+    seed_preseed_with(store, plan, budget, stop, |url| fetcher.fetch_as_sent(url)).await
 }
 
 /// `seed_preseed` with the request handed in, so a test can stand in for the
@@ -236,6 +250,7 @@ async fn seed_preseed_with<'a, F, Fut>(
     store: &TileStore,
     plan: &'a [PlannedTile],
     budget: u64,
+    stop: &AtomicBool,
     mut fetch: F,
 ) -> SeedOutcome
 where
@@ -249,6 +264,10 @@ where
     // in seconds and a long plan would then ask the same host again.
     let mut refused_sources: HashSet<&str> = HashSet::new();
     for tile in plan {
+        if stop.load(Ordering::SeqCst) {
+            outcome.cancelled = true;
+            break;
+        }
         if outcome.bytes >= budget {
             outcome.stopped_at_budget = true;
             break;
@@ -345,8 +364,29 @@ pub async fn seed_ranked_preseed(
     budget: u64,
     source: &str,
 ) -> SeedOutcome {
-    let outcome = seed_preseed(store, fetcher, plan, budget).await;
-    if outcome.failed == 0 && outcome.fetched + outcome.kept > 0 {
+    seed_ranked_preseed_until(
+        store,
+        fetcher,
+        plan,
+        budget,
+        source,
+        &AtomicBool::new(false),
+    )
+    .await
+}
+
+/// [`seed_ranked_preseed`] that ends at the next tile once `stop` is set. A
+/// pass that was stopped keeps the previous pins, as a failed one does.
+pub async fn seed_ranked_preseed_until(
+    store: &TileStore,
+    fetcher: &TileFetcher,
+    plan: &[PlannedTile],
+    budget: u64,
+    source: &str,
+    stop: &AtomicBool,
+) -> SeedOutcome {
+    let outcome = seed_preseed_until(store, fetcher, plan, budget, stop).await;
+    if outcome.failed == 0 && !outcome.cancelled && outcome.fetched + outcome.kept > 0 {
         store.unpin_source(source);
         let mut pinned = 0;
         for tile in plan {
@@ -446,6 +486,24 @@ fn read_allowance() -> Option<BackgroundPasses> {
 /// twice and race each other onto one sidecar.
 static GROUND_PASS: PassSlot = PassSlot::new();
 static TERRAIN_RUNNING: AtomicBool = AtomicBool::new(false);
+/// The athlete's cancel of each pass, read between tiles. Each pass clears its
+/// own when it starts, so a cancel never outlives the run it was meant for.
+static GROUND_CANCEL: AtomicBool = AtomicBool::new(false);
+static TERRAIN_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// Ask the ground and terrain passes running now to end at their next tile.
+/// Answers whether either was running.
+pub(crate) fn cancel_offline_map() -> bool {
+    let ground = ground_pass_running();
+    let terrain = TERRAIN_RUNNING.load(Ordering::SeqCst);
+    if ground {
+        GROUND_CANCEL.store(true, Ordering::SeqCst);
+    }
+    if terrain {
+        TERRAIN_CANCEL.store(true, Ordering::SeqCst);
+    }
+    ground || terrain
+}
 
 /// The one-at-a-time slot of a pass, and whether a trigger arrived while it
 /// was taken. A trigger that finds the slot taken may be the segment change
@@ -525,6 +583,7 @@ pub fn seed_terrain_background(centres: Vec<(f64, f64)>) {
     if TERRAIN_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
+    TERRAIN_CANCEL.store(false, Ordering::SeqCst);
     crate::threads::spawn_named("veloq-dem-seed", move || {
         let _running = TerrainRunningGuard;
         let Some(allowed) = read_allowance() else {
@@ -552,12 +611,13 @@ pub fn seed_terrain_background(centres: Vec<(f64, f64)>) {
         let Ok(fetcher) = TileFetcher::for_fill() else {
             return;
         };
-        let outcome = crate::runtime::block_on(seed_ranked_preseed(
+        let outcome = crate::runtime::block_on(seed_ranked_preseed_until(
             &store,
             &fetcher,
             &plan,
             pool_budget * 2 / 5,
             TERRAIN_SOURCE,
+            &TERRAIN_CANCEL,
         ));
         log::info!(
             "[basemap] DEM pre-seed over {} tiles: {} fetched, {} kept, {} failed, {} bytes{}",
@@ -604,10 +664,16 @@ pub fn start_ground_preseed() {
         log::info!("[basemap] A ground pre-seed is already running - it runs once more after");
         return;
     }
+    GROUND_CANCEL.store(false, Ordering::SeqCst);
     crate::threads::spawn_named("veloq-seed", move || {
         let _running = RunningGuard;
         loop {
             run_ground_pass();
+            // A cancel ends the pass for good: the trigger that was waiting
+            // is the one the athlete just stopped.
+            if GROUND_CANCEL.load(Ordering::SeqCst) {
+                break;
+            }
             if !GROUND_PASS.rerun_or_release() {
                 break;
             }
@@ -655,8 +721,13 @@ fn run_ground_pass() {
         }
     };
     let plan = plan_preseed(&bounds, &sources);
-    let outcome =
-        crate::runtime::block_on(seed_preseed(&store, &fetcher, &plan, GROUND_BUDGET_BYTES));
+    let outcome = crate::runtime::block_on(seed_preseed_until(
+        &store,
+        &fetcher,
+        &plan,
+        GROUND_BUDGET_BYTES,
+        &GROUND_CANCEL,
+    ));
     log::info!(
         "[basemap] Ground pre-seed over {} tiles: {} fetched, {} kept, {} failed, {} bytes{}",
         plan.len(),
@@ -696,14 +767,18 @@ pub(crate) fn record_ground_run(
     use crate::persistence::job_runs::{
         BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
     };
-    let ended_because = if outcome.failed > 0 && crate::net::connectivity::is_offline() {
+    let ended_because = if outcome.cancelled {
+        FfiRunEnd::Stopped
+    } else if outcome.failed > 0 && crate::net::connectivity::is_offline() {
         FfiRunEnd::Offline
     } else if outcome.stopped_at_budget {
         FfiRunEnd::OutOfReach
     } else {
         FfiRunEnd::Finished
     };
-    let run_outcome = if outcome.failed == 0 && !outcome.stopped_at_budget {
+    let run_outcome = if outcome.cancelled {
+        RunOutcome::Stopped
+    } else if outcome.failed == 0 && !outcome.stopped_at_budget {
         RunOutcome::Complete
     } else {
         RunOutcome::Partial

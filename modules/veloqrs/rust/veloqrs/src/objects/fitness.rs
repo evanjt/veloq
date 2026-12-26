@@ -136,6 +136,9 @@ impl FitnessManager {
                 crate::persistence::week_plan::WeekPlanRefusal::WeekFull => {
                     VeloqError::WeekPlanFull
                 }
+                crate::persistence::week_plan::WeekPlanRefusal::PlanFull => VeloqError::Refused {
+                    msg: refusal.to_string(),
+                },
                 crate::persistence::week_plan::WeekPlanRefusal::Other(msg) => {
                     VeloqError::Refused { msg }
                 }
@@ -198,9 +201,10 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// Zone time over the chosen sport families, none meaning every sport.
     fn get_zone_distribution(
         &self,
-        sport_type: String,
+        families: Vec<String>,
         zone_type: String,
         start_ts: f64,
         end_ts: f64,
@@ -208,12 +212,8 @@ impl FitnessManager {
         let start_ts = crate::ffi_types::int_from_wire(start_ts);
         let end_ts = crate::ffi_types::int_from_wire(end_ts);
         with_reader(|conn| {
-            crate::persistence::fitness::derivations::pooled::zone_distribution_named(
-                conn,
-                &sport_type,
-                &zone_type,
-                start_ts,
-                end_ts,
+            crate::persistence::screens::pooled::family_zone_distribution(
+                conn, &families, &zone_type, start_ts, end_ts,
             )
         })
     }

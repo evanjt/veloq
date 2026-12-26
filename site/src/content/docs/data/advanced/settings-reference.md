@@ -14,7 +14,7 @@ claims:
     proof: src/features/maps/lib/cameraAngle.ts
   - says: The map tile limit is chosen from a short list and has a default.
     proof: src/features/maps/lib/tileCacheBudget.ts#TILE_CACHE_BUDGET_CHOICES_MB
-  - says: The Developer group holds Experimental features and the crash log, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
+  - says: The Developer group holds Experimental features and one crash log row, which opens the log and shares it from there, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
     proof: src/features/settings/components/DeveloperSection.tsx#useVersionUnlockTap
   - says: A pending backup shows on the Backup and restore row as paused until the recovery key is saved.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#lastBackupText

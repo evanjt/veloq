@@ -50,7 +50,6 @@ import {
   type MapStyleType,
   useDetailLayers,
   detailMapLayerRows,
-  getStyleIcon,
   useCompassShown,
   useLayersMenu,
   withContextLayers,
@@ -175,8 +174,8 @@ export function RouteMapView({
   );
   const {
     drawn: mapStyle,
-    next: nextMapStyle,
-    cycle: toggleMapStyle,
+    select: selectMapStyle,
+    satelliteAvailable,
   } = useMapStyleToggle(choice, chooseStyle, imagerySharp);
   const { is3D, setIs3D } = useSharedTerrain3D(false);
   const { attributionRef, initialAttribution, trackAttribution } = useSurfaceAttribution(mapStyle, {
@@ -424,14 +423,16 @@ export function RouteMapView({
   const overlayTop = headerBottom + spacing.sm;
   const menuRows = detailMapLayerRows({
     testIDPrefix: 'route-map',
-    styleIcon: getStyleIcon(nextMapStyle),
-    styleLabel: t('maps.toggleStyle'),
-    onToggleStyle: () => {
-      layersMenu.close();
-      toggleMapStyle();
+    style: {
+      drawn: mapStyle,
+      satelliteAvailable,
+      onChoose: (next) => {
+        layersMenu.close();
+        selectMapStyle(next);
+      },
     },
     threeD: {
-      label: t(is3D ? 'maps.disable3D' : 'maps.enable3D'),
+      label: t('activity.terrainRow'),
       active: is3D,
       onToggle: () => {
         layersMenu.close();

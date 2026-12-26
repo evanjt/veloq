@@ -23,6 +23,8 @@ type Comparisons = FitnessScreenData['comparisons'];
 interface Parts {
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   newBestEffortsDays?: number | undefined;
+  /** The rides of the window intervals.icu served the figures of. */
+  servedRides?: number;
   heatmap?: (firstDay: string, lastDay: string) => HeatmapDay[];
   /**
    * The calendar's first drawn day given the most it may draw, and the older
@@ -203,9 +205,12 @@ export const DEFAULT_FITNESS_BLOCKS = [
   'wellness',
   'week',
   'calendar',
-  'season',
   'performance',
+  'thresholds',
+  'decoupling',
+  'volume',
   'trends',
+  'season',
 ].map((id) => ({ id, shown: true, anchor: id === 'chart', sportFamilies: [] }));
 
 /** The parts the calendar cards do not paint, with nothing in them. */
@@ -223,6 +228,7 @@ export const NO_FITNESS_PARTS = {
   ftpTrendCoverage: RangeCoverage.NotFetched,
   thresholdPaces: [],
   sportMix: { rides: 0, runs: 0, swims: 0 },
+  sportFamilies: [],
   fitnessDays: 42,
   fatigueDays: 7,
   decouplingSources: [],
@@ -243,6 +249,7 @@ export function fitnessScreenRead(parts: Parts) {
       ...(parts.newBestEffortsDays === undefined
         ? {}
         : { newBestEffortsDays: parts.newBestEffortsDays }),
+      servedRides: parts.servedRides ?? 0,
       blocks: DEFAULT_FITNESS_BLOCKS,
       heatmap: parts.heatmap?.(firstDay, w.heatmapLastDay) ?? [],
       calendarFirstDay: firstDay,

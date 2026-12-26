@@ -429,6 +429,9 @@ impl PersistentEngine {
                         reach: &reach,
                     },
                     apply_on,
+                    &super::super::super::job_runs::RunKey::from_stored(
+                        progress_clone.run_key.clone(),
+                    ),
                 );
                 (groups, Some(save.owes_regroup()))
             } else if needs_group_recompute {

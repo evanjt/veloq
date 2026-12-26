@@ -28,6 +28,10 @@ pub struct SectionDetectionProgress {
     /// When the run was built, in epoch milliseconds. The run's history row
     /// carries it as the start.
     pub started_at: i64,
+    /// The key of the run's history row, minted with the run so the worker's
+    /// regroup writes its route history under the key the apply files the run
+    /// by.
+    pub(crate) run_key: String,
 }
 
 impl SectionDetectionProgress {
@@ -41,6 +45,7 @@ impl SectionDetectionProgress {
             pool_size: Arc::new(AtomicU32::new(0)),
             checkpoints_sealed: Arc::new(AtomicBool::new(false)),
             started_at: crate::persistence::attempts::now_ms(),
+            run_key: job_runs::RunKey::mint().as_str().to_owned(),
         }
     }
 

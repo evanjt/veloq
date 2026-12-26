@@ -724,6 +724,47 @@ mod rederive {
         assert!(below_current(&engine.db, "", 10).unwrap().is_empty());
     }
 
+    /// The decode is made before the write takes the library, and an original
+    /// replaced in between is decoded again at the write, so the write is
+    /// never made from the bytes that were read.
+    #[test]
+    fn a_kept_original_is_decoded_ahead_of_the_write_and_again_when_it_changed() {
+        use crate::net::import::rebuild::rederive::{
+            DECODED_AT_WRITE, batch_keys, decode_ahead, rederive_keys,
+        };
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ride = store(&mut engine, outdoor_ride().to_fit());
+        at_version_zero(&engine, &ride.key);
+        engine
+            .db
+            .execute(
+                "DELETE FROM activity_streams WHERE activity_id = ?1 AND kind = 'heartrate'",
+                [&ride.key],
+            )
+            .unwrap();
+
+        DECODED_AT_WRITE.with(|n| n.set(0));
+        let keys = batch_keys(&engine.db, "", 5);
+        let ahead = decode_ahead(&engine.db, &keys);
+        let pass = rederive_keys(&mut engine, keys, ahead);
+        assert_eq!(pass.changed, vec![ride.key.clone()]);
+        assert_eq!(DECODED_AT_WRITE.with(|n| n.get()), 0);
+        assert!(series_of(&engine, &ride.key, "heartrate").is_some());
+
+        at_version_zero(&engine, &ride.key);
+        let keys = batch_keys(&engine.db, "", 5);
+        let ahead = decode_ahead(&engine.db, &keys);
+        engine
+            .db
+            .execute(
+                "UPDATE ride_originals SET sha256 = zeroblob(32) WHERE activity_id = ?1",
+                [&ride.key],
+            )
+            .unwrap();
+        rederive_keys(&mut engine, keys, ahead);
+        assert_eq!(DECODED_AT_WRITE.with(|n| n.get()), 1);
+    }
+
     /// The zone times Veloq binned, owed alone: the binning gives what is
     /// stored, so the ride's body is not written and the zones take the
     /// current version.
@@ -747,7 +788,7 @@ mod rederive {
 
         let pass = rederive_all(&mut engine, 5);
 
-        assert_eq!(pass.decoded, 0);
+        assert_eq!(pass.decoded, 1);
         assert_eq!(raw_of(&engine, &ride.key), body);
         assert_eq!(
             versions(&engine, &ride.key),
@@ -757,6 +798,53 @@ mod rederive {
                 (Part::Zones, derivation::ZONES),
             ]
         );
+    }
+
+    /// Scenario: a library pulled newest first lost the threshold rows that
+    /// agreed with a neighbour, and the rides still hold their originals.
+    ///
+    /// Expected behaviour: the pass rebuilds the row each original states for
+    /// its own day, so every past ride reads the figure its file gave.
+    #[test]
+    fn threshold_rows_lost_to_an_earlier_order_are_rebuilt_from_the_kept_originals() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .set_sport_settings(r#"[{"types":["Ride"],"hr_zones":[114,133,152,171,190]}]"#)
+            .unwrap();
+        let mut ride = outdoor_ride();
+        ride.thresholds = Some(crate::fit::synthetic::Thresholds {
+            max_hr: Some(188),
+            ..Default::default()
+        });
+        let ride = store(&mut engine, ride.to_fit());
+        crate::net::garmin::ingest::finish_batch(&mut engine, std::slice::from_ref(&ride.key));
+        let rows = |engine: &PersistentEngine| -> i64 {
+            engine
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM athlete_thresholds WHERE field = 'max_hr'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(rows(&engine), 1);
+        engine
+            .db
+            .execute("DELETE FROM athlete_thresholds WHERE field = 'max_hr'", [])
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE ride_parts SET derivation = 0
+                 WHERE activity_id = ?1 AND part = 'zones'",
+                [&ride.key],
+            )
+            .unwrap();
+
+        rederive_all(&mut engine, 5);
+
+        assert_eq!(rows(&engine), 1);
     }
 
     #[test]
@@ -1650,6 +1738,284 @@ mod rederive {
 
             assert!(pass.changed.contains(&key), "{pass:?}");
             assert_measured(&engine, &key);
+        }
+
+        /// Scenario: a ride stored with its elapsed time as moving time is
+        /// measured again by a pass started from the job, which keeps a run.
+        ///
+        /// Expected behaviour: each figure the pass writes names the run that
+        /// wrote it, and that run is the one the job history records.
+        #[test]
+        fn a_measured_figure_names_the_run_that_measured_it() {
+            use crate::persistence::job_runs::{BackgroundJob, run_keys_of};
+            use crate::persistence::start::FfiStartOutcome;
+            use crate::persistence::with_persistent_engine;
+
+            let _serial = crate::test_globals::serial_global_state();
+            let _dir = crate::test_globals::init_global_engine("rederive_measured_run.db");
+            let key = with_persistent_engine(|engine| {
+                let key = store_gpx(engine, &gpx_with_a_stop(true));
+                as_stored_before(engine, &key);
+                key
+            })
+            .unwrap();
+
+            assert_eq!(
+                crate::net::import::rebuild::start_rederive_pass(),
+                FfiStartOutcome::Started
+            );
+            super::wait_until_idle();
+
+            with_persistent_engine(|engine| {
+                let runs = run_keys_of(&engine.db, BackgroundJob::PartRederive).unwrap();
+                assert_eq!(runs.len(), 1, "{runs:?}");
+                let figures: Vec<Option<String>> = {
+                    let mut stmt = engine
+                        .db
+                        .prepare(
+                            "SELECT run_key FROM activity_history
+                             WHERE activity_id = ?1 AND details LIKE '%measured_again%'",
+                        )
+                        .unwrap();
+                    stmt.query_map([&key], |row| row.get(0))
+                        .unwrap()
+                        .collect::<Result<_, _>>()
+                        .unwrap()
+                };
+                assert!(!figures.is_empty(), "the pass measured no figure");
+                assert!(runs[0].is_some(), "the run has no key");
+                assert!(
+                    figures.iter().all(|figure| *figure == runs[0]),
+                    "figures {figures:?} against run {runs:?}"
+                );
+            })
+            .unwrap();
+        }
+    }
+
+    /// Scenario: rides read from GPX and TCX files were stored by a build that
+    /// kept a fix at latitude 0, longitude 0 as a real one, or that dropped a
+    /// TCX's own distance when one point lacked it. Their track and series are
+    /// stamped with the version that build wrote.
+    ///
+    /// Expected behaviour: the pass reads the kept original again, stores the
+    /// track without the placeholder fix and puts the distance the current
+    /// decoder measures into the body and the metrics row. A file that gives
+    /// no distance leaves the one the ride holds.
+    mod distance {
+        use super::*;
+        use crate::GpsPoint;
+        use crate::net::import::rebuild::prepare_kept;
+        use crate::persistence::source_kind::Origin;
+
+        /// The track and series version written by builds that kept a 0,0
+        /// fix and dropped a TCX's distance at one gap.
+        const BEFORE_THE_FIX: i64 = 2;
+
+        const START: i64 = 1_700_000_000;
+
+        fn iso(unix: i64) -> String {
+            chrono::DateTime::from_timestamp(unix, 0)
+                .unwrap()
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        }
+
+        fn store_file(engine: &mut PersistentEngine, format: &str, bytes: &[u8]) -> String {
+            let key = file_source_key(bytes);
+            settle(
+                engine,
+                &key,
+                Kept::Table {
+                    source: SourceKind::Files,
+                },
+                bytes,
+                prepare_kept(&key, format, bytes),
+            )
+            .expect("stored");
+            key
+        }
+
+        /// Forty fixes 10 s apart heading north, the middle one written as
+        /// 0,0 by a logger with no signal.
+        fn gpx_with_a_placeholder_fix() -> Vec<u8> {
+            let mut out = String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" \
+                 creator=\"fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" \
+                 xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n\
+                 <trk><type>running</type><trkseg>\n",
+            );
+            for i in 0..40_i64 {
+                let (lat, lon) = if i == 20 {
+                    (0.0, 0.0)
+                } else {
+                    (47.37 + i as f64 * 0.000_3, 8.54)
+                };
+                out.push_str(&format!(
+                    "<trkpt lat=\"{lat:.6}\" lon=\"{lon:.6}\"><time>{}</time><extensions>\
+                     <gpxtpx:TrackPointExtension><gpxtpx:hr>140</gpxtpx:hr>\
+                     </gpxtpx:TrackPointExtension></extensions></trkpt>\n",
+                    iso(START + i * 10)
+                ));
+            }
+            out.push_str("</trkseg></trk></gpx>\n");
+            out.into_bytes()
+        }
+
+        /// An indoor session of 100 points 1 s apart with a cumulative
+        /// distance growing 10 m a second, one middle point holding only its
+        /// time and heart rate.
+        fn indoor_tcx_with_a_gap() -> Vec<u8> {
+            let mut out = String::from(
+                "<?xml version=\"1.0\"?>\n<TrainingCenterDatabase \
+                 xmlns=\"http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2\">\n\
+                 <Activities><Activity Sport=\"Biking\"><Id>x</Id>\
+                 <Lap StartTime=\"2023-11-14T22:13:20Z\"><Track>\n",
+            );
+            for i in 0..100_i64 {
+                let distance = if i == 50 {
+                    String::new()
+                } else {
+                    format!("<DistanceMeters>{}</DistanceMeters>", i * 10)
+                };
+                out.push_str(&format!(
+                    "<Trackpoint><Time>{}</Time>{distance}\
+                     <HeartRateBpm><Value>130</Value></HeartRateBpm></Trackpoint>\n",
+                    iso(START + i)
+                ));
+            }
+            out.push_str("</Track></Lap></Activity></Activities></TrainingCenterDatabase>\n");
+            out.into_bytes()
+        }
+
+        /// A GPX of timed points with no position, whose distance an index
+        /// gave.
+        fn gpx_with_no_fix() -> Vec<u8> {
+            let mut out = String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" \
+                 creator=\"fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" \
+                 xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n\
+                 <trk><type>running</type><trkseg>\n",
+            );
+            for i in 0..40_i64 {
+                out.push_str(&format!(
+                    "<trkpt><time>{}</time><extensions><gpxtpx:TrackPointExtension>\
+                     <gpxtpx:hr>150</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>\
+                     </trkpt>\n",
+                    iso(START + i * 10)
+                ));
+            }
+            out.push_str("</trkseg></trk></gpx>\n");
+            out.into_bytes()
+        }
+
+        /// What the earlier build left: `distance` in the body and the
+        /// metrics row, none when it gave none, and the track and series
+        /// stamped with its version.
+        fn as_stored_before(engine: &mut PersistentEngine, key: &str, distance: Option<f64>) {
+            let mut body = raw_of(engine, key);
+            match distance {
+                Some(metres) => body["distance"] = metres.into(),
+                None => {
+                    let fields = body.as_object_mut().expect("a body object");
+                    fields.remove("distance");
+                    fields.remove("average_speed");
+                }
+            }
+            let date: i64 = engine
+                .db
+                .query_row(
+                    "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            engine
+                .restore_stored_body(key, date, &body.to_string(), None)
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "UPDATE activity_metrics SET distance = ?2 WHERE activity_id = ?1",
+                    rusqlite::params![key, distance.unwrap_or(0.0)],
+                )
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "UPDATE ride_parts SET derivation = ?2, looked = ?2
+                     WHERE activity_id = ?1 AND part IN ('track', 'series')",
+                    rusqlite::params![key, BEFORE_THE_FIX],
+                )
+                .unwrap();
+        }
+
+        fn stored_distance(engine: &PersistentEngine, key: &str) -> f64 {
+            engine
+                .db
+                .query_row(
+                    "SELECT distance FROM activity_metrics WHERE activity_id = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        }
+
+        #[test]
+        fn a_gpx_stored_with_a_placeholder_fix_loses_it_and_the_distance_it_added() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let bytes = gpx_with_a_placeholder_fix();
+            let key = store_file(&mut engine, "gpx", &bytes);
+            let prepared = prepare_kept(&key, "gpx", &bytes).unwrap();
+            let measured: serde_json::Value = serde_json::from_str(&prepared.body.raw).unwrap();
+            let distance = measured["distance"].as_f64().expect("a measured distance");
+            assert!(distance < 2_000.0, "{distance}");
+            let mut kept_fix = prepared.coords.clone();
+            kept_fix.insert(20, GpsPoint::new(0.0, 0.0));
+            engine
+                .rederive_stored_track(&key, &kept_fix, &[], Origin::from(SourceKind::Files))
+                .unwrap();
+            as_stored_before(&mut engine, &key, Some(distance + 10_670_000.0));
+
+            let pass = rederive_all(&mut engine, 5);
+
+            assert!(pass.changed.contains(&key), "{pass:?}");
+            let track = engine.get_gps_track(&key).expect("a track");
+            assert_eq!(track.len(), prepared.coords.len());
+            assert!(
+                !track
+                    .iter()
+                    .any(|p| p.latitude == 0.0 && p.longitude == 0.0),
+                "the placeholder fix is still stored"
+            );
+            assert_eq!(raw_of(&engine, &key)["distance"].as_f64(), Some(distance));
+            assert_eq!(stored_distance(&engine, &key), distance);
+            assert_eq!(rederive_all(&mut engine, 5).decoded, 0);
+        }
+
+        #[test]
+        fn an_indoor_tcx_stored_with_no_distance_gains_the_one_its_file_records() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_file(&mut engine, "tcx", &indoor_tcx_with_a_gap());
+            as_stored_before(&mut engine, &key, None);
+
+            let pass = rederive_all(&mut engine, 5);
+
+            assert!(pass.changed.contains(&key), "{pass:?}");
+            assert_eq!(raw_of(&engine, &key)["distance"].as_f64(), Some(990.0));
+            assert_eq!(stored_distance(&engine, &key), 990.0);
+        }
+
+        #[test]
+        fn a_file_that_gives_no_distance_keeps_the_one_the_ride_holds() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_file(&mut engine, "gpx", &gpx_with_no_fix());
+            as_stored_before(&mut engine, &key, Some(5_000.0));
+
+            rederive_all(&mut engine, 5);
+
+            assert_eq!(raw_of(&engine, &key)["distance"].as_f64(), Some(5_000.0));
+            assert_eq!(stored_distance(&engine, &key), 5_000.0);
         }
     }
 }

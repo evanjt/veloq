@@ -1,5 +1,8 @@
 export {
   performBackup,
+  requestBackupRunStop,
+  isBackupRunning,
+  subscribeBackupRunning,
   onSyncComplete,
   onAppBackground,
   onAppForeground,

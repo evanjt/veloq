@@ -61,6 +61,7 @@ const emptyHistory = (overrides: Partial<Thresholds> = {}): Thresholds =>
     eftp: { history: [], historyDays: [], changes: [], coverage: 'loaded' },
     thresholdPaces: [],
     activityCoverage: 'loaded',
+    completeFrom: undefined,
     ...overrides,
   }) as unknown as Thresholds;
 
@@ -200,6 +201,7 @@ const screen = {
   cyclingFtpSetting: 250,
   runningLthr: null,
   sportMix: { rides: 1, runs: 0, swims: 0 },
+  sportFamilies: ['Ride'],
   heatmap: [],
   loadDots: [],
   loadTrend: null,

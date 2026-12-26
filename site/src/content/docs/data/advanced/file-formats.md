@@ -94,7 +94,7 @@ On an iPhone the file goes to the share sheet. On Android you choose Share or Sa
 | `.veloq` | The oldest backup, a JSON settings file | A `{` |
 | `.veloqdb` | A copy of the database, converted on restore | The SQLite header |
 
-A single file restored on its own brings names, sections and settings. Activities come from the files beside it, so restore from a destination, through **{{label backup.history}}**, to get them back.
+A single file restored on its own brings names, sections and settings. Activities come from the files beside it, so set up the destination it came from under **{{label backup.sectionDestinations}}**, then restore it through **{{label backup.history}}**, to get them back.
 
 A `.veloqdb` file is a copy of the database, and its activities are not in the restore. With intervals.icu connected they download again from it, so keep the file until they are back. Without intervals.icu they are not brought in at all, and the restore says so.
 

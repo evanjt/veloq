@@ -333,6 +333,34 @@ pub(super) async fn activity_rpe_job(
         .map(|()| Some(intervals_id))
 }
 
+/// Pair the activity an upload created with its planned workout. It names the
+/// activity, so a failure never sends the file again.
+///
+/// `expected_athlete_id` is the athlete the ride belongs to: another account's
+/// credential never pairs it.
+pub(crate) async fn send_activity_pairing(
+    expected_athlete_id: Option<String>,
+    intervals_id: String,
+    event: i64,
+) -> FfiCallOutcome {
+    run_write_for(expected_athlete_id, move |session| async move {
+        activity_pairing_job(&session, intervals_id, event).await
+    })
+    .await
+}
+
+/// Pair the activity, the work behind [`send_activity_pairing`].
+pub(super) async fn activity_pairing_job(
+    source: &impl SourceWrites,
+    intervals_id: String,
+    event: i64,
+) -> Result<Option<String>, NetError> {
+    source
+        .update_activity_paired(&intervals_id, event, Lane::Interactive.into())
+        .await
+        .map(|()| Some(intervals_id))
+}
+
 /// Set an activity's description. It names the activity the upload created,
 /// so a failure never sends the file again.
 pub(crate) async fn send_activity_description(
@@ -473,6 +501,23 @@ pub(super) async fn swap_off_thread<R: Send + 'static>(
         let _ = tx.send(step(&crate::net::garmin_swap::Live, &activity_id));
     });
     rx.await.expect("the swap thread reports before it ends")
+}
+
+/// A swap the athlete asked for or undid, run and recorded as a run of one.
+pub(super) async fn swap_recorded(
+    activity_id: String,
+    how: crate::net::garmin_swap::SwapHow,
+) -> crate::net::garmin_swap::FfiSwapResult {
+    use crate::net::garmin_swap::SwapHow;
+    let install = crate::persistence::engine_install();
+    let started_at = crate::persistence::attempts::now_ms();
+    let id = activity_id.clone();
+    let result = match how {
+        SwapHow::Undo => swap_off_thread(activity_id, crate::net::garmin_swap::undo).await,
+        _ => swap_off_thread(activity_id, crate::net::garmin_swap::replace).await,
+    };
+    crate::net::garmin_swap::record_swap_run(install, started_at, how, &[(id, result.outcome)]);
+    result
 }
 
 /// Run a write against the held credential.

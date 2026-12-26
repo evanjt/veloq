@@ -424,6 +424,7 @@ describe('connectPageSettingsPage', () => {
           eftp: { history: [], historyDays: [], changes: [], coverage: 'empty' },
           thresholdPaces: [],
           activityCoverage: 'loaded',
+          completeFrom: undefined,
         };
         const withHistory = (method: string) =>
           method === 'settings.thresholdHistory' ? HISTORY : answer(method);

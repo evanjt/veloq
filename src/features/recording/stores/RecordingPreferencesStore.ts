@@ -35,6 +35,22 @@ export const AUTO_PAUSE_THRESHOLD_BOUNDS_KMH = { min: 0.5, max: 10 } as const;
 
 const DEFAULT_AUTO_PAUSE_THRESHOLDS: Record<string, number> = DEFAULT_AUTO_PAUSE_KMH;
 
+/** Kept beside the defaults so the Changed word cannot drift from them. */
+export function fineTuningChanged(
+  prefs: Pick<
+    RecordingPreferencesState,
+    'accuracyRejectThreshold' | 'autoPauseDurationMs' | 'autoPauseThresholds'
+  >
+): boolean {
+  if (prefs.accuracyRejectThreshold !== DEFAULT_ACCURACY_REJECT_THRESHOLD_M) return true;
+  if (prefs.autoPauseDurationMs !== DEFAULT_AUTO_PAUSE_DURATION_MS) return true;
+  return Object.keys(DEFAULT_AUTO_PAUSE_THRESHOLDS).some(
+    (sport) =>
+      (prefs.autoPauseThresholds[sport] ?? DEFAULT_AUTO_PAUSE_THRESHOLDS[sport]) !==
+      DEFAULT_AUTO_PAUSE_THRESHOLDS[sport]
+  );
+}
+
 interface RecordingPreferencesState {
   recentActivityTypes: ActivityType[];
   /** Every distinct sport recorded, most recent first. The recents above are its first four. */

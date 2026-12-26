@@ -76,10 +76,14 @@ pub(crate) fn job_detail(
         BackgroundJob::LibraryCheck => super::library_rebuild::rebuilds(conn)?,
         _ => Vec::new(),
     };
+    let library_check = match job {
+        BackgroundJob::LibraryCheck => super::library_check::last_report(conn)?,
+        _ => None,
+    };
     let route_matching_off = job == BackgroundJob::ElevationBackfill
         && !crate::persistence::settings::detection_enabled_from(conn);
     let backup_destinations = match job {
-        BackgroundJob::Backup => super::backup_destinations::job_destinations_at(conn)?,
+        BackgroundJob::Backup => super::backup_destinations::job_destinations_at(conn, live.now_ms)?,
         _ => Vec::new(),
     };
     Ok(FfiJobDetail {
@@ -91,6 +95,7 @@ pub(crate) fn job_detail(
         owed_bytes,
         garmin_pull,
         rebuilds,
+        library_check,
         route_matching_off,
         backup_destinations,
         source: super::job_registry::source_of(job),

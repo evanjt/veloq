@@ -25,7 +25,7 @@ import { initialiseTheme } from '@/shared/app/ThemeProvider';
 import { initialiseUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { basemapStore } from 'veloqrs';
+import { basemapStore, settings } from 'veloqrs';
 
 import { excludeExistingFromBackup, excludeFromBackup } from '@/shared/native/backupExclusion';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
@@ -54,7 +54,7 @@ import {
 } from '@/features/settings';
 import { migrateSettingsToSqlite } from '@/shared/storage/migrateSettingsToSqlite';
 import { forgetLegacyAthleteIdMirror, forgetRetiredCaches } from '@/shared/storage/libraryMirror';
-import { initialiseI18n } from '@/i18n';
+import { i18n, initialiseI18n } from '@/i18n';
 import { afterSplash } from '@/shared/app/splash';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
@@ -197,6 +197,16 @@ function resumePausedImport(): void {
   });
 }
 
+/**
+ * Hand the engine its translated route and section words before the first
+ * screen mounts, so the launch read after the identity check is not what
+ * changes the names the screens already drew.
+ */
+function setEngineNameWords(): void {
+  if (!isEngineReady()) return;
+  settings.setNameTranslations(i18n.t('routes.routeWord'), i18n.t('routes.sectionWord'));
+}
+
 const UNKNOWN_STARTUP_ERROR = 'Unknown startup error';
 
 /**
@@ -210,6 +220,7 @@ const STORE_INITIALISERS: readonly [StartupArea, () => Promise<unknown>][] = [
     () =>
       initialiseLanguage()
         .then(initialiseI18n)
+        .then(setEngineNameWords)
         // The engine's English wording serves a push before this runs.
         .then(() => afterSplash(pushNotificationTemplates))
         .then(handExerciseLabels),
@@ -304,6 +315,21 @@ async function runStoreInitialisers(
     if (!areas.includes(area)) areas.push(area);
   });
   return areas.length === 0 ? null : areas;
+}
+
+let launching: Promise<StartupArea[] | null> | null = null;
+
+/**
+ * Begin the launch once per JS context, so it starts when the root module
+ * loads and not after the first provider renders. The catch is attached here
+ * so a rejection before the layout awaits it is never unhandled.
+ */
+export function startLaunch(): Promise<StartupArea[] | null> {
+  launching ??= initialiseApp().catch((error: unknown): StartupArea[] => {
+    console.warn('[AppInit] launch rejected:', error);
+    return ['other'];
+  });
+  return launching;
 }
 
 /**

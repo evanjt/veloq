@@ -383,6 +383,14 @@ function SectionDetailCardContent({
       });
     };
   }, [layoutBlocks, t, bumpSectionRefresh]);
+  const keepOffered =
+    section !== null &&
+    section !== undefined &&
+    sectionActionChips({
+      sectionType: section.sectionType,
+      isUserDefined: section.isUserDefined === true,
+      pinnedVersion: ledger.pinnedVersion,
+    }).accept === 'offer';
   const headerOptions = useMemo(() => {
     // While Edit bounds runs the header names the tool and offers no menu: the tool's own bar is
     // the one way out, and back is its Cancel.
@@ -408,6 +416,7 @@ function SectionDetailCardContent({
           onShowOnMap={showOnMap}
           onOpenInMap={openInMap}
           onEditBounds={startTrim}
+          onKeep={keepOffered ? handleAcceptSection : undefined}
           onOpenHistory={openHistory}
           historyCount={historyCount}
           onOpenExport={hasLine ? openExport : undefined}
@@ -437,6 +446,8 @@ function SectionDetailCardContent({
     historyCount,
     editLayout,
     startTrim,
+    keepOffered,
+    handleAcceptSection,
   ]);
   useMapSheetHostHeader(headerOptions);
 
@@ -529,7 +540,6 @@ function SectionDetailCardContent({
           customName={customName}
           onUnflagLift={handleUnflagLift}
           onSaveName={handleSaveName}
-          onAccept={chips.accept === 'offer' ? handleAcceptSection : undefined}
         />
 
         {performanceReadError !== undefined ? (

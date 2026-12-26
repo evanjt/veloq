@@ -104,6 +104,29 @@ describe('lanes in the imperial unit system', () => {
   });
 });
 
+describe('a swim chart', () => {
+  it('draws a pace lane in minutes per 100 m, or per 100 yd', () => {
+    const streams = {
+      time: [0, 1, 2],
+      distance: [0, 1, 2],
+      series: { velocity: [1, 1, 1] },
+    } as ChartData;
+    const paced = withPace(streams, 'Swim');
+    expect(paced?.series['pace']?.[0]).toBeCloseTo(100 / 1 / 60);
+    expect(recordedLanes(streams, 'Swim', undefined).find((l) => l.key === 'pace')?.unit).toBe(
+      'min/100 m'
+    );
+    setUnitSystem('imperial');
+    try {
+      const lane = recordedLanes(streams, 'Swim', undefined).find((l) => l.key === 'pace');
+      expect(lane?.unit).toBe('min/100 yd');
+      expect(lane?.convert?.(2)).toBeCloseTo(1.8288);
+    } finally {
+      setUnitSystem('metric');
+    }
+  });
+});
+
 describe('a stop has no pace', () => {
   it('leaves a near-stopped sample out of the pace and grade adjusted lanes', () => {
     const streams = {

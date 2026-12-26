@@ -14,6 +14,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -30,7 +32,7 @@ You make the key in Garmin Connect. Veloq's Garmin sheet links to the page, take
 
 ## On its own, or beside intervals.icu
 
-It needs no intervals.icu account. If you also sign in with intervals.icu, the key is added beside it and never replaces it, so intervals.icu's alerts and calendar stay on. If both hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
+It needs no intervals.icu account. If you also sign in with intervals.icu, the key is added beside it and never replaces it, so intervals.icu's alerts and calendar stay on. Activities intervals.icu does not have are kept in your library and shown in your lists, but do not change the fitness figures. If both hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
 
 ## When it updates
 

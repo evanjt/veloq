@@ -738,6 +738,25 @@ impl PersistentEngine {
         Ok(released as u64)
     }
 
+    /// [`Self::release_withheld_elevation_on`] for one activity's track.
+    pub(crate) fn release_withheld_elevation_of(
+        conn: &rusqlite::Connection,
+        activity_id: &str,
+    ) -> SqlResult<u64> {
+        let released = conn.execute(
+            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0, \
+                    elevation_settled_version = NULL \
+             WHERE activity_id = ?4 AND elevation_state IN (?2, ?3)",
+            params![
+                i64::from(ELEVATION_STATE_UNKNOWN),
+                i64::from(ELEVATION_STATE_WITHHELD),
+                i64::from(ELEVATION_STATE_UNREACHABLE),
+                activity_id,
+            ],
+        )?;
+        Ok(released as u64)
+    }
+
     /// How many tracks the elevation download was refused or could not reach, which
     /// Retry failed asks for again.
     pub(crate) fn withheld_elevation_count(conn: &rusqlite::Connection) -> SqlResult<u64> {

@@ -59,6 +59,17 @@ export class RestoreRefusedError extends Error {
   }
 }
 
+/**
+ * A zip the engine reads as recordings, not a record: the file import has it, so no record came
+ * out. It is refused as `failed`, and is told apart from any other failure, since it repeats.
+ */
+export class NotRecordError extends RestoreRefusedError {
+  constructor() {
+    super('failed');
+    this.name = 'NotRecordError';
+  }
+}
+
 export function isRestoreRefusedError(error: unknown): error is RestoreRefusedError {
   return error instanceof RestoreRefusedError;
 }

@@ -7,22 +7,28 @@
 //! unnamed one was a line in force that nothing recorded. A revert or a
 //! restore is why the line before is not simply the version numbered before.
 //! What nothing proves stays unknown, and no row is added, deleted or moved.
+//!
+//! The `around` judgement decodes tracks, so the hook leaves it. A resumable
+//! pass, [`start_judging`], works it off in pages after the open, and a reader
+//! judges an unjudged row itself meanwhile.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::AtomicBool;
 
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 use tracematch::GpsPoint;
 
 use super::history::KIND_ARCHIVED;
-use super::history::pooled::{rides_on_line, section_geometry_version};
+use super::history::pooled::{TrackCache, rides_on_line_cached, section_geometry_version};
 use super::{changes, ledger_details};
 
 /// Sections filled in one commit, so a kill loses at most these and the next
 /// open takes the rest, since a filled row is passed over.
 const SECTIONS_PER_COMMIT: usize = 200;
 
-/// Fill every section whose ledger holds a row to fill.
+/// Fill every section whose ledger holds a row to measure. The `around` lists
+/// are left to [`judge_around`].
 pub(crate) fn fill(conn: &Connection) -> rusqlite::Result<()> {
     let sections: Vec<String> = conn
         .prepare(
@@ -32,10 +38,8 @@ pub(crate) fn fill(conn: &Connection) -> rusqlite::Result<()> {
                      THEN kind IN ('recut', 'split', 'baseline') AND geometry_version IS NOT NULL
                  WHEN NOT json_valid(details) THEN 0
                  WHEN json_type(details) <> 'object' THEN 0
-                 ELSE (kind IN ('recut', 'split', 'baseline') AND geometry_version IS NOT NULL
-                       AND json_type(details, '$.measured') IS NULL)
-                   OR (json_type(details, '$.around') = 'array'
-                       AND json_type(details, '$.around_judged') IS NULL)
+                 ELSE kind IN ('recut', 'split', 'baseline') AND geometry_version IS NOT NULL
+                       AND json_type(details, '$.measured') IS NULL
              END
              ORDER BY section_id",
         )?
@@ -186,24 +190,6 @@ fn fill_row(
         };
         patch.insert("measured".into(), measured);
     }
-    if let (Some(Value::Array(around)), false) = (
-        stored.get("around"),
-        stored.contains_key(super::history::AROUND_JUDGED),
-    ) {
-        let ids: Vec<String> = around
-            .iter()
-            .filter_map(|id| id.as_str().map(str::to_string))
-            .collect();
-        match row.version.and_then(|version| lines.get(version)) {
-            Some(line) => {
-                patch.insert("around".into(), rides_on_line(conn, line, &ids).into());
-            }
-            None => {
-                patch.insert("around_unproven".into(), true.into());
-            }
-        }
-        patch.insert(super::history::AROUND_JUDGED.into(), true.into());
-    }
     // A merge patch keeps the stored keys in their order, so a restore still
     // finds the row a record carries, and the update trigger re-lists the
     // activities the row names.
@@ -221,4 +207,133 @@ fn fill_row(
         )?;
     }
     Ok(quiet)
+}
+
+/// Sections judged under one hold of the engine lock.
+const SECTIONS_PER_PAGE: usize = 10;
+
+static JUDGING: AtomicBool = AtomicBool::new(false);
+
+/// Start the `around` pass on a thread of its own when a row is owed it. Every
+/// row it takes leaves the owed set, so a killed pass resumes where it ended.
+pub fn start_judging() {
+    let owed = |conn: &Connection| -> rusqlite::Result<bool> {
+        conn.query_row(&format!("SELECT EXISTS ({})", owed_sections_sql()), [], |row| {
+            row.get(0)
+        })
+    };
+    if !matches!(crate::error::with_reader(owed), Ok(Ok(true))) {
+        return;
+    }
+    let Some(slot) = crate::threads::JobSlot::claim(&JUDGING) else {
+        return;
+    };
+    let install = crate::persistence::engine_install();
+    let started = crate::threads::try_spawn_background("veloq-ledger-around", move || {
+        let _slot = slot;
+        loop {
+            let page = crate::persistence::with_persistent_engine_for(install, |engine| {
+                judge_around(&engine.db, SECTIONS_PER_PAGE)
+            });
+            match page {
+                Some(Ok(taken)) if taken > 0 => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Some(Err(error)) => {
+                    log::warn!("[ledger_fill] around pass stopped: {error}");
+                    return;
+                }
+                _ => return,
+            }
+        }
+    });
+    if let Err(error) = started {
+        log::warn!("[ledger_fill] could not start the around pass: {error}");
+    }
+}
+
+/// The sections that hold a row whose `around` list is not yet judged.
+fn owed_sections_sql() -> &'static str {
+    "SELECT section_id FROM section_history
+     WHERE CASE
+         WHEN details IS NULL THEN 0
+         WHEN NOT json_valid(details) THEN 0
+         WHEN json_type(details) <> 'object' THEN 0
+         ELSE json_type(details, '$.around') = 'array'
+              AND json_type(details, '$.around_judged') IS NULL
+     END"
+}
+
+/// Judge the `around` lists of up to `limit` sections and return how many it
+/// took. Each section decodes a ride's track at most once, whatever the rows.
+pub(crate) fn judge_around(conn: &Connection, limit: usize) -> rusqlite::Result<usize> {
+    let sections: Vec<String> = conn
+        .prepare(&format!(
+            "SELECT DISTINCT section_id FROM ({}) ORDER BY section_id LIMIT ?1",
+            owed_sections_sql()
+        ))?
+        .query_map([i64::try_from(limit).unwrap_or(i64::MAX)], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let tx = crate::persistence::WriteTxn::begin(conn)?;
+    for section_id in &sections {
+        judge_section(&tx, section_id)?;
+    }
+    tx.commit()?;
+    Ok(sections.len())
+}
+
+fn judge_section(conn: &Connection, section_id: &str) -> rusqlite::Result<()> {
+    let rows: Vec<(i64, String, Option<i64>)> = conn
+        .prepare(
+            "SELECT id, details, geometry_version FROM section_history
+             WHERE section_id = ?1
+               AND CASE
+                   WHEN details IS NULL THEN 0
+                   WHEN NOT json_valid(details) THEN 0
+                   WHEN json_type(details) <> 'object' THEN 0
+                   ELSE json_type(details, '$.around') = 'array'
+                        AND json_type(details, '$.around_judged') IS NULL
+               END
+             ORDER BY at, id",
+        )?
+        .query_map([section_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut lines = Lines {
+        conn,
+        section_id,
+        decoded: HashMap::new(),
+    };
+    let mut tracks = TrackCache::default();
+    for (row_id, details, version) in rows {
+        let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&details) else {
+            continue;
+        };
+        let Some(Value::Array(around)) = stored.get("around") else {
+            continue;
+        };
+        let ids: Vec<String> = around
+            .iter()
+            .filter_map(|id| id.as_str().map(str::to_string))
+            .collect();
+        let mut patch = Map::new();
+        match version.and_then(|version| lines.get(version)) {
+            Some(line) => {
+                patch.insert(
+                    "around".into(),
+                    rides_on_line_cached(conn, line, &ids, &mut tracks).into(),
+                );
+            }
+            None => {
+                patch.insert("around_unproven".into(), true.into());
+            }
+        }
+        patch.insert(super::history::AROUND_JUDGED.into(), true.into());
+        conn.execute(
+            "UPDATE section_history SET details = json_patch(details, ?2) WHERE id = ?1",
+            params![row_id, Value::Object(patch).to_string()],
+        )?;
+    }
+    Ok(())
 }

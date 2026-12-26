@@ -1,6 +1,7 @@
 import { initialiseI18n } from '@/i18n';
 import {
   backupMovingMs,
+  batteryLineShows,
   interruptedRecordingMessage,
   promptInterruptedRecording,
 } from '@/features/recording/lib/interruptedRecording';
@@ -159,6 +160,40 @@ describe('interruptedRecordingMessage', () => {
     it('names how much moving time Discard would delete', () => {
       expect(interruptedRecordingMessage(backup())).toContain('1:58:04');
     });
+  });
+});
+
+/**
+ * Scenario: the athlete opens Start activity. A visit that raised a system
+ * permission dialog stays quiet about the battery, and the next visit shows it.
+ *
+ * Expected behaviour: the line is drawn on a visit that raised no dialog, and
+ * on one holding an interrupted ride. Exempt or dismissed, it is never drawn.
+ */
+describe('batteryLineShows', () => {
+  const visit = (overrides: Partial<Parameters<typeof batteryLineShows>[0]> = {}) => ({
+    exempt: false,
+    dismissed: false,
+    interrupted: false,
+    dialogRaised: false,
+    ...overrides,
+  });
+
+  vaultIt.each([
+    ['a quiet visit', visit(), true],
+    ['a visit that raised a dialog', visit({ dialogRaised: true }), false],
+    ['an interrupted ride on a quiet visit', visit({ interrupted: true }), true],
+    ['an interrupted ride after a dialog', visit({ interrupted: true, dialogRaised: true }), true],
+    ['an exempt app', visit({ exempt: true }), false],
+    ['an exempt app with an interrupted ride', visit({ exempt: true, interrupted: true }), false],
+    ['a dismissed line', visit({ dismissed: true }), false],
+    [
+      'a dismissed line with an interrupted ride',
+      visit({ dismissed: true, interrupted: true }),
+      false,
+    ],
+  ])('%s', (_name, input, shows) => {
+    expect(batteryLineShows(input)).toBe(shows);
   });
 });
 

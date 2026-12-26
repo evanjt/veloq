@@ -26,8 +26,30 @@ import { useBackDismiss } from '@/shared/app/useBackDismiss';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { MapControlButton } from './MapControlButton';
 import { Txt } from '@/shared/ui/Txt';
+import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
+import type { MapStyleType } from './mapStyles';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+/** The three drawn styles, named, with the one on screen marked. */
+export interface MapStyleChoiceRow {
+  drawn: MapStyleType;
+  /** Satellite imagery can be drawn; offline it is shown disabled. */
+  satelliteAvailable: boolean;
+  onChoose: (style: MapStyleType) => void;
+}
+
+const STYLE_SEGMENTS: readonly { value: MapStyleType; labelKey: StyleLabelKey }[] = [
+  { value: 'light', labelKey: 'settings.light' },
+  { value: 'dark', labelKey: 'settings.dark' },
+  { value: 'satellite', labelKey: 'settings.satellite' },
+];
+type StyleLabelKey = 'settings.light' | 'settings.dark' | 'settings.satellite';
+
+/** The menu's first row: Light, Dark and Satellite side by side, one tap sets the one wanted. */
+export function mapStyleRow(testID: string, choice: MapStyleChoiceRow): MapLayerRow {
+  return { testID, icon: 'layers-outline', label: '', onPress: () => {}, styleChoice: choice };
+}
 
 /** One row of the menu: a toggle when `checked` is given, else an action. */
 export interface MapLayerRow {
@@ -42,9 +64,31 @@ export interface MapLayerRow {
   busy?: boolean | undefined;
   /** The key's text, read after the label by a screen reader. */
   keyHint?: string | undefined;
+  /** Draws the row as the style switch, in place of a glyph and label. */
+  styleChoice?: MapStyleChoiceRow | undefined;
+}
+
+function StyleSwitchRow({ row }: { row: MapLayerRow & { styleChoice: MapStyleChoiceRow } }) {
+  const { t } = useTranslation();
+  const { drawn, satelliteAvailable, onChoose } = row.styleChoice;
+  return (
+    <View style={styles.styleRow}>
+      <SegmentedSwitch
+        testID={row.testID}
+        value={drawn}
+        onChange={onChoose}
+        options={STYLE_SEGMENTS.map(({ value, labelKey }) => ({
+          value,
+          label: t(labelKey),
+          disabled: value === 'satellite' && !satelliteAvailable,
+        }))}
+      />
+    </View>
+  );
 }
 
 function MenuRow({ row, isDark }: { row: MapLayerRow; isDark: boolean }) {
+  if (row.styleChoice) return <StyleSwitchRow row={{ ...row, styleChoice: row.styleChoice }} />;
   const palette = isDark ? darkColors : colors;
   const { checked } = row;
   const isToggle = checked !== undefined;
@@ -179,6 +223,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.smPlus,
     minHeight: layout.minTapTarget,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  styleRow: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },

@@ -58,6 +58,7 @@ function history(overrides: Record<string, unknown> = {}) {
     eftp: { history: [], historyDays: [], changes: [], coverage: RangeCoverage.Loaded },
     thresholdPaces: [],
     activityCoverage: RangeCoverage.Loaded,
+    completeFrom: undefined,
     ...overrides,
   };
 }
@@ -153,6 +154,15 @@ describe('ThresholdChanges', () => {
     expect(await findByTestId('threshold-changes-incomplete')).toHaveTextContent(
       'thresholds.changes.incomplete'
     );
+  });
+
+  it('names the day the list is complete from when the read gives one', async () => {
+    mockSettings.getThresholdHistory = jest.fn(async () =>
+      history({ activityCoverage: RangeCoverage.NotFetched, completeFrom: '2026-03-11' })
+    );
+    const { findByTestId } = renderList();
+    const line = await findByTestId('threshold-changes-incomplete');
+    expect(line).toHaveTextContent('thresholds.changes.incompleteFrom:{"day":"11 Mar 2026"}');
   });
 
   it('says the changes could not be read when the read fails', async () => {

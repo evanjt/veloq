@@ -97,6 +97,7 @@ fn test_regroup_on_worker_adopts_commit_when_run_never_applies() {
                 reach: &rstar::RTree::new(),
             },
             ApplyOn::Worker,
+            &crate::persistence::job_runs::RunKey::mint(),
         );
         member_ids(&committed, "t")
     });
@@ -120,6 +121,7 @@ fn test_foreground_regroup_adopts_a_commit_nobody_adopted() {
                 reach: &rstar::RTree::new(),
             },
             ApplyOn::Caller,
+            &crate::persistence::job_runs::RunKey::mint(),
         );
         member_ids(&committed, "t")
     });
@@ -333,6 +335,7 @@ fn test_reopened_engine_takes_the_stored_group_generation() {
             reach: &rstar::RTree::new(),
         },
         ApplyOn::Caller,
+        &crate::persistence::job_runs::RunKey::mint(),
     );
     member_ids(&load_groups_from_db(&conn), "t");
 
@@ -376,6 +379,7 @@ fn test_clear_resets_the_group_generation() {
             reach: &rstar::RTree::new(),
         },
         ApplyOn::Caller,
+        &crate::persistence::job_runs::RunKey::mint(),
     );
     let stored = load_groups_from_db(&conn);
     assert_eq!(stored.len(), 1);
@@ -436,6 +440,7 @@ fn commit_nobody_adopts_with(
             reach: &rstar::RTree::new(),
         },
         ApplyOn::Caller,
+        &crate::persistence::job_runs::RunKey::mint(),
     );
     path
 }
@@ -539,6 +544,7 @@ fn test_representative_choice_follows_a_commit_landing_before_its_write() {
                 reach: &rstar::RTree::new(),
             },
             ApplyOn::Caller,
+            &crate::persistence::job_runs::RunKey::mint(),
         );
     });
 
@@ -688,5 +694,57 @@ fn test_adopting_a_commit_keeps_an_owed_regroup_without_moving_the_epoch() {
     .expect("engine");
     assert_eq!(before, after);
     assert!(dirty);
+    crate::persistence::clear_persistent_engine();
+}
+
+/// Scenario: a detection run's background regroup joins a new activity to a
+/// route, and the run is applied.
+/// Expected behaviour: the route's history row sits under the key the run's
+/// own row is filed by, so the run can list its routes.
+#[test]
+fn test_detection_regroup_writes_route_history_under_the_runs_key() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("regroup.db");
+    let path = dir.path().join("regroup.db");
+    with_persistent_engine(|engine| {
+        engine
+            .add_activity("m".into(), coords(40.0), "Ride".into())
+            .unwrap();
+        engine
+            .add_activity("t".into(), coords(40.0), "Ride".into())
+            .unwrap();
+    })
+    .expect("engine");
+    let detection = with_persistent_engine(|engine| {
+        engine.detect_sections_background_applying(ApplyOn::Worker)
+    })
+    .expect("engine");
+    let _ = detection.recv_state_with_cache_within(Some(Duration::from_secs(10)));
+
+    let conn = Connection::open(&path).unwrap();
+    let held: Vec<Option<String>> = conn
+        .prepare("SELECT run_key FROM route_history")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!held.is_empty(), "the regroup wrote no history");
+    let keyed: Vec<String> = conn
+        .prepare("SELECT run_key FROM job_run_log WHERE job != 'route_grouping'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    for key in &held {
+        let key = key.as_ref().expect("a history row with no run key");
+        assert!(
+            keyed.contains(key),
+            "{key} names no detection run: {keyed:?}"
+        );
+    }
+
+    drop(conn);
     crate::persistence::clear_persistent_engine();
 }

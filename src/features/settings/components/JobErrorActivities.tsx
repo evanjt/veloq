@@ -47,6 +47,9 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
       settings.getJobFailureActivities(job, named.reason, after, PAGE_SIZE),
     [job, named.reason]
   );
+  const onRetryRow = (id: string) => {
+    if (runSettingCommand(() => settings.jobRetryRow(job, id))) reread();
+  };
   const onRetry = () => {
     if (runSettingCommand(() => settings.jobCommand(job, FfiJobControl.RetryFailed))) reread();
   };
@@ -57,6 +60,7 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
       read={read}
       onRetry={retry ? onRetry : undefined}
       importAgain={job === RESTORE_JOB}
+      onRetryRow={retry ? onRetryRow : undefined}
     />
   );
 }
@@ -72,12 +76,15 @@ export function JobErrorActivityList({
   read,
   onRetry,
   importAgain = false,
+  onRetryRow,
 }: {
   title: string;
   read: (after: FfiFailureCursor | undefined) => FfiFailedActivity[];
   onRetry?: (() => void) | undefined;
   /** The rows name activities the library does not hold, which importing the file brings back. */
   importAgain?: boolean;
+  /** Asks again for one row, offered on each activity row when given. */
+  onRetryRow?: ((id: string) => void) | undefined;
 }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<FfiFailedActivity[]>(() => read(undefined));
@@ -134,7 +141,7 @@ export function JobErrorActivityList({
             {onRetry ? (
               <Button
                 testID="job-error-retry"
-                label={t('backgroundJobs.controls.retryFailed')}
+                label={t('backgroundJobs.errors.retryAll')}
                 variant="ghost"
                 size="sm"
                 onPress={onRetry}
@@ -165,6 +172,15 @@ export function JobErrorActivityList({
               }
             >
               {text}
+              {onRetryRow ? (
+                <Button
+                  testID={`job-error-retry-${item.activityId}`}
+                  label={t('backgroundJobs.errors.retryRow')}
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => onRetryRow(item.activityId)}
+                />
+              ) : null}
             </Row>
           );
         }}

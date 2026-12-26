@@ -5,7 +5,7 @@
         <string id="SetOf">Set $1$ van $2$</string>
         <string id="LastTime">Vorige keer $1$</string>
         <string id="NextSet">Volgende: $1$</string>
-        <string id="AllDone">Alle sets klaar</string>
+        <string id="AllDone">Veloq-training klaar</string>
         <string id="NoSets">Voeg een set toe in Veloq</string>
         <string id="Left">Links</string>
         <string id="Right">Rechts</string>
@@ -23,7 +23,10 @@
         <string id="Starting">Training wordt gestart</string>
         <string id="NoAnswer">Veloq reageerde niet</string>
         <string id="NoAnswerHint">Open het krachtscherm op de telefoon</string>
-        <string id="Over">Training beëindigd op de telefoon</string>
+        <string id="Over">Beëindigd op telefoon</string>
+        <string id="DoneOf">$1$ van $2$ klaar</string>
+        <string id="LapStarts">LAP start de volgende set</string>
+        <string id="SaveHint">Stop het horloge om op te slaan</string>
         <string id="Sets">Sets</string>
         <string id="AvgHr">Gem. HS</string>
         <string id="Now">Nu</string>

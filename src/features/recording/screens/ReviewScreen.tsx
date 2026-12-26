@@ -325,7 +325,7 @@ function ReviewScreenContent() {
     {
       testID: 'review-discard-button',
       label: t('recording.discard', 'Discard'),
-      variant: 'destructive',
+      variant: 'destructiveText',
       opensConfirm: true,
       onPress: handleDiscard,
       disabled: isProcessing,
@@ -361,6 +361,7 @@ function ReviewScreenContent() {
           mapHeight={mapHeight}
           topInset={insets.top}
           canTrim={canTrim}
+          trimInDraft={draft.trimStart !== undefined}
           trimStart={trimStart}
           trimEnd={trimEnd}
           mapTrimStart={mapTrim[0]}

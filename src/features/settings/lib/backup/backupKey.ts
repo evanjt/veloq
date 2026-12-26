@@ -21,6 +21,7 @@ import {
   SEAL_WITHHELD,
   setBackupSealSource,
   setHeldBackupKeyIdSource,
+  setRetiredSealSource,
 } from '@/features/settings/lib/backup/backupSeal';
 import { deviceAuthenticator } from '@/shared/app/deviceAuthentication';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
@@ -47,6 +48,21 @@ export const BACKUP_KEY_STORAGE_KEY = 'backup_key';
 export const backupKeyVault: BackupKeyVault = appKeychainVault(
   secureStoreIo,
   BACKUP_KEY_STORAGE_KEY
+);
+
+/**
+ * The keychain item holding the seals of keys a change retired: data key, key
+ * id and wraps, never a recovery key. They open the old sets so those can be
+ * cleared from the destinations on a phone that holds no platform key, and
+ * nothing seals under them. Apart from the entry, so forgetting one never
+ * rewrites the held key.
+ */
+export const RETIRED_SEALS_STORAGE_KEY = 'backup_key_retired';
+
+/** Where the retired seals are kept: beside the entry, in the app's own keychain group. */
+export const retiredSealsVault: BackupKeyVault = appKeychainVault(
+  secureStoreIo,
+  RETIRED_SEALS_STORAGE_KEY
 );
 
 /**
@@ -306,6 +322,11 @@ export function createBackupKeyOwner(deps: {
    * owed under it.
    */
   retireKey?: ((keyId: string) => Promise<void>) | undefined;
+  /**
+   * Keeps the seal of each key a change retires until no destination holds its
+   * set. Absent, none is kept and only a platform key opens a retired set.
+   */
+  retiredVault?: BackupKeyVault | undefined;
   /** Runs a write once the engine's backup slot is free. Absent, it runs at once. */
   inSlot?: (<T>(write: () => Promise<T>) => Promise<T>) | undefined;
   /**
@@ -329,6 +350,7 @@ export function createBackupKeyOwner(deps: {
     now,
     holdForLinkExport,
     retireKey,
+    retiredVault,
     inSlot,
     libraryId,
     marker,
@@ -590,7 +612,8 @@ export function createBackupKeyOwner(deps: {
   /**
    * Record the key saved, on the given evidence, and return the day it was saved.
    * A pending key takes the entry's place here: the key it replaces is retired
-   * first, so its data is no longer owed and nothing seals under it again.
+   * first, so its data is no longer owed and nothing seals under it again. Its
+   * seal is kept apart, to open its old sets until they are cleared.
    */
   async function writeSaved(held: Entry, savedBy: SavedBy): Promise<string> {
     const savedOn = formatLocalDate(now());
@@ -599,6 +622,7 @@ export function createBackupKeyOwner(deps: {
       return savedOn;
     }
     if (retireKey) await retireKey(held.seal.keyId);
+    await keepRetiredSeal(held.seal);
     await writeEntry({
       seal: held.pending.seal,
       recoveryKey: held.pending.recoveryKey,
@@ -659,6 +683,65 @@ export function createBackupKeyOwner(deps: {
     if (!held || !target) return null;
     if (held.savedOn && !target.pending) return { saved: true, savedOn: held.savedOn };
     return { saved: true, savedOn: await writeSaved(held, 'declared') };
+  }
+
+  /** One edit of the retired seals at a time, so an add and a forget never write over each other. */
+  let retiredTail: Promise<unknown> = Promise.resolve();
+  function editRetired<T>(edit: () => Promise<T>): Promise<T> {
+    const turn = retiredTail.then(edit);
+    retiredTail = turn.catch(() => undefined);
+    return turn;
+  }
+
+  /** The kept seals. Unreadable text holds no seal anyone can use, so it reads as none. */
+  async function readRetired(): Promise<SerialSeal[]> {
+    const text = retiredVault ? await retiredVault.read() : null;
+    if (!text) return [];
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return Array.isArray(parsed) ? (parsed as SerialSeal[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Keep the seal of a key the change retires. A failure keeps nothing and the
+   * save goes on: the platform key, where one is held, still opens the old set.
+   */
+  async function keepRetiredSeal(seal: SerialSeal): Promise<void> {
+    if (!retiredVault) return;
+    try {
+      await editRetired(async () => {
+        const kept = (await readRetired()).filter((s) => s.keyId !== seal.keyId);
+        await retiredVault.write(JSON.stringify([...kept, seal]));
+      });
+    } catch {
+      // empty-on-error: the new key is saved either way, and a platform key may open the old set.
+    }
+  }
+
+  /** The seal kept for a retired key id, or undefined when none is kept or it cannot be read. */
+  async function retiredSeal(keyId: string): Promise<FfiSeal | undefined> {
+    try {
+      const seal = (await readRetired()).find((s) => s.keyId === keyId);
+      return seal ? deserialise(seal) : undefined;
+    } catch {
+      // empty-on-error: an unreadable item falls back to the platform key.
+      return undefined;
+    }
+  }
+
+  /** Forget every kept seal whose key id is no longer retired, the old data key with it. */
+  async function forgetRetiredSeals(stillRetired: (keyId: string) => boolean): Promise<void> {
+    if (!retiredVault) return;
+    await editRetired(async () => {
+      const kept = await readRetired();
+      const left = kept.filter((s) => stillRetired(s.keyId));
+      if (left.length === kept.length) return;
+      if (left.length === 0) await retiredVault.remove();
+      else await retiredVault.write(JSON.stringify(left));
+    });
   }
 
   /**
@@ -779,10 +862,10 @@ export function createBackupKeyOwner(deps: {
   }
 
   /**
-   * Remove the entry, as sign-out and a wipe do. Archives keep their wraps. The
-   * marker goes first, so a removal that stops half way leaves an entry the next
-   * read names again. A marker that cannot be cleared is a closed library's,
-   * and the wipe that closed it takes its settings with it.
+   * Remove the entry and the retired seals, as sign-out and a wipe do. Archives
+   * keep their wraps. The marker goes first, so a removal that stops half way
+   * leaves an entry the next read names again. A marker that cannot be cleared
+   * is a closed library's, and the wipe that closed it takes its settings with it.
    */
   async function removeBackupKey(): Promise<void> {
     opened.clear();
@@ -792,6 +875,8 @@ export function createBackupKeyOwner(deps: {
     } catch {
       // empty-on-error: a wipe removes the library's settings with it, and the entry still goes.
     }
+    // The retired seals go before the entry, so a removal that fails leaves the entry to retry it.
+    await editRetired(async () => retiredVault?.remove());
     await vault.remove();
     holdForLinkExport?.(null);
     for (const listener of listeners) listener();
@@ -899,6 +984,8 @@ export function createBackupKeyOwner(deps: {
     adoptTypedRecoveryKey,
     heldKeyId,
     removeBackupKey,
+    retiredSeal,
+    forgetRetiredSeals,
     openWithRecoveryKey,
     openWithHeldRecoveryKey,
     holdsRecoveryKey,
@@ -923,6 +1010,7 @@ export const backupKey = createBackupKeyOwner({
   askRecoveryKey,
   inSlot: inBackupSlot,
   retireKey: (keyId) => retireBackupKey(keyId, backupCarriers),
+  retiredVault: retiredSealsVault,
   libraryId: readLibraryId,
   marker: backupKeyMarker,
   now: () => new Date(),
@@ -944,4 +1032,8 @@ export function installBackupKey(): void {
     .catch(() => undefined);
   setHeldBackupKeyIdSource(() => backupKey.heldKeyId());
   setBackupSealSource(() => backupKey.runSeal());
+  setRetiredSealSource({
+    read: (keyId) => backupKey.retiredSeal(keyId),
+    forget: (stillRetired) => backupKey.forgetRetiredSeals(stillRetired),
+  });
 }

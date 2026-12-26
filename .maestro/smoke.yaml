@@ -63,7 +63,8 @@ tags:
     file: design-refs/nav/tab.yaml
     env: { LINK: "veloq://map", TARGET: "map-screen", TAB: "map" }
 - assertVisible: { id: "map-jobs" }
-- tapOn: { id: "map-jobs" }
+# The bar folds after five seconds, so the tap must not wait for the screen to settle.
+- tapOn: { id: "map-jobs", waitToSettleTimeoutMs: 500 }
 - extendedWaitUntil:
     visible: { id: "map-jobs-bar-line" }
     timeout: 5000

@@ -768,6 +768,10 @@ pub(crate) fn import_rides_until(
     fit_only: &mut dyn FnMut(&str, &[u8]) -> FitOutcome,
     stop: &dyn Fn() -> bool,
 ) -> Result<RideImport, String> {
+    // The rides imported here can bring bodies kept under an older codec.
+    if let Err(e) = crate::persistence::originals::clear_reencode_stamp(conn) {
+        log::warn!("[Import] clearing the re-encode stamp failed: {e}");
+    }
     let open = || -> Result<_, String> {
         let file = File::open(path).map_err(|e| e.to_string())?;
         zip::ZipArchive::new(file).map_err(|e| e.to_string())

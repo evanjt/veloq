@@ -10,8 +10,10 @@ import {
   ACTIVITIES,
   baseResults,
   card,
+  DAY,
   heatTilePng,
   isoLocal,
+  LIBRARY_END,
   newestFirst,
   previewOf,
   streams,
@@ -73,6 +75,8 @@ export function demoScript(
       satellite: heatTilePng('satellite'),
     },
     anyTile: results['heatmap.tile'].png ?? '',
+    // Midday on the library's last day, so its recency windows hold whatever day the run is on.
+    now: LIBRARY_END + DAY / 2,
     windowed: {
       feed: {
         families: ['ride', 'run', 'water', 'foot', 'strength'],

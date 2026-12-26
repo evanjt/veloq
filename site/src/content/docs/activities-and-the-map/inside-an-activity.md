@@ -12,6 +12,8 @@ claims:
     proof: src/features/maps/components/DetailMapLayers.tsx
   - says: Colour by gradient uses steps at 2, 5 and 10 percent, not a smooth ramp.
     proof: src/features/maps/lib/divergingStep.ts
+  - says: The overflow menu in the header holds Edit this screen once the charts have blocks to arrange, as the section, route and fitness screens do.
+    proof: src/features/activity/components/ActivityOverflowMenu.tsx
   - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
     proof: src/features/activity/lib/statListLayout.ts
   - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
@@ -22,6 +24,8 @@ claims:
     proof: src/features/activity/components/ActivityPlaces.tsx
   - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
+  - says: Under the places the list shows a Changes group of what Veloq recorded about the activity, a day's repeats of one figure folded into the first value before and the last after, and says none have been recorded when it holds none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
@@ -39,6 +43,8 @@ The track is on the map, and over it is a sheet. The sheet rests at three height
 {{walk activity-sheet}}
 
 On a tablet, or a window wide enough, the sheet sits beside the map instead of over it.
+
+The three dots in the header hold the activity's actions. **{{label layout.editTitle}}** opens the editor for the charts, stat cards and zones, once the charts have blocks to arrange. See [making the screens yours](../making-the-screens-yours/).
 
 ## The map's buttons
 
@@ -94,7 +100,9 @@ The list has one line per place, and each place claims only what Veloq saw:
 
 Under each place is what it gave, such as the map, the charts, the laps or the sets. A place that gave nothing is credited with nothing, so heart rate is named only when a source was recorded for it.
 
-From the list you can open the activity on intervals.icu, upload or retry a recording Veloq made, connect Garmin, or unpair a lift.
+Below the places, **{{label activity.places.changes.title}}** lists what Veloq noticed change, newest first, each with its day and why. A figure that moved shows the old value and the new one, and says whether intervals.icu sent a new value, Veloq measured it again or a joined file gave a fuller record. A source the activity left says why the activity stayed. Several changes to one figure on one day show as one line. With nothing recorded, the group says **{{label activity.places.changes.none}}**, which is not a claim that nothing ever changed.
+
+From the list you can open the activity on intervals.icu, upload or retry a recording Veloq made, connect Garmin, or unpair a lift. Any activity whose file Veloq kept, an import included, can go up to intervals.icu too, and go up again once intervals.icu no longer has it. Nothing goes up until you tap.
 
 If part of an activity could not be read, a notice says which part, the track or the streams.
 

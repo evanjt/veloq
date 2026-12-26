@@ -70,8 +70,12 @@ onFlowComplete:
 - runFlow:
     file: helpers/end-recording.yaml
 
-# The map hero and its trim open the screen, and with them the fields below
-# the name sit below the fold.
+# The map hero shows the whole ride with a Trim button in its corner. The trim
+# panel opens behind that button, and with it the fields below the name sit
+# below the fold.
+- tapOn:
+    id: "review-trim-open"
+
 - assertVisible:
     id: "review-trim"
 

@@ -21,6 +21,24 @@ describe('veloq Python package', () => {
     expect(copy).toBe(published);
   });
 
+  it('lists each method\'s parameters, so the package\'s help reads them from its own table', () => {
+    const table = JSON.parse(readFileSync(join(PACKAGE, 'src/veloq/methods.json'), 'utf8')) as {
+      methods: {
+        name: string;
+        fields?: { name: string; depth: number; unit: string | null; required: boolean }[];
+      }[];
+    };
+    const named = (name: string) => table.methods.find((m) => m.name === name)?.fields;
+    expect(table.methods.every((m) => Array.isArray(m.fields))).toBe(true);
+    const places = named('nearby.places')!;
+    expect(places.filter((f) => f.required).map((f) => f.name)).toEqual(
+      expect.arrayContaining(['latitude', 'longitude', 'sport'])
+    );
+    const away = named('routes.screen')!.find((f) => f.name === 'maxAwayM');
+    expect([away?.unit, away?.depth]).toEqual(['metre', 1]);
+    expect(named('link.hello')!.length).toBeGreaterThan(0);
+  });
+
   it('speaks the protocol range the page speaks', () => {
     const link = readFileSync(join(ROOT, 'web/connect/link.ts'), 'utf8');
     const table = JSON.parse(readFileSync(join(PACKAGE, 'src/veloq/methods.json'), 'utf8'));

@@ -243,6 +243,9 @@ pub struct WriteSet {
     pub manual_entry: bool,
     /// The effort the athlete gave a ride, set after the upload.
     pub effort: bool,
+    /// The planned workout a ride pairs with, set after a manual entry is
+    /// created, since the create takes no pairing.
+    pub pairing: bool,
     /// An activity's file replaced in place.
     pub replace_file: bool,
     /// A landed upload read back, which is what confirms it and lets its
@@ -261,6 +264,7 @@ impl WriteSet {
         file: true,
         manual_entry: true,
         effort: true,
+        pairing: true,
         replace_file: true,
         read_back: true,
         listing: true,
@@ -411,6 +415,14 @@ pub trait SourceWrites: Source {
         &self,
         upstream: &str,
         rpe: u32,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<(), NetError>> + Send;
+
+    /// Pair an activity with the planned workout `event`.
+    fn update_activity_paired(
+        &self,
+        upstream: &str,
+        event: i64,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<(), NetError>> + Send;
 }

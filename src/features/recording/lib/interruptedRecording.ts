@@ -9,7 +9,24 @@ import { endLocationService } from './backgroundLocation';
 import { clearInterruptedRecordingNotice } from './recordingNotification';
 import { resumeRecordingBackup, settleSavedBackup } from './restoreRecordingBackup';
 import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBackup';
+import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
 import { chooseAction } from '@/shared/ui/dialog';
+
+/**
+ * Whether the battery line is drawn on this visit. A visit that raised a system
+ * dialog stays quiet so the line does not stack on the permission flow, and the
+ * next visit draws it. An interrupted ride always draws it, because the athlete
+ * most needs the exemption then. Exempt or dismissed, it never does.
+ */
+export function batteryLineShows(visit: {
+  exempt: boolean;
+  dismissed: boolean;
+  interrupted: boolean;
+  dialogRaised: boolean;
+}): boolean {
+  if (visit.exempt || visit.dismissed) return false;
+  return visit.interrupted || !visit.dialogRaised;
+}
 
 /**
  * Moving time the backup holds, up to its last save. A live ride's backup has
@@ -73,6 +90,8 @@ export async function promptInterruptedRecording(): Promise<void> {
   if (!canOpenBackup(backup)) return;
 
   const t = i18n.t.bind(i18n);
+  const visit = useRecordingVisitStore.getState();
+  visit.setInterruptedHeld(true);
   chooseAction({
     title: t('recording.resumePrevious'),
     message: interruptedRecordingMessage(backup),
@@ -86,6 +105,7 @@ export async function promptInterruptedRecording(): Promise<void> {
           void clearRecordingBackup(backup.athleteId, backup);
           void endLocationService();
           clearInterruptedRecordingNotice();
+          visit.setInterruptedHeld(false);
         },
       },
       {
@@ -93,7 +113,9 @@ export async function promptInterruptedRecording(): Promise<void> {
         onPress: async () => {
           if (!canOpenBackup(backup)) return;
           const route = await resumeRecordingBackup();
-          if (route) navigateTo(route);
+          if (!route) return;
+          visit.setInterruptedHeld(false);
+          navigateTo(route);
         },
       },
     ],

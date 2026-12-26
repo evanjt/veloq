@@ -1,6 +1,8 @@
 import React from 'react';
 import { fireEvent, render, act, screen, renderHook, waitFor } from '@testing-library/react-native';
 import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
+import { useActivityLayoutEditor } from '@/features/activity/hooks/useActivityLayoutEditor';
+import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
 import type { ActivityInterval, ActivityStreams } from '@/types';
 import {
   FfiIntervalKind,
@@ -1107,6 +1109,22 @@ describe('ActivityChartsSection', () => {
 
         await act(async () => {
           fireEvent.press(await screen.findByTestId('activity-layout-hidden'));
+        });
+
+        expect(openLayoutSheet).toHaveBeenCalledWith(
+          expect.objectContaining({ screen: 'activity', blocks: LAYOUT })
+        );
+      });
+
+      vaultIt('opens the layout editor from the overflow menu with nothing hidden', async () => {
+        const { openLayoutSheet } = require('@/shared/app/layoutSheet');
+        openLayoutSheet.mockResolvedValue(false);
+        const { result } = renderHook(() =>
+          useActivityLayoutEditor({ configs: CHART_CONFIGS, onChanged: jest.fn() })
+        );
+
+        await act(async () => {
+          await result.current(LAYOUT);
         });
 
         expect(openLayoutSheet).toHaveBeenCalledWith(

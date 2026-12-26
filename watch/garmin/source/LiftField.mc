@@ -95,6 +95,8 @@ class LiftField extends WatchUi.DataField {
     var mStale as Boolean = true;
     // How many of the store's sections the follower has taken.
     var mFilled as Number = 0;
+    // The FIT sport of the activity now running, 2 for cycling and 1 for any other.
+    var mSport as Number = 1;
     // The follower's clock starts with the field, so its seconds stay small enough for a float.
     var mClockStart as Number = 0;
     // The follower's second of the last usable position, or null before one.
@@ -146,13 +148,14 @@ class LiftField extends WatchUi.DataField {
                 sub = profile.subSport;
             }
         }
+        var family = sport == 2 ? 2 : 1;
+        if (family != mSport) { mSport = family; mStale = true; }
         return takeRole(Lift.role(sport, sub));
     }
 
     function takeRole(role as Number) as Boolean {
         if (role == mRole) { return false; }
         mRole = role;
-        mHeartRate = 0;
         return true;
     }
 
@@ -224,8 +227,14 @@ class LiftField extends WatchUi.DataField {
                 sayHello();
             }
         } else if ("place".equals(kind)) {
+            var wasResting = mLift.resting;
             changed = mLift.takePlace(data);
             if (changed && mLift.resting) { mBuzzed = mLift.restEnd == 0 || mLift.restEnd <= now(); }
+            // A set ended on the phone starts the rest with one short buzz. A resend of the same
+            // place finds the rest already running and stays quiet.
+            if (changed && mLift.resting && !wasResting && mSections.buzzRest && Attention has :vibrate) {
+                Attention.vibrate([new Attention.VibeProfile(75, 200)]);
+            }
         }
         if (!refused && ("plan".equals(kind) || "place".equals(kind)) && data["id"] instanceof String) {
             mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
@@ -261,7 +270,7 @@ class LiftField extends WatchUi.DataField {
         }
         for (var n = 0; n < FILL_PER_TICK && mFilled < mSections.size(); n++) {
             if (System.getSystemStats().freeMemory < FILL_RESERVE_BYTES) { return; }
-            var section = mSections.load(mFilled);
+            var section = mSections.loadFor(mFilled, mSport);
             if (section != null) { mFollow.add(section); }
             mFilled++;
         }

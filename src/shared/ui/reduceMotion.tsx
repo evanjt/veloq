@@ -12,9 +12,11 @@
  * `Animated` anywhere else.
  */
 
-import { useSyncExternalStore } from 'react';
+import { useContext, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
+
+import { NavigationContext } from 'expo-router/react-navigation';
 
 import { motionPresets } from '@/theme/motion';
 
@@ -79,7 +81,12 @@ const NO_LAYOUT_MOTION = {} as const;
 export function useMotion<K extends keyof typeof motionPresets>(
   name: K
 ): (typeof motionPresets)[K] | typeof NO_LAYOUT_MOTION {
-  return useReduceMotion() ? NO_LAYOUT_MOTION : motionPresets[name];
+  const reduce = useReduceMotion();
+  // A view that mounts under a covering screen can have its fade lost and stay at
+  // opacity 0 while holding its space, so it arrives drawn. Read once, at mount.
+  const navigation = useContext(NavigationContext);
+  const [mountedBehind] = useState(() => navigation != null && !navigation.isFocused());
+  return reduce || mountedBehind ? NO_LAYOUT_MOTION : motionPresets[name];
 }
 
 /** The duration to animate over: none with reduce motion on. */

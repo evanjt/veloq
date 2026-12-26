@@ -16,7 +16,7 @@ import type { StatDetail } from '@/features/activity/components/stats/types';
 import type { WellnessData } from '@/types';
 import { formatPercent } from '@/shared/format';
 import { formatDuration, formatSpeed, formatRelativeDate } from '@/shared/format/format';
-import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
+import { FitnessDecouplingSection } from '@/features/fitness/components/sections/FitnessThresholdSections';
 import { useFitnessScreenData } from '@/features/fitness/hooks/useFitnessScreenData';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -516,6 +516,7 @@ const mockEngine = {
     runPaceTrend: { sampleCount: 0, history: [] },
     swimPaceTrend: { sampleCount: 0, history: [] },
     sportMix: { rides: 1, runs: 0, swims: 0 },
+    sportFamilies: ['Ride'],
     fitnessDays: 42,
     fatigueDays: 7,
     decouplingSources: mockSources,
@@ -525,18 +526,15 @@ const mockEngine = {
 };
 
 function FitnessDecouplingCard() {
-  const data = useFitnessScreenData({ timeRange: '1m', sportMode: 'Cycling', place: 'trends' });
+  const data = useFitnessScreenData({
+    timeRange: '1m',
+    sportMode: 'Cycling',
+    place: 'performance',
+  });
   return (
-    <FitnessTrendSections
+    <FitnessDecouplingSection
       sportMode="Cycling"
-      timeRange="1m"
-      powerZones={undefined}
-      hrZones={undefined}
       periodCoverage={data.periodCoverage}
-      eftpTrend={undefined}
-      eftpCoverage={data.eftpCoverage}
-      thresholdPace={undefined}
-      runLthr={undefined}
       decouplingSource={data.decouplingSource}
     />
   );

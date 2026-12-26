@@ -432,3 +432,50 @@ fn only_a_report_of_index_lines_is_repairable() {
     assert_eq!(some(&["Freelist: invalid page number 99"]), None);
     assert_eq!(some(&["ok"]), None);
 }
+
+#[test]
+fn one_slot_covers_every_start_and_the_row_reads_running_from_it() {
+    let _serial = serial_global_state();
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    assert!(!super::check_running(&path));
+
+    let held = super::claim_check(&path).expect("a free slot");
+    assert!(super::check_running(&path));
+    assert!(!super::start_now(&path), "Run now does not stack a check");
+    assert!(super::claim_check(&path).is_none());
+    drop(held);
+    assert!(!super::check_running(&path));
+
+    assert!(super::start_now(&path));
+    let checked = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        last_check(&Connection::open(&path).unwrap())
+            .unwrap()
+            .is_some()
+    });
+    assert!(checked, "Run now ran without the launch settle");
+    for _ in 0..100 {
+        if !super::check_running(&path) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!super::check_running(&path), "the slot is released");
+}
+
+#[test]
+fn a_check_that_cannot_run_is_owed_even_after_a_recent_clean_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    let conn = Connection::open(&path).unwrap();
+    run_check(&conn, &path).expect("the check ran");
+    assert!(!check_due(&conn, crate::persistence::attempts::now_ms()));
+
+    let missing = dir.path().join("gone.db").to_string_lossy().into_owned();
+    run_check(&conn, &missing);
+
+    assert!(check_due(&conn, crate::persistence::attempts::now_ms()));
+    run_check(&conn, &path).expect("the check ran");
+    assert!(!check_due(&conn, crate::persistence::attempts::now_ms()));
+}

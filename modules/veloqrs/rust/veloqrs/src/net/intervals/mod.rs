@@ -505,6 +505,15 @@ impl SourceWrites for IntervalsSession {
         endpoints::update_activity_rpe(&self.transport, upstream, rpe, dispatch).await
     }
 
+    async fn update_activity_paired(
+        &self,
+        upstream: &str,
+        event: i64,
+        dispatch: Dispatch,
+    ) -> Result<(), NetError> {
+        endpoints::update_activity_paired(&self.transport, upstream, event, dispatch).await
+    }
+
     async fn replace_activity_file(
         &self,
         upstream: &str,

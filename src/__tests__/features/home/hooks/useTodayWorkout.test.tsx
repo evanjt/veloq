@@ -194,6 +194,7 @@ describe('a line the athlete plans for today', () => {
       lines = [
         {
           id: 'l1',
+          activityIds: [],
           day: formatLocalDate(new Date()),
           name: 'Easy run',
           kind: FfiWeekPlanKind.Session,
@@ -270,6 +271,7 @@ describe('an answered workout and line on the banner', () => {
   function planLine(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     return {
       id: 'l1',
+      activityIds: [],
       week: today,
       day: today,
       sport: 'Run',
@@ -312,7 +314,7 @@ describe('an answered workout and line on the banner', () => {
 
   it('leaves out a plan line already recorded from', () => {
     weekLines = [
-      planLine({ id: 'done', recordedActivityId: 'i1' }),
+      planLine({ id: 'done', activityIds: ['i1'] }),
       planLine({ id: 'open', text: 'Hills' }),
     ];
     const { result } = renderHook(() => useTodayWorkout());

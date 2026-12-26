@@ -1357,8 +1357,7 @@ fn restore_parked(engine: &mut PersistentEngine, source: SourceKind) -> Result<(
                 "SELECT activity_id FROM activity_edits WHERE activity_id LIKE ?1
                  UNION SELECT activity_id FROM activity_labels WHERE activity_id LIKE ?1
                  UNION SELECT activity_id FROM exercise_set_corrections WHERE activity_id LIKE ?1
-                 UNION SELECT recorded_activity_id FROM week_plan_lines
-                       WHERE recorded_activity_id LIKE ?1",
+                 UNION SELECT activity_id FROM plan_pairs WHERE activity_id LIKE ?1",
             )
             .map_err(storage)?;
         let found = stmt
@@ -1489,13 +1488,13 @@ fn place_session(
 }
 
 /// Whether the athlete has work of their own on the activity: an edit, a
-/// label, a set correction or a week-plan line recording it.
+/// label, a set correction, or their word on which plan entry it answered.
 fn athlete_has_rows(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM activity_edits WHERE activity_id = ?1)
              OR EXISTS (SELECT 1 FROM activity_labels WHERE activity_id = ?1)
              OR EXISTS (SELECT 1 FROM exercise_set_corrections WHERE activity_id = ?1)
-             OR EXISTS (SELECT 1 FROM week_plan_lines WHERE recorded_activity_id = ?1)",
+             OR EXISTS (SELECT 1 FROM plan_pairs WHERE activity_id = ?1)",
         [id],
         |row| row.get(0),
     )

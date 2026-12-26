@@ -7,7 +7,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { navigateTo } from '@/shared/app/navigation';
 import { StalePRContent } from '@/features/insights/components/content/StalePRContent';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
-import { passesRecency } from '@/features/insights/lib/rules';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { stalePrCandidate, stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
 
@@ -197,7 +196,7 @@ describe('stalePr', () => {
         expect(insight.body).toBeUndefined();
       });
 
-      it('passes a fresh crossing of a record 370 days old through the recency gate', () => {
+      it('founds a fresh crossing of a record 370 days old on the visits behind it', () => {
         const now = Date.UTC(2026, 11, 22, 9, 0, 0);
         const lastDecember = {
           ...opportunity,
@@ -211,7 +210,6 @@ describe('stalePr', () => {
           now
         );
 
-        expect(passesRecency(insight, now).passed).toBe(true);
         expect(insight.meta!.repetitionCount).toBe(opportunity.traversalCount);
       });
     });

@@ -30,6 +30,7 @@ export {
   MAP_OVERLAY_RIGHT_INSET,
   RecordingMap,
   RecordingReturnPill,
+  WatchLiftOffer,
   RecordingTitle,
   ReviewMapHero,
   RpeSlider,
@@ -144,6 +145,7 @@ export {
   ACCURACY_REJECT_BOUNDS_M,
   AUTO_PAUSE_DURATION_BOUNDS_MS,
   AUTO_PAUSE_THRESHOLD_BOUNDS_KMH,
+  fineTuningChanged,
   initialiseRecordingPreferences,
   useRecordingPreferences,
 } from './stores/RecordingPreferencesStore';

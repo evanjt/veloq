@@ -463,6 +463,65 @@ fn a_rejected_key_stops_the_pass_without_moving_a_checkpoint() {
     assert!(store.ingested().is_empty());
 }
 
+/// Scenario: Garmin withdraws activity access from a connected key, so the
+/// activity list answers 403.
+///
+/// Expected behaviour: the pass halts as missing activity access, which the
+/// source row keeps as a refused credential and not as a network fault, and
+/// the report names it apart from an unreachable Garmin.
+#[test]
+fn a_403_on_the_activity_list_halts_as_no_activity_access() {
+    let garmin = Garmin::new();
+    garmin.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(403);
+    });
+    let store = MemoryStore::default();
+
+    let halted = run(&garmin, &store, day(2026, 10, 25), &never());
+
+    assert_eq!(halted, Err(Halt::NoActivityAccess));
+    assert_eq!(
+        Halt::NoActivityAccess.reason(),
+        Some(crate::net::sync::FfiSyncErrorReason::Unauthorized)
+    );
+    assert_eq!(
+        report(
+            &PullState::Stopped(Halt::NoActivityAccess),
+            &Progress {
+                stored: 0,
+                reached: None,
+                backfill_done: false,
+                given_up: 0
+            }
+        )
+        .halt,
+        Some(crate::FfiGarminHalt::NoActivityAccess)
+    );
+    assert_eq!(store.get(WATERMARK), None);
+}
+
+/// Scenario: one original answers 403 while the list is served.
+///
+/// Expected behaviour: the 403 on a download does not end the pass as missing
+/// activity access.
+#[test]
+fn a_403_on_a_download_is_not_missing_activity_access() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-10-18", "2026-10-25", &[31]);
+    garmin.lists_history(&[]);
+    garmin.server.mock(|when, then| {
+        when.method(GET).path("/download-service/files/activity/31");
+        then.status(403);
+    });
+    garmin.lists_nothing_else();
+    let store = MemoryStore::default();
+
+    let ended = run(&garmin, &store, day(2026, 10, 25), &never());
+
+    assert_ne!(ended, Err(Halt::NoActivityAccess));
+}
+
 /// Scenario: the first pass of a new connection halts as unreachable before
 /// its window lists, and the next pass comes five days later with three rides
 /// in the days that window would have covered.
@@ -2124,4 +2183,53 @@ fn one_failing_wellness_kind_keeps_the_others() {
         None,
         "the owed days stay owed"
     );
+}
+
+/// Scenario: a pull's run passed over rides the library already held.
+///
+/// Expected behaviour: the run's record counts each as skipped, once, and
+/// says how many rides are still owed to a later pass.
+#[test]
+fn held_rides_count_as_skipped_on_the_pulls_run() {
+    use crate::persistence::PersistentEngine;
+    use crate::persistence::job_runs::{BackgroundJob, job_run_history_of, job_run_items};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let progress = Progress {
+        stored: 0,
+        reached: None,
+        backfill_done: false,
+        given_up: 0,
+    };
+    record_pull_run(
+        &engine.db,
+        &PullRun {
+            started_at: 1_000,
+            before: progress.clone(),
+            after: progress,
+            end: Ok(()),
+            held: vec![11, 12, 12, 13],
+            left: 2,
+        },
+    );
+    let entry = job_run_history_of(&engine.db, BackgroundJob::GarminPull, 1)
+        .unwrap()
+        .remove(0);
+    assert_eq!(entry.left, Some(2));
+    let items = job_run_items(&engine.db, entry.id.0).unwrap().unwrap();
+    assert_eq!(items.skipped, 3);
+}
+
+/// Scenario: a full pass lists a ride the library already holds complete.
+///
+/// Expected behaviour: the ride is noted for the run's skipped count.
+#[test]
+fn a_full_pass_notes_the_rides_it_found_held() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[7_000_001]);
+    let store = MemoryStore::with_backfill_done();
+    store.held.lock().unwrap().insert(7_000_001);
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert!(HELD_THIS_RUN.lock_recover().contains(&7_000_001));
 }

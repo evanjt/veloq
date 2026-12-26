@@ -25,11 +25,13 @@ import { RecordScope, type FfiSeal, type FfiUnplacedRecord, settings } from 'vel
 import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
-import { thisDeviceName, thisInstallId } from '@/features/settings/lib/backup/backupEntryLabel';
+import { thisWriter } from '@/features/settings/lib/backup/backupEntryLabel';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
+  forgetRetiredSeals,
   readBackupSeal,
   readHeldBackupKeyId,
+  readRetiredSeal,
   SEAL_WITHHELD,
 } from '@/features/settings/lib/backup/backupSeal';
 import { findPackOffer, runPackRestore } from '@/features/settings/lib/backup/packRestore';
@@ -335,18 +337,75 @@ const WAITING_ON_RECOVERY_KEY: BackupRunResult = {
  * joins the first instead.
  *
  * Back Up Now is the exception. A run that was not forced may reach only the
- * owed carriers, or none, so a forced call that meets one waits for it and
- * then runs its own. Forced calls arriving meanwhile share that one follow-up,
+ * owed carriers, or none, and a forced one started under another key or install
+ * writes nothing, so a forced call that meets either waits for it and then runs
+ * its own. Forced calls arriving meanwhile share that one follow-up,
  * and so does any trigger, since the follow-up reaches every carrier.
  */
-let inFlight: { run: Promise<BackupRunResult>; forced: boolean } | null = null;
+let inFlight: {
+  run: Promise<BackupRunResult>;
+  forced: boolean;
+  key: string | null;
+  install: unknown;
+} | null = null;
 let forcedFollowUp: Promise<BackupRunResult> | null = null;
+const runningListeners = new Set<(running: boolean) => void>();
+
+/** Whether a backup is going, from any trigger, including a follow-up waiting its turn. */
+export function isBackupRunning(): boolean {
+  return inFlight !== null || forcedFollowUp !== null;
+}
+
+/**
+ * Calls the listener with whether a backup is going each time one starts or ends, so a screen
+ * that opens mid-run follows it to its end whichever trigger started it.
+ */
+export function subscribeBackupRunning(listener: (running: boolean) => void): () => void {
+  runningListeners.add(listener);
+  return () => {
+    runningListeners.delete(listener);
+  };
+}
+
+function publishRunning(): void {
+  const running = isBackupRunning();
+  for (const listener of runningListeners) listener(running);
+}
+
+// The athlete's stop for the whole run: checked between destinations and before a queued run.
+let runStopRequested = false;
+
+/**
+ * Ask the backup run going, or the forced run queued behind it, to stop. The destination in hand
+ * finishes its upload and the rest stay owed. Answers whether a run was there to stop.
+ */
+export function requestBackupRunStop(): boolean {
+  if (!inFlight && !forcedFollowUp) return false;
+  runStopRequested = true;
+  return true;
+}
+
+/** The key and install a run starts under, read before it first awaits. */
+function runScope(): { key: string | null; install: unknown } {
+  let install: unknown = null;
+  try {
+    install = settings.engineInstall();
+  } catch {
+    // An install that cannot be read matches nothing, so a forced call queues.
+    install = {};
+  }
+  return { key: readHeldBackupKeyId(), install };
+}
 
 function startRun(force: boolean): Promise<BackupRunResult> {
+  runStopRequested = false;
+  const scope = runScope();
   const run = runBackupOnce(force).finally(() => {
     inFlight = null;
+    publishRunning();
   });
-  inFlight = { run, forced: force };
+  inFlight = { run, forced: force, ...scope };
+  publishRunning();
   return run;
 }
 
@@ -357,13 +416,25 @@ function startRun(force: boolean): Promise<BackupRunResult> {
 export async function performBackup(force = false): Promise<BackupRunResult> {
   if (forcedFollowUp) return forcedFollowUp;
   if (!inFlight) return startRun(force);
-  if (!force || inFlight.forced) return inFlight.run;
+  if (!force) return inFlight.run;
+  // A run that started under another key or install ends with nothing written, so a forced call
+  // joins only one under the present key and install.
+  const now = runScope();
+  if (inFlight.forced && inFlight.key === now.key && inFlight.install === now.install) {
+    return inFlight.run;
+  }
   // The run in flight has cleared its slot by the time this continues, so the
   // follow-up never asks Rust for a second archive beside it.
   const follow = inFlight.run
     .catch(() => undefined)
     .then(() => {
       forcedFollowUp = null;
+      if (runStopRequested) {
+        runStopRequested = false;
+        // No run follows, so a screen following this one hears that it ended.
+        publishRunning();
+        return NOTHING_WRITTEN;
+      }
       return startRun(true);
     });
   forcedFollowUp = follow;
@@ -440,6 +511,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         'The record on this phone belongs to another library and has not been answered, so nothing is written'
       );
     }
+    const writer = thisWriter();
     // The engine seals the record, and the sealed file takes the `.sealed` name
     // and removes the plain zip, so every carrier is handed the sealed file.
     await inBackupSlot(() =>
@@ -449,7 +521,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
             plainPath(recordPath),
             RecordScope.Automatic,
             seal,
-            thisDeviceName()
+            writer
           )
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
@@ -467,8 +539,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     // The record is on the phone and sealed, so the phone is stamped and its failure forgotten.
     destinationSent(DEVICE_FAILURE_ID);
 
-    const deviceName = thisDeviceName();
-    const installId = thisInstallId();
+    const { deviceName, installId } = writer;
     const entry: Omit<BackupEntry, 'id'> = {
       timestamp,
       sizeBytes: 'size' in fileInfo ? fileInfo.size || 0 : 0,
@@ -504,6 +575,15 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       // An owed carrier this run does not reach is waiting on the athlete.
       if (targets !== 'all' && !targets.has(carrier.id)) continue;
       if (libraryMoved()) return { wroteZip: false, carriers: {} };
+      if (runStopRequested) {
+        stopped = true;
+        // A destination the stop kept from its copy is owed it.
+        if (carrier.takes(scopes)) {
+          skipDestination(carrier.id, true, force);
+          anyOwedPassing = true;
+        }
+        continue;
+      }
       // A carrier that may not hold these scopes is left out, and nothing is owed to it.
       await settleCarrier(carrier);
       if (!carrier.takes(scopes)) {
@@ -852,6 +932,8 @@ function retirementDeps(
     engine,
     readPlatformKey: (keyId) => platformKey.readPlatformKey(keyId),
     removePlatformKey: (keyId) => platformKey.removePlatformKey(keyId),
+    readRetiredSeal,
+    forgetRetiredSeals,
     retargeted: (id) => destinationRetargeted(id as BackupDestination),
     scopes,
   };
@@ -1068,6 +1150,15 @@ export async function onBackupCarrierSignedIn(carrierId: string): Promise<Backup
   if (!getOwedCarriers().includes(carrierId) && !carriersOwedObjects().includes(carrierId)) {
     return NOTHING_WRITTEN;
   }
+  return performBackup();
+}
+
+/**
+ * The athlete asked to send the copies owed again from the Backup job's page. Only the
+ * destinations still owed are tried, so one that took its copy is not sent another.
+ */
+export async function sendOwedAgain(): Promise<BackupRunResult> {
+  forgetBackupAttempt();
   return performBackup();
 }
 

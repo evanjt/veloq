@@ -116,6 +116,7 @@ fn run_worker(incremental: bool) {
             reach: &reach,
         },
         ApplyOn::Caller,
+        &crate::persistence::job_runs::RunKey::mint(),
     );
     assert_eq!(save, GroupSave::Committed);
     let route = committed

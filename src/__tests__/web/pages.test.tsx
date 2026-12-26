@@ -16,7 +16,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import type { PageProps } from '../../../web/connect/pages/types';
 import { StrengthPage } from '../../../web/connect/pages/Strength';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
-import { TextField } from '../../../web/connect/ui';
 import {
   blankDraft,
   movedTo,
@@ -63,7 +62,7 @@ import {
 } from '../../../web/connect/workoutBuilder';
 import { saveBytes, saveText } from '../../../web/connect/download';
 import { mostWorkedMuscle } from '../../../web/connect/strengthView';
-import { Button, LinkButton, Menu, ToastProvider } from '../../../web/connect/ui';
+import { Button, LinkButton, Menu, TextField, ToastProvider } from '../../../web/connect/ui';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 import { fakePhone } from '../__shared__/connectPhone';
 import { BodyFigure } from '../../../web/connect/BodyFigure';

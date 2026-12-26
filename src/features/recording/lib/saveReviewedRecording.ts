@@ -226,8 +226,9 @@ export async function saveReviewedRecording(
   try {
     let policy = effects.uploadPolicy();
     // The first ride saved to a library that can upload asks where recordings go, and the
-    // answer governs this ride as well. A library with nowhere to send a ride is never asked.
-    if (!policy.staysOnDevice && !effects.autoUploadAsked()) {
+    // answer governs this ride as well. A library with nowhere to send a ride is never asked,
+    // nor is a ride recorded past the missing scope, which cannot upload whatever the answer.
+    if (!policy.staysOnDevice && !policy.withoutScope && !effects.autoUploadAsked()) {
       const enabled = await effects.askAutoUpload();
       const stored = await effects.setAutoUpload(enabled);
       if (!stillCurrent()) return;

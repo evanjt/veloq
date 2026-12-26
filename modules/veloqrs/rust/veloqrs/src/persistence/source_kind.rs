@@ -39,14 +39,15 @@ impl SourceKind {
         SourceKind::AppleHealth,
     ];
 
-    /// The kinds an athlete connects by hand, in the order they are offered. A
-    /// recorded ride connects this phone by itself.
+    /// The kinds an athlete connects by hand, in the order they are offered: the
+    /// health store the phone has comes before Garmin and files. A recorded ride
+    /// connects this phone by itself.
     pub(crate) const ADDABLE: [SourceKind; 5] = [
         SourceKind::Intervals,
-        SourceKind::Garmin,
-        SourceKind::Files,
         SourceKind::HealthConnect,
         SourceKind::AppleHealth,
+        SourceKind::Garmin,
+        SourceKind::Files,
     ];
 
     /// The i18next key of the kind's name in the app's bundles.

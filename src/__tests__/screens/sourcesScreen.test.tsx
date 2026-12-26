@@ -1029,6 +1029,16 @@ describe('the add-a-source sheet', () => {
     expect(order).toEqual(['source-add-intervals-key', 'source-add-intervals']);
   });
 
+  vaultIt('puts the API key choice after every other kind for a fresh library', () => {
+    library = [];
+    removed = [];
+    render(<AddSourceSheet />);
+
+    const order = screen.getAllByTestId(/^source-add-/).map((row) => row.props.testID);
+    expect(order[0]).toBe('source-add-intervals');
+    expect(order.at(-1)).toBe('source-add-intervals-key');
+  });
+
   it('closes once the source it was asked for is connected', () => {
     library = [library[1]!];
     const view = render(<AddSourceSheet />);

@@ -64,6 +64,8 @@ pub struct FfiActivityDetailData {
     /// Whether the FIT export has something to write for this activity: timed samples,
     /// with or without a track, or strength sets.
     pub has_samples: bool,
+    /// Whether the stored track has no times, so the FIT export waits for them to download.
+    pub track_without_times: bool,
     /// Where the FIT file comes from: the kept original or a rebuilt file. `None` when the
     /// export hands out no file.
     pub fit_source: Option<crate::persistence::export::FitSource>,

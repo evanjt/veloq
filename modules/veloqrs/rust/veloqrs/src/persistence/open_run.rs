@@ -100,28 +100,48 @@ pub fn schema_version(db_path: &str) -> Option<u32> {
     if std::fs::metadata(wal).map_or(true, |meta| meta.len() == 0) {
         return Some(header);
     }
-    let through_the_log = rusqlite::Connection::open_with_flags(
+    let through_the_log = probe(db_path)
+        .and_then(|conn| conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)));
+    Some(through_the_log.unwrap_or(header))
+}
+
+/// Open the existing file for a read that must leave its log alone. The probe
+/// is often the last connection: closing it would checkpoint and delete the log.
+fn probe(db_path: &str) -> rusqlite::Result<rusqlite::Connection> {
+    let conn = rusqlite::Connection::open_with_flags(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .and_then(|conn| {
-        // The probe is often the last connection: closing it would checkpoint and delete the log.
-        conn.set_db_config(
-            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
-            true,
-        )?;
-        conn.busy_timeout(std::time::Duration::from_millis(250))?;
-        conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
-    });
-    Some(through_the_log.unwrap_or(header))
+    )?;
+    conn.set_db_config(
+        rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+        true,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_millis(250))?;
+    Ok(conn)
+}
+
+/// The version the `schema_info` record says the file was last migrated to,
+/// or nothing when the file has no such record.
+fn stamped_schema_version(db_path: &str) -> Option<u32> {
+    let conn = probe(db_path).ok()?;
+    crate::persistence::schema_info::get_integer(&conn, "schema_version")
+        .ok()
+        .flatten()
+        .and_then(|version| u32::try_from(version).ok())
 }
 
 /// Whether opening `db_path` has an upgrade to run. A file that is absent or
 /// empty is a fresh library and opens in the time a new one always does.
+///
+/// A kill between the migrations and the stamp leaves `user_version` current
+/// while `schema_info` is still behind. The copy that upgrade wrote beside the
+/// file is the sign it ran, so from there the stamp decides.
 pub fn upgrade_pending(db_path: &str) -> bool {
-    schema_version(db_path).is_some_and(|version| {
-        version > 0 && version < super::schema::SUPPORTED_SCHEMA_VERSION as u32
-    })
+    let behind =
+        |version: u32| version > 0 && version < super::schema::SUPPORTED_SCHEMA_VERSION as u32;
+    schema_version(db_path).is_some_and(behind)
+        || (super::pre_upgrade_copy::beside(db_path)
+            && stamped_schema_version(db_path).is_some_and(behind))
 }
 
 /// Open the file and say how that ended. The owner reopen flag is set: this is
@@ -266,5 +286,29 @@ mod tests {
         let db_path = path.to_str().unwrap();
         assert_eq!(schema_version(db_path), Some(12));
         assert_eq!(schema_version("/nonexistent/routes.db"), None);
+    }
+
+    #[test]
+    fn a_killed_upgrade_with_its_copy_beside_owes_the_stamp() {
+        let current = super::super::schema::SUPPORTED_SCHEMA_VERSION as u32;
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("routes.db");
+        {
+            // The migrations committed and the kill came before the stamp was written.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&format!(
+                "CREATE TABLE schema_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO schema_info (key, value) VALUES ('schema_version', '{}');",
+                current - 1
+            ))
+            .unwrap();
+            conn.pragma_update(None, "user_version", current).unwrap();
+        }
+        let db_path = path.to_str().unwrap();
+        assert!(!upgrade_pending(db_path));
+
+        let copy = format!("{db_path}.pre-upgrade-{}", current - 1);
+        std::fs::write(&copy, b"").unwrap();
+        assert!(upgrade_pending(db_path));
     }
 }

@@ -410,4 +410,18 @@ impl SourceWrites for RecordingSource {
         );
         Ok(())
     }
+
+    async fn update_activity_paired(
+        &self,
+        upstream: &str,
+        event: i64,
+        dispatch: Dispatch,
+    ) -> Result<(), NetError> {
+        self.note(
+            "update_activity_paired",
+            &[upstream, &event.to_string()],
+            dispatch,
+        );
+        Ok(())
+    }
 }

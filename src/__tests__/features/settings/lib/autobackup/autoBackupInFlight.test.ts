@@ -1,6 +1,7 @@
 // Mock split: expo-modules-core is replaced with a native-module override here, and a file that also holds the other auto-backup cases changes what their runs read from it.
 import {
   performBackup,
+  requestBackupRunStop,
   onSyncComplete,
   onAppBackground,
   type BackupBackend,
@@ -26,7 +27,11 @@ import {
 } from '@/features/settings/lib/autobackup/backends/folderBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { SEALED_KEY_ID, sealedRecordSeal } from '@/__tests__/__shared__/sealedRecord';
-import { setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
+import {
+  setBackupSealSource,
+  setHeldBackupKeyIdSource,
+} from '@/features/settings/lib/backup/backupSeal';
+import { thisInstallId } from '@/features/settings/lib/backup/backupEntryLabel';
 import { NET_DEADLINE_MS } from '@/shared/net/fetchWithDeadline';
 import {
   getGoogleDriveAccount,
@@ -808,6 +813,23 @@ describe('autoBackupInFlight', () => {
         expect(b).toBe(a);
       });
 
+      it('runs no queued forced backup after a stop asked while the record uploads', async () => {
+        const first = performBackup();
+        await untilUploading();
+        const queued = performBackup(true);
+
+        expect(requestBackupRunStop()).toBe(true);
+        releaseUpload?.();
+        await Promise.all([first, queued]);
+
+        expect(mockStartBackup).toHaveBeenCalledTimes(1);
+        expect(upload).toHaveBeenCalledTimes(1);
+      });
+
+      it('answers that nothing is running to stop when no backup is going', () => {
+        expect(requestBackupRunStop()).toBe(false);
+      });
+
       it("hands the second caller the first one's answer, not a refusal", async () => {
         const first = performBackup();
         await untilUploading();
@@ -842,6 +864,27 @@ describe('autoBackupInFlight', () => {
         await new Promise((resolve) => setImmediate(resolve));
 
         expect(mockStartBackup).toHaveBeenCalledTimes(1);
+      });
+
+      it('queues a forced backup asked for after the recovery key changed during a forced run', async () => {
+        let held = 'aa11';
+        setHeldBackupKeyIdSource(() => held);
+        try {
+          const first = performBackup(true);
+          await untilUploading();
+          held = 'bb22';
+          const second = performBackup(true);
+
+          releaseUpload?.();
+          await first;
+          await untilUploading(2);
+          releaseUpload?.();
+          await second;
+
+          expect(mockStartBackup).toHaveBeenCalledTimes(2);
+        } finally {
+          setHeldBackupKeyIdSource(null);
+        }
       });
 
       it('releases the guard when the backup throws, so the next one is not stuck', async () => {
@@ -1529,7 +1572,7 @@ describe('googleDriveBackupCarrier', () => {
         parents: ['appDataFolder'],
         createdTime: new Date(2020, 0, 2).toISOString(),
         bytes: MOCK_ZIP_BYTESGoogleDriveBackupCarrier,
-        appProperties: { deviceName: 'Pixel Tablet' },
+        appProperties: { deviceName: 'Pixel Tablet', installId: 'b2c3d4e5f6a7' },
       });
       mockDrive.files.set('bare', {
         name: 'veloq-backup-2020-01-01-030405.sealed',
@@ -1543,6 +1586,10 @@ describe('googleDriveBackupCarrier', () => {
       expect(byId.get('veloq-backup-2020-01-02-030405.sealed')).toBe('Pixel Tablet');
       expect(byId.get('veloq-backup-2020-01-01-030405.sealed')).toBeUndefined();
       expect([...byId.values()]).toContain('Pixel 8');
+      const ids = new Map(entries.map((e) => [e.id, e.installId]));
+      expect(ids.get('veloq-backup-2020-01-02-030405.sealed')).toBe('b2c3d4e5f6a7');
+      expect(ids.get('veloq-backup-2020-01-01-030405.sealed')).toBeUndefined();
+      expect(entries.find((e) => e.deviceName === 'Pixel 8')?.installId).toBe(thisInstallId());
     });
 
     it('holds the account the sign-in chose, for the row label', () => {

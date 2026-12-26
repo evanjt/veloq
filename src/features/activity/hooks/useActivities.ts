@@ -181,8 +181,13 @@ export function useInfiniteActivities() {
     return query.data.pages.flat();
   }, [query.data]);
 
+  // A query held back for the date span is not loading to TanStack, but the feed
+  // has not read its first page, so the splash and the empty state must wait.
+  const waitingForSpan = isAuthenticated && boundsPending;
+
   return {
     ...query,
+    isLoading: query.isLoading || waitingForSpan,
     allActivities,
   };
 }

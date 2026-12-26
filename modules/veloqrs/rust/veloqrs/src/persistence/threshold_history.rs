@@ -270,6 +270,12 @@ pub(crate) fn threshold_history(
         eftp: eftp_window(conn, window, today),
         threshold_paces: pace_readings(conn, window),
         activity_coverage,
+        complete_from: crate::persistence::activities::pooled::period_complete_from(
+            conn,
+            window.start().max(0),
+            window.end(),
+        )
+        .map(|day| day.format("%Y-%m-%d").to_string()),
     }
 }
 
@@ -571,5 +577,76 @@ mod tests {
             ]
         );
         assert!(!history.threshold_paces[0].pace.metric_text.is_empty());
+    }
+
+    fn owed_row(engine: &PersistentEngine, id: &str, local: &str) {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local, icu_sync_date) VALUES ('i1', ?1, ?2, 'v1')",
+                rusqlite::params![id, local],
+            )
+            .expect("owed row");
+    }
+
+    /// Scenario: a census library with owed rows on 3 and 10 March, read over all of March.
+    ///
+    /// Expected behaviour: the list is complete from the day after the newest owed row, and a
+    /// window with no owed row names no day.
+    #[test]
+    fn a_census_window_is_complete_from_the_day_after_its_newest_owed_row() {
+        let _serial = crate::test_globals::serial_global_state();
+        let engine = open();
+        engine.sign_in_for_test("i1").expect("athlete");
+        owed_row(&engine, "x", "2026-03-03T07:00:00");
+        owed_row(&engine, "y", "2026-03-10T07:00:00");
+        let march = read(&engine, Some("2026-03-01"), Some("2026-03-31"));
+        assert_eq!(march.complete_from.as_deref(), Some("2026-03-11"));
+        let april = read(&engine, Some("2026-04-01"), Some("2026-04-30"));
+        assert_eq!(april.complete_from, None);
+    }
+
+    /// Scenario: a library with no remote source holding one ride.
+    ///
+    /// Expected behaviour: nothing is owed, so no day is named.
+    #[test]
+    fn a_library_with_no_remote_source_names_no_complete_day() {
+        let mut engine = open();
+        ride(&mut engine, "a", "2026-01-05", 200);
+        assert_eq!(read(&engine, None, None).complete_from, None);
+    }
+
+    /// Scenario: a Garmin library whose backfill cursor sits on 10 December.
+    ///
+    /// Expected behaviour: the list is complete from the cursor, and from nowhere once the
+    /// backfill is done.
+    #[test]
+    fn a_garmin_window_is_complete_from_its_backfill_cursor() {
+        let engine = open();
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Garmin,
+            Some(crate::persistence::library_sources::FfiSourceScheme::PersonalKey),
+            None,
+            1,
+        )
+        .expect("the Garmin source");
+        let set = |key: &str, value: &str| {
+            crate::persistence::library_sources::cursor_set(
+                &engine.db,
+                crate::persistence::library_sources::FfiSourceKind::Garmin,
+                key,
+                value,
+                1,
+            )
+            .expect("the checkpoint");
+        };
+        set(crate::net::garmin::pull::CURSOR, "2026-12-10");
+        let history = read(&engine, Some("2026-12-01"), Some("2026-12-31"));
+        assert_eq!(history.complete_from.as_deref(), Some("2026-12-10"));
+        let later = read(&engine, Some("2026-12-14"), Some("2026-12-31"));
+        assert_eq!(later.complete_from, None);
+        set(crate::net::garmin::pull::BACKFILL_DONE, "1");
+        assert_eq!(read(&engine, Some("2026-12-01"), None).complete_from, None);
     }
 }

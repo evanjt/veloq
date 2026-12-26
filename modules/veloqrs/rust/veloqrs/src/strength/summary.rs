@@ -22,11 +22,30 @@ fn plain(value: f64) -> String {
     }
 }
 
+/// Whether an exercise's sets take a weight: its equipment is not bodyweight, or a set
+/// carries a weight above zero. A bodyweight exercise's stored 0 kg is not a weight.
+pub(crate) fn exercise_weighted(exercise: &SessionExercise) -> bool {
+    let loaded = exercise
+        .exercise_name
+        .and_then(|name| catalogue::lookup(exercise.exercise_category, name))
+        .is_some_and(|e| e.equipment != catalogue::Equipment::Bodyweight);
+    loaded
+        || exercise
+            .sets
+            .iter()
+            .any(|set| set.weight_kg.is_some_and(|kg| kg > 0.0))
+}
+
+/// The weight a set shows: none on an exercise that takes no weight.
+fn shown_weight(set: &SessionSet, weighted: bool) -> Option<f64> {
+    set.weight_kg.filter(|_| weighted)
+}
+
 /// One set as written in a line: reps, then `× weight` when it has one, or the
 /// hold's seconds when it has no reps.
-fn set_text(set: &SessionSet, unit: WeightUnit) -> String {
+fn set_text(set: &SessionSet, weighted: bool, unit: WeightUnit) -> String {
     let shown = |kg: f64| plain(display_weight(kg, unit));
-    match (set.reps, set.weight_kg, set.duration_secs) {
+    match (set.reps, shown_weight(set, weighted), set.duration_secs) {
         (Some(reps), Some(kg), _) => format!("{reps} × {}", shown(kg)),
         (Some(reps), None, _) => reps.to_string(),
         (None, _, Some(secs)) => format!("{} s", plain(secs)),
@@ -44,10 +63,10 @@ fn unit_word(unit: WeightUnit) -> &'static str {
 }
 
 /// One set on its own, with the unit when it shows a weight: `8 × 31 kg`.
-pub(crate) fn set_text_with_unit(set: &SessionSet, unit: WeightUnit) -> String {
-    let text = set_text(set, unit);
+pub(crate) fn set_text_with_unit(set: &SessionSet, weighted: bool, unit: WeightUnit) -> String {
+    let text = set_text(set, weighted, unit);
     let shows_weight = matches!(
-        (set.reps, set.weight_kg, set.duration_secs),
+        (set.reps, shown_weight(set, weighted), set.duration_secs),
         (Some(_), Some(_), _) | (None, Some(_), None)
     );
     if shows_weight {
@@ -67,15 +86,16 @@ fn exercise_line(exercise: &SessionExercise, unit: WeightUnit) -> Option<String>
         .exercise_name
         .and_then(|name| catalogue::display_name(exercise.exercise_category, name))
         .unwrap_or_else(|| "Exercise".to_string());
+    let weighted = exercise_weighted(exercise);
     let suffix = if sets
         .iter()
-        .any(|s| s.weight_kg.is_some() && s.reps.is_some())
+        .any(|s| shown_weight(s, weighted).is_some() && s.reps.is_some())
     {
         format!(" {}", unit_word(unit))
     } else {
         String::new()
     };
-    let texts: Vec<String> = sets.into_iter().map(|s| set_text(s, unit)).collect();
+    let texts: Vec<String> = sets.into_iter().map(|s| set_text(s, weighted, unit)).collect();
     Some(format!("{name}: {}{suffix}", texts.join(", ")))
 }
 
@@ -267,5 +287,52 @@ mod tests {
         )
         .unwrap();
         assert_eq!(text, "Barbell Bench Press: ?, ?, ?");
+    }
+
+    #[test]
+    fn a_bodyweight_set_reads_as_reps_and_added_weight_keeps_its_weight() {
+        let unit = WeightUnit::Kilogram;
+        let at = |kg: f64| SessionSet {
+            reps: Some(10),
+            weight_kg: Some(kg),
+            done: true,
+            ..SessionSet::default()
+        };
+        let table = [
+            ("barbell_bench_press", vec![at(60.0)], "10 × 60 kg"),
+            ("barbell_bench_press", vec![at(0.0)], "10 × 0 kg"),
+            ("push_up", vec![at(0.0)], "10"),
+            ("push_up", vec![at(5.0)], "10 × 5 kg"),
+        ];
+        for (key, sets, expected) in table {
+            let exercise = exercise_named(key, sets);
+            let weighted = exercise_weighted(&exercise);
+            assert_eq!(
+                set_text_with_unit(&exercise.sets[0], weighted, unit),
+                expected,
+                "{key}"
+            );
+        }
+        let held = exercise_named(
+            "plank",
+            vec![SessionSet {
+                duration_secs: Some(30.0),
+                weight_kg: Some(0.0),
+                done: true,
+                ..SessionSet::default()
+            }],
+        );
+        assert_eq!(
+            set_text_with_unit(&held.sets[0], exercise_weighted(&held), unit),
+            "30 s"
+        );
+        let line = description(
+            &session(vec![exercise_named("push_up", vec![at(0.0), at(0.0)])]),
+            true,
+            None,
+            unit,
+        )
+        .unwrap();
+        assert!(!line.contains("kg"), "{line}");
     }
 }

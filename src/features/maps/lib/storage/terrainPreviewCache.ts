@@ -564,6 +564,20 @@ export async function saveTerrainPreview(
 }
 
 /**
+ * The activity a preview key was made for. Styles hold no underscore and an
+ * activity id may, so the key is read from its tail.
+ */
+export function activityIdOfPreviewKey(key: string): string {
+  return key.replace(/_[^_]+(?:_3d(?:_flat)?)?$/, '');
+}
+
+/** Every activity a picture is held for, once the index is built. */
+export async function heldPreviewActivityIds(): Promise<string[]> {
+  if (!initialised) await initTerrainPreviewCache();
+  return [...new Set(cachedKeys.map(activityIdOfPreviewKey))];
+}
+
+/**
  * Delete every cached snapshot for one activity, both renders and all styles.
  * Used when the camera override changes to force regeneration.
  *

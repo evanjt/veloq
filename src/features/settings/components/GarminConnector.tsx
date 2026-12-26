@@ -207,10 +207,12 @@ export function GarminConnector() {
       ? STATUS_KEY[status]
       : null;
   const permissionFailure = upgradeError;
+  // More options holds only what is behind it: the experiment, a failed permission or an offered key.
+  const hasMoreOptions = garminUpdateOn || permissionFailure !== null || offersApiKey;
 
   return (
     <SettingsCard>
-      {intervalsConnected ? (
+      {intervalsConnected && !connected ? (
         <>
           <View style={styles.content}>
             <Text style={[styles.text, secondary]}>{t('garmin.intro')}</Text>
@@ -244,7 +246,9 @@ export function GarminConnector() {
           <RowDivider />
           <SwitchRow
             title={t('garmin.feedTitle')}
-            description={t('garmin.feedHint')}
+            description={
+              intervalsConnected ? t('garmin.feedHintIntervals') : t('garmin.feedHint')
+            }
             value={feedOn}
             onValueChange={(value) => void changeFeed(value)}
             testID="garmin-feed-switch"
@@ -286,19 +290,23 @@ export function GarminConnector() {
                   ) : null}
                 </>
               ) : null}
-              <RowDivider />
-              <View style={styles.content}>
-                <Button
-                  label={t('garmin.moreOptions')}
-                  variant="ghost"
-                  onPress={() => setShowMore((open) => !open)}
-                  expanded={showMore}
-                  testID="garmin-more-options"
-                />
-              </View>
+              {hasMoreOptions ? (
+                <>
+                  <RowDivider />
+                  <View style={styles.content}>
+                    <Button
+                      label={t('garmin.moreOptions')}
+                      variant="ghost"
+                      onPress={() => setShowMore((open) => !open)}
+                      expanded={showMore}
+                      testID="garmin-more-options"
+                    />
+                  </View>
+                </>
+              ) : null}
             </>
           ) : null}
-          {showMore && intervalsConnected ? (
+          {showMore && intervalsConnected && hasMoreOptions ? (
             <>
               {garminUpdateOn ? (
                 <SwitchRow

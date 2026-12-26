@@ -32,6 +32,7 @@ export function activityExportItems(props: {
     | {
         hasGpsTrack: boolean;
         hasSamples: boolean;
+        trackWithoutTimes?: boolean;
         fitSource?: FitSource | null;
         fitKeptFrom?: FfiSourceKind | null;
       }

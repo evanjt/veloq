@@ -522,6 +522,18 @@ impl PersistentEngine {
         )
     }
 
+    /// Whether the series of `activity_id` are refused upstream with a 403 or
+    /// the activity is held back, so asking for them again cannot help.
+    fn streams_withheld(&self, activity_id: &str) -> SqlResult<bool> {
+        self.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM activity_stream_backfill
+                             WHERE activity_id = ?1 AND withheld = 1)
+                 OR EXISTS (SELECT 1 FROM activity_held_back WHERE activity_id = ?1)",
+            params![activity_id],
+            |r| r.get(0),
+        )
+    }
+
     /// What one activity still lacks, read the way
     /// [`Self::newest_activities_owing_bodies`] reads it, or `None` when it
     /// lacks nothing or has no metrics row.
@@ -578,7 +590,8 @@ impl PersistentEngine {
             .collect::<SqlResult<Vec<_>>>()?;
         let mut owed = Vec::new();
         for (activity_id, detail, intervals, sport_type, cached_gps) in rows {
-            let streams = self.read_stream_body(&activity_id, stream_types)?.is_none();
+            let streams = self.read_stream_body(&activity_id, stream_types)?.is_none()
+                && !self.streams_withheld(&activity_id)?;
             let track = cached_gps && !streams;
             if detail || streams || intervals || track {
                 owed.push(BodiesOwed {

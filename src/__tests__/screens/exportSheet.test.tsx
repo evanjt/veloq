@@ -189,6 +189,22 @@ describe('the export sheet', () => {
     expect(mockExports.exportFit).not.toHaveBeenCalled();
   });
 
+  it('turns FIT off with the times reason for a track with no stored times', async () => {
+    mockInput = {
+      subject: 'activity',
+      id: 'a5',
+      hasTrack: true,
+      hasSamples: false,
+      hasSets: false,
+      trackWithoutTimes: true,
+    };
+    const view = await render(<ExportSheet />);
+
+    expect(view.getByText('export.noTimes')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('export-sheet-fit'));
+    expect(mockExports.exportFit).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['json', 'sessionJson'],
     ['csv', 'sessionCsv'],

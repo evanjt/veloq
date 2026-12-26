@@ -53,20 +53,43 @@ export function thisInstallId(): string | null {
   }
 }
 
-/** How an entry names the phone that wrote it: this one, or its name, told apart by its id when another phone shares it. */
+/** The name and install id the records and entries this phone writes carry. */
+export function thisWriter(): { deviceName: string | null; installId: string | null } {
+  return { deviceName: thisDeviceName(), installId: thisInstallId() };
+}
+
+/** Which phone wrote a backup: this one, another by name, or none named. */
+export type BackupWriterAnswer = { thisPhone: true } | { thisPhone: false; name: string } | null;
+
+/**
+ * Which phone wrote a backup, for the list and the restore question alike. Two
+ * phones of one model give one name, so only a matching install id says this
+ * phone. A name matching this phone's under another id gains the id's start to
+ * tell the two apart, and a name with no id is given as it is.
+ */
+export function backupWriter(
+  deviceName: string | null | undefined,
+  installId: string | null | undefined,
+  thisDevice: string | null,
+  thisInstall: string | null
+): BackupWriterAnswer {
+  if (installId && thisInstall && installId === thisInstall) return { thisPhone: true };
+  if (!deviceName) return null;
+  if (installId && deviceName === thisDevice) {
+    return { thisPhone: false, name: `${deviceName} · #${installId.slice(0, 4)}` };
+  }
+  return { thisPhone: false, name: deviceName };
+}
+
 function entryDeviceText(
   entry: BackupEntry,
   t: TFunction,
   thisDevice: string | null,
   thisInstall: string | null
 ): string | null {
-  const name = entry.deviceName;
-  if (!name) return null;
-  if (entry.installId && thisInstall) {
-    if (entry.installId === thisInstall) return t('backup.entryThisPhone');
-    return name === thisDevice ? `${name} · #${entry.installId.slice(0, 4)}` : name;
-  }
-  return name === thisDevice ? t('backup.entryThisPhone') : name;
+  const writer = backupWriter(entry.deviceName, entry.installId, thisDevice, thisInstall);
+  if (!writer) return null;
+  return writer.thisPhone ? t('backup.entryThisPhone') : writer.name;
 }
 
 export function backupEntryParts(

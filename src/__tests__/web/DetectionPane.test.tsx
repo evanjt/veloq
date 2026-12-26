@@ -517,9 +517,10 @@ describe('connectPagePanesRead', () => {
         if (method === 'export.estimate') return ESTIMATE;
         if (method === 'status.backup') {
           return {
-            homeLat: '-33.8688',
-            homeLng: '151.2093',
-            radiusM: '300',
+            exportTrim: { around: 'ends', radiusM: 250, chosen: true },
+            homeLat: null,
+            homeLng: null,
+            radiusM: '250',
             suggestion: null,
             notRestored: 0,
           };
@@ -539,7 +540,10 @@ describe('connectPagePanesRead', () => {
       expect(card.findByProps({ id: 'export-estimate-rides' }).props.children).toBe('3');
       expect(card.findByProps({ id: 'export-estimate-size' }).props.children).toBe('2.5 MB');
       expect(card.findByProps({ id: 'export-file-name' })).toBeTruthy();
-      expect(card.findAllByProps({ id: 'export-trim' }).length).toBeGreaterThan(0);
+      // A radius with no home still cuts each end, so the page must not say no trim is set.
+      expect(card.findByProps({ id: 'export-trim' }).props.children).toBe(
+        'connectPage.export.trimEnds'
+      );
       expect(root.root.findByProps({ id: 'export-start' }).props.children).toBe(
         'connectPage.export.build'
       );

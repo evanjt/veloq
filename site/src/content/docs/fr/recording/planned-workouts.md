@@ -16,9 +16,11 @@ claims:
   - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
-    proof: src/app/sheets/plan-line.tsx
+    proof: src/features/fitness/screens/PlanLineSheet.tsx
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
+  - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_workouts.rs
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
     proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
   - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
@@ -39,7 +41,7 @@ Veloq copie le plan au démarrage. Si tu modifies la séance dans intervals.icu 
 
 ## Partir d'une ligne de ton plan de la semaine
 
-Les séances et les courses de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une note, une absence ou un objectif se lit et ne se démarre pas, donc il n'y est jamais. Une séance de musculation enregistrée ou une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport, ou du sport de la même famille que tu as choisi, comme plus haut. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne n'est jamais envoyée à intervals.icu : seule une séance du calendrier est associée à l'envoi.
+Les séances et les courses de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une note, une absence ou un objectif se lit et ne se démarre pas, donc il n'y est jamais. Une ligne qui porte une séance de musculation démarre à partir de sa propre copie, faite quand tu l'as planifiée : modifier ou supprimer ensuite la séance enregistrée ne touche jamais une ligne déjà planifiée. Une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport, ou du sport de la même famille que tu as choisi, comme plus haut. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne n'est jamais envoyée à intervals.icu : seule une séance du calendrier est associée à l'envoi.
 
 ### Les étapes d'une ligne
 

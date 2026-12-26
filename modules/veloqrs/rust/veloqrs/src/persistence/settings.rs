@@ -288,6 +288,9 @@ pub mod settings_keys {
     /// Whether the athlete asked an upgrade's catch-up to draw at the install's
     /// own daily share (`1`, else `0` or empty).
     pub const REQUEST_BUDGET_CATCH_UP_FASTER: &str = "__request_budget_catch_up_faster";
+    /// The budget day the athlete asked original files to use what is left of
+    /// the day's requests (a `YYYY-MM-DD` date, empty for none).
+    pub const REQUEST_BUDGET_ORIGINALS_MORE_DAY: &str = "__request_budget_originals_more_day";
 
     /// Until when Garmin's lane is held after a refusal (an RFC 3339 instant).
     /// It describes this device's use of Garmin rather than the library, so a
@@ -333,6 +336,8 @@ pub fn request_budget_from(
             .is_some_and(|raw| raw == "1"),
         catch_up_faster: setting_from(conn, settings_keys::REQUEST_BUDGET_CATCH_UP_FASTER)?
             .is_some_and(|raw| raw == "1"),
+        originals_more_day: setting_from(conn, settings_keys::REQUEST_BUDGET_ORIGINALS_MORE_DAY)?
+            .and_then(|raw| chrono::NaiveDate::parse_from_str(&raw, "%Y-%m-%d").ok()),
     }))
 }
 
@@ -392,6 +397,13 @@ pub fn set_request_budget_on(
         (
             settings_keys::REQUEST_BUDGET_CATCH_UP_FASTER,
             u8::from(stored.catch_up_faster).to_string(),
+        ),
+        (
+            settings_keys::REQUEST_BUDGET_ORIGINALS_MORE_DAY,
+            stored
+                .originals_more_day
+                .map(|day| day.format("%Y-%m-%d").to_string())
+                .unwrap_or_default(),
         ),
     ]
     .map(|(key, value)| (key.to_string(), value));

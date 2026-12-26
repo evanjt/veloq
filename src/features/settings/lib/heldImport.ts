@@ -14,6 +14,7 @@ import type { TFunction } from 'i18next';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
+import { stagedImportName } from '@/shared/native/collectionImport';
 import { debug } from '@/shared/debug/debug';
 import { plainPath } from '@/shared/native/plainPath';
 import { markPlatformRecordAnswered } from './autobackup/autoBackup';
@@ -29,7 +30,12 @@ import { postPanelNotice } from './notifications/panelNotice';
 import { documentFolder, ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { showRestoreNotice, type RestoreReport } from './backup/restoreNotice';
-import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './backup/restoreRefusal';
+import {
+  NotRecordError,
+  RESTORE_REFUSAL_KEYS,
+  RestoreRefusedError,
+  restoreRefusal,
+} from './backup/restoreRefusal';
 import {
   HEAD_BYTES,
   backupExtension,
@@ -147,6 +153,8 @@ export async function holdImportWhileSignedOut(
 ): Promise<boolean> {
   if (!importWaitsForSignIn() || !isHeldWhileSignedOut(fileName)) return false;
   const extension = backupExtension(fileName);
+  // A recordings zip has no record to restore, so it is refused here rather than held.
+  if (extension === '.zip' && stagedImportName(fileUri, fileName)) throw new NotRecordError();
   const legacyJson = extension === '.veloq';
   const jsonUri = heldUri(HELD_LEGACY_JSON);
   const zipUri = heldUri(HELD_RECORD_ZIP);
@@ -227,6 +235,7 @@ function refusesAgain(error: unknown): boolean {
   return (
     refusal === 'differentAccount' ||
     refusal === 'missing' ||
+    error instanceof NotRecordError ||
     engineErrorTag(error) === 'ParseError'
   );
 }

@@ -19,6 +19,7 @@ function tempDir(name: string): string {
 }
 
 type Entry = { $: Record<string, string> };
+type Receiver = Entry & { 'intent-filter'?: { action: Entry[] }[] };
 
 function generateAndroidStrengthWidget(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'strength-widget-'));
@@ -135,7 +136,7 @@ describe('with-android-widget', () => {
 
     describe('the Record widget is declared on neither platform', () => {
       it('registers no Record receiver, and removes one an earlier prebuild left', () => {
-        const app: { receiver: Entry[] } = {
+        const app: { receiver: Receiver[] } = {
           receiver: [{ $: { 'android:name': RECORD_RECEIVER } }],
         };
         plugin.applyReceivers(app);
@@ -146,7 +147,7 @@ describe('with-android-widget', () => {
 
       it('has the Last activity receiver hear the day and the clock change, once', () => {
         const ACTIVITY = '.widget.VeloqActivityWidgetProvider';
-        const app: { receiver: any[] } = {
+        const app: { receiver: Receiver[] } = {
           receiver: [{ $: { 'android:name': ACTIVITY, 'android:exported': 'true' } }],
         };
         plugin.applyReceivers(app);
@@ -154,8 +155,8 @@ describe('with-android-widget', () => {
         const actions = (name: string) =>
           app.receiver
             .find((r) => r.$['android:name'] === name)
-            ['intent-filter'][0].action.map((a: Entry) => a.$['android:name']);
-        const heard = actions(ACTIVITY);
+            ?.['intent-filter']?.[0]?.action.map((a: Entry) => a.$['android:name']);
+        const heard = actions(ACTIVITY) ?? [];
         expect(heard).toEqual(
           expect.arrayContaining([
             'android.intent.action.DATE_CHANGED',

@@ -579,6 +579,9 @@ pub enum FfiStrengthStartKind {
     Activity,
     /// A saved workout, by its id; the workout is marked used.
     Workout,
+    /// A week plan entry's own workout, by the entry's id. The recording is
+    /// joined to the entry.
+    Entry,
 }
 
 /// A session the athlete has done the same way before, as the start screen offers it.
@@ -610,6 +613,17 @@ pub struct FfiStrengthSavedWorkout {
     pub set_count: u32,
 }
 
+/// A lift that ended with no set ticked, which the start screen offers to log or discard.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiStrengthUntickedLift {
+    pub id: String,
+    /// When the lift began. Unit: epoch seconds.
+    pub started_at: f64,
+    /// When it ended. Unit: epoch seconds.
+    pub ended_at: f64,
+}
+
 /// What the strength start screen shows.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -621,6 +635,8 @@ pub struct FfiStrengthStartData {
     /// The workouts deleted from the phone or a linked client, which the screen
     /// lists with a restore.
     pub removed: Vec<FfiStrengthSavedWorkout>,
+    /// The lifts that ended with no set ticked in the last 24 hours, newest first.
+    pub unticked: Vec<FfiStrengthUntickedLift>,
 }
 
 /// One session's stored sets with the totals every surface shows for it.

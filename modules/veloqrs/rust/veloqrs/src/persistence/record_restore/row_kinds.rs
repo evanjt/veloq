@@ -293,6 +293,7 @@ impl PersistentEngine {
                     ),
                 )
             }
+            "plan_workouts" => Ok(plan.hold_workout(row)),
             "week_plan_lines" => {
                 let (Some(id), Some(week), Some(sport)) = (
                     string(&row.values, "id"),
@@ -322,7 +323,7 @@ impl PersistentEngine {
                         }
                     }
                 };
-                plan.place(
+                let standing = plan.place(
                     &self.db,
                     &super::super::week_plan::PlacedLine {
                         id,
@@ -349,11 +350,76 @@ impl PersistentEngine {
                                 integer(&row.values, "only_in_veloq").unwrap_or(0) != 0,
                             ),
                         },
-                        recorded_activity_id: string(&row.values, "recorded_activity_id"),
                         created_at: integer(&row.values, "created_at").unwrap_or(0),
                         updated_at: integer(&row.values, "updated_at").unwrap_or(0),
                     },
+                )?;
+                let Some(standing) = standing else {
+                    return Ok(false);
+                };
+                // A development backup holds the recorded activity on the line.
+                if let Some(activity) = string(&row.values, "recorded_activity_id")
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                {
+                    super::super::plan_pairs::place(
+                        &self.db,
+                        &super::super::plan_pairs::PlacedPair {
+                            pair: super::super::plan_pairs::PlanPair {
+                                activity_id: activity.to_owned(),
+                                owner: Some(super::super::calendar::FfiPlanOwner::Athlete),
+                                entry: Some(standing),
+                                origin: super::super::plan_pairs::FfiPairOrigin::Recording,
+                                decided_at: integer(&row.values, "updated_at").unwrap_or(0) as f64,
+                            },
+                            absent_as: None,
+                            asked_at: None,
+                            agreed_event: None,
+                        },
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                Ok(true)
+            }
+            "plan_pairs" => {
+                use super::super::plan_pairs::{FfiPairOrigin, PlacedPair, PlanPair, parse_owner};
+                // A row this build cannot read is dropped as placed, rather than
+                // holding the import.
+                let Some(activity) = string(&row.values, "activity_id") else {
+                    return Ok(true);
+                };
+                let Some(origin) = string(&row.values, "origin").and_then(FfiPairOrigin::parse)
+                else {
+                    return Ok(true);
+                };
+                let owner = match string(&row.values, "owner") {
+                    None => None,
+                    Some(word) => match parse_owner(word) {
+                        Some(owner) => Some(owner),
+                        None => return Ok(true),
+                    },
+                };
+                let entry = string(&row.values, "entry").map(str::to_owned);
+                if owner.is_some() != entry.is_some() {
+                    return Ok(true);
+                }
+                super::super::plan_pairs::place(
+                    &self.db,
+                    &PlacedPair {
+                        pair: PlanPair {
+                            activity_id: activity.to_owned(),
+                            owner,
+                            entry,
+                            origin,
+                            decided_at: integer(&row.values, "decided_at").unwrap_or(0) as f64,
+                        },
+                        absent_as: string(&row.values, "absent_as"),
+                        asked_at: integer(&row.values, "asked_at"),
+                        agreed_event: string(&row.values, "agreed_event"),
+                    },
                 )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
             }
             "library_sources" => {
                 use super::super::library_sources::{FfiSourceScheme, PlacedSource};

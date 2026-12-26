@@ -734,6 +734,31 @@ fn a_fresh_record_in_one_direction_is_not_hidden_by_a_faster_old_one_in_the_othe
     assert_eq!(times, vec![190.0]);
 }
 
+/// Scenario: the ranked read keeps no section per sport, but a fresh record
+/// names one.
+///
+/// Expected behaviour: the bundle still ranks the record's pair, so its card
+/// is scored and its sheet shows factors.
+#[test]
+fn a_record_past_the_ranked_limit_still_carries_its_ranking() {
+    let _serial_state = crate::serial_state();
+    let s = populated_with_pr_candidate(1_700_150_000);
+    let mut p = insights_params_ending(1_700_200_000);
+    p.ranked_limit = 0;
+
+    let bundle = s.engine.insights_data(&p);
+
+    assert_eq!(bundle.recent_prs.len(), 1);
+    let pr = &bundle.recent_prs[0];
+    let ranked = bundle
+        .ranked_sections
+        .iter()
+        .filter(|b| b.sport_type == pr.sport_type)
+        .flat_map(|b| b.sections.iter())
+        .any(|r| r.section_id == pr.section_id);
+    assert!(ranked, "the record's pair has no ranking");
+}
+
 #[test]
 fn insights_computes_performances_for_a_section_visited_on_the_window_edge() {
     let _serial_state = crate::serial_state();

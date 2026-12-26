@@ -266,19 +266,6 @@ export function rustNumberList(name: string, times = 1): TextReader {
   };
 }
 
-/** A numeric property `name: 25,` of a TypeScript object literal, times `times`. */
-export function tsNumberProperty(name: string, times = 1): TextReader {
-  return {
-    symbol: name,
-    read(text) {
-      const found = new RegExp(`\\b${name}:\\s*(-?\\d+(?:\\.\\d+)?),`).exec(text);
-      const value = found?.[1];
-      if (value === undefined) throw new Error(`no property ${name}`);
-      return Number((Number(value) * times).toPrecision(12));
-    },
-  };
-}
-
 /** A TypeScript `const NAME = expr;`, typed or not, at any visibility, with literals alone. */
 export function tsConst(name: string): TextReader {
   return {
@@ -854,38 +841,34 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'insights.priorityStep',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('priorityStep')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('PRIORITY_STEP')
   ),
   textFact(
     'insights.confidenceWeight',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('confidenceWeight')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('CONFIDENCE_WEIGHT')
   ),
   textFact(
     'insights.rankingWeight',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('rankingWeight')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('RANKING_WEIGHT')
   ),
   textFact(
     'insights.temporalSelfBonus',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('temporalSelfBonus')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('TEMPORAL_SELF')
   ),
-  textFact(
-    'insights.maxTotal',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('maxTotal')
-  ),
+  textFact('insights.maxTotal', `${ENGINE}/persistence/insights/rank.rs`, rustConst('MAX_TOTAL')),
   textFact(
     'insights.maxPerCategory',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('maxPerCategory')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('MAX_PER_CATEGORY')
   ),
   textFact(
     'insights.sectionStories',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('sectionStories')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('MAX_STORIES')
   ),
   textFact(
     'insights.volumeChangePercent',
@@ -909,13 +892,13 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'insights.signalFloor',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('signalFloorDelta')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('SIGNAL_FLOOR')
   ),
   textFact(
     'insights.signalCeiling',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('signalCeilingDelta')
+    `${ENGINE}/persistence/insights/rank.rs`,
+    rustConst('SIGNAL_CEILING')
   ),
   textFact(
     'insights.strengthMinSets',
@@ -1139,17 +1122,17 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'recording.inferredRestSeconds',
-    `${ENGINE}/strength/live_edit.rs`,
+    `${ENGINE}/strength/live_edit/from_rows.rs`,
     rustRange('INFERRED_REST_RANGE')
   ),
   textFact(
     'recording.inferredRestStepSeconds',
-    `${ENGINE}/strength/live_edit.rs`,
+    `${ENGINE}/strength/live_edit/from_rows.rs`,
     rustConst('INFERRED_REST_STEP_SECS')
   ),
   textFact(
     'recording.supersetRestSeconds',
-    `${ENGINE}/strength/live_edit.rs`,
+    `${ENGINE}/strength/live_edit/from_rows.rs`,
     rustConst('SUPERSET_REST_SECS')
   ),
   textFact(

@@ -72,9 +72,15 @@ export function useRevealChart<Chart extends string, Anchor extends string>(
     [scrollToAnchor]
   );
 
+  // The page grows in stages, and a scroll sent before the native view has grown
+  // is clamped, so the reveal repeats when the content size changes.
+  const onContentSizeChange = useCallback(() => {
+    if (revealing.current !== null) scrollToAnchor(revealing.current);
+  }, [scrollToAnchor]);
+
   const onScrollBeginDrag = useCallback(() => {
     revealing.current = null;
   }, []);
 
-  return { scrollRef, onAnchorLayout, onHeaderLayout, onScrollBeginDrag };
+  return { scrollRef, onAnchorLayout, onHeaderLayout, onContentSizeChange, onScrollBeginDrag };
 }

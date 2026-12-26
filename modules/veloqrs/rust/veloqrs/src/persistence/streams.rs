@@ -1107,6 +1107,15 @@ pub(crate) fn release_withheld_streams_on(conn: &Connection) -> SqlResult<u64> {
     Ok(released as u64)
 }
 
+/// [`release_withheld_streams_on`] for one activity's series.
+pub(crate) fn release_withheld_stream_of(conn: &Connection, activity_id: &str) -> SqlResult<u64> {
+    let released = conn.execute(
+        &format!("DELETE FROM activity_stream_backfill WHERE activity_id = ?2 AND {STREAM_GIVEN_UP}"),
+        params![crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT, activity_id],
+    )?;
+    Ok(released as u64)
+}
+
 /// How many series are given up, which Retry failed asks for again.
 pub(crate) fn given_up_stream_count(conn: &Connection) -> SqlResult<u64> {
     let count: i64 = conn.query_row(

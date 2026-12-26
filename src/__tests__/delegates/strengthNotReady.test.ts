@@ -47,6 +47,7 @@ describe('the strength delegate with the engine closed', () => {
       groups: [],
       workouts: [],
       removed: [],
+      unticked: [],
     });
     expect(strength.recoverStrengthWorkout(host, 'w1')).toBeUndefined();
     expect(strength.getLiveStrengthSession(host)).toBeNull();

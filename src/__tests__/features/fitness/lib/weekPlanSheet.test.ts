@@ -1,4 +1,4 @@
-import type { FfiWeekPlanFill, FfiWeekPlanLine } from 'veloqrs';
+import { FfiWeekPlanField, type FfiWeekPlanFill, type FfiWeekPlanLine } from 'veloqrs';
 
 import {
   dayOffsetOf,
@@ -13,6 +13,7 @@ const MONDAY = '2026-12-21';
 function line(over: Record<string, unknown> = {}): FfiWeekPlanLine {
   return {
     id: 'l1',
+    activityIds: [] as string[],
     week: MONDAY,
     day: '2026-12-22',
     sport: 'Ride',
@@ -95,6 +96,22 @@ describe('saveCommands', () => {
   it('writes nothing for a line with no text and no saved workout', () => {
     expect(saveCommands(MONDAY, null, form({ text: '   ' }))).toEqual([]);
     expect(saveCommands(MONDAY, null, form({ text: '', savedWorkoutId: 'w1' }))).toHaveLength(1);
+  });
+
+  it('takes the workout off a line with an explicit clear, since no id keeps it', () => {
+    const held = line({ sport: 'WeightTraining', savedWorkoutId: 'w1', workoutId: 'own-1' });
+    const [edit] = saveCommands(
+      MONDAY,
+      held,
+      form({ sport: 'WeightTraining', text: 'Upper body', savedWorkoutId: null })
+    );
+    expect(edit).toMatchObject({ tag: 'Edit', inner: { clear: [FfiWeekPlanField.WorkoutId] } });
+    const [kept] = saveCommands(
+      MONDAY,
+      held,
+      form({ sport: 'WeightTraining', text: 'Upper body', savedWorkoutId: 'w1' })
+    );
+    expect(kept).toMatchObject({ tag: 'Edit', inner: { clear: [] } });
   });
 
   it('writes nothing for an edit that changed nothing', () => {

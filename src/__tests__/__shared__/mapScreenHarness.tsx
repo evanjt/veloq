@@ -479,7 +479,10 @@ const STAND_INS: Record<string, () => Module> = {
   '@/shared/app/navigation': () =>
     switched('@/shared/app/navigation', {
       bottomPills: () => ({ tapTo: jest.fn() }),
-      librarySummary: () => ({ navigateTo: (path: string) => mockNavigateTo(path) }),
+      librarySummary: () => ({
+        navigateTo: (path: string) => mockNavigateTo(path),
+        navigateTab: (path: string) => mockNavigateTo(path),
+      }),
     }),
   '@/shared/app/historyRange': () =>
     switched('@/shared/app/historyRange', {

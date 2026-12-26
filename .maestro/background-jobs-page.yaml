@@ -30,11 +30,17 @@ tags:
 - tapOn: { id: "background-jobs-all" }
 
 # A job's row is named by its title and its state word.
+# The regrouped page puts this row below the first group, so it is scrolled to first.
+- scrollUntilVisible:
+    element: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
+    direction: DOWN
+    timeout: 20000
 - tapOn: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
 - extendedWaitUntil:
     visible: { id: "background-job-screen" }
     timeout: 10000
 - assertVisible: { id: "background-job-purpose" }
+- assertVisible: { id: "background-job-source" }
 - assertVisible: { id: "background-job-controls" }
 - takeScreenshot: "screenshots/background-job-page"
 - runFlow: helpers/go-back.yaml
@@ -55,6 +61,11 @@ tags:
     commands:
       - tapOn: { point: "92%,92%" }
 # A job's page lists its own runs, and a run row opens that run.
+# The regrouped page puts this row below the first group, so it is scrolled to first.
+- scrollUntilVisible:
+    element: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
+    direction: DOWN
+    timeout: 20000
 - tapOn: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
 - extendedWaitUntil:
     visible: { id: "background-job-screen" }

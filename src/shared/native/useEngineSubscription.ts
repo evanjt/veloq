@@ -53,7 +53,7 @@ export type EngineEvent =
  */
 export function useEngineSubscription(events: EngineEvent[]): number {
   const generation = useEventGeneration(events);
-  const opened = useEngineStatus((s) => s.readyNonce);
+  const opened = useEngineStatus((s) => s.openNonce);
   // Counted from mount, so the trigger starts at zero whatever opened before.
   const openedAtMount = useRef(opened);
   // Both terms only rise, so the sum moves whenever either does.
@@ -139,7 +139,7 @@ export function useEngineRead(
   // reason to look again in its own right, or a screen mounted while the
   // engine was opening keeps the empty answer it got.
   const generation = useEventGeneration(events);
-  const opened = useEngineStatus((s) => s.readyNonce);
+  const opened = useEngineStatus((s) => s.openNonce);
   // Callers pass a fresh array literal every render, so the serialised keys
   // are the identity, the same reasoning as the event key above.
   const keyId = JSON.stringify(keys);
@@ -186,7 +186,7 @@ export function currentEngineReadState(): EngineReadState {
 export function useEngineReadState(): EngineReadState {
   // The nonce moves when the engine opens or its handle is replaced, which is
   // when `isEngineReady` can change its answer.
-  useEngineStatus((s) => s.readyNonce);
+  useEngineStatus((s) => s.openNonce);
   const initFailed = useEngineStatus((s) => s.initFailed);
   return engineReadState(isEngineReady(), initFailed);
 }

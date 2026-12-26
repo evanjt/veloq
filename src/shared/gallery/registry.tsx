@@ -1,5 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
+import { SportIconRow } from '@/shared/ui/SportIconRow';
 import { useTheme } from '@/shared/app';
 import {
   Badge,
@@ -1019,6 +1020,28 @@ const sharedEntries: GalleryEntry[] = [
     variants: [
       { name: 'first', props: { value: 'ride' } },
       { name: 'last', props: { value: 'swim' } },
+    ],
+  }),
+  entry<{ family: string }>({
+    id: 'sport-icon-row',
+    title: 'SportIconRow',
+    source: 'src/shared/ui/SportIconRow.tsx',
+    render: ({ family }) => (
+      <SportIconRow
+        named
+        cells={[
+          { family: 'Ride', label: 'filters.cycling' },
+          { family: 'Run', label: 'filters.running' },
+          { family: 'Water', label: 'filters.swimming' },
+        ]}
+        selected={new Set([family])}
+        onToggle={noop}
+      />
+    ),
+    variants: [
+      { name: 'ride', props: { family: 'Ride' } },
+      { name: 'run', props: { family: 'Run' } },
+      { name: 'water', props: { family: 'Water' } },
     ],
   }),
   entry<{ onPress: () => void }>({

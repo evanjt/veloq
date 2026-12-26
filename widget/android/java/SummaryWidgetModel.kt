@@ -804,13 +804,13 @@ object SummaryWidget {
       entries = entries,
       sparkline =
         when {
-          !shows -> "none"
+          !shows || hero.id == "weekHours" -> "none"
           hero.id == "hrv" -> "hrv"
           else -> "fitnessForm"
         },
       heroSparkline =
         when {
-          !shows -> emptyList()
+          !shows || hero.id == "weekHours" -> emptyList()
           hero.id == base.hero.id -> base.heroSparkline
           hero.id == "hrv" -> snap.hrvSparkline
           else -> emptyList()

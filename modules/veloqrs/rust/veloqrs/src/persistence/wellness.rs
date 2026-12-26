@@ -158,6 +158,17 @@ pub(crate) fn today_iso() -> String {
     chrono::Local::now().date_naive().to_string()
 }
 
+/// A day a health platform can have measured: from 1970 to tomorrow, since a
+/// reader that files a day under a wrong year would otherwise hold the newest
+/// stored date and place its figures far off the chart.
+fn is_plausible_day(date: &str) -> bool {
+    let Ok(day) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
+        return false;
+    };
+    let tomorrow = chrono::Local::now().date_naive() + chrono::Duration::days(1);
+    day <= tomorrow && day >= chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap_or(day)
+}
+
 /// `days` days after `date`, or `date` itself when it cannot be read.
 fn iso_days_after(date: &str, days: u32) -> String {
     chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
@@ -257,7 +268,7 @@ impl PersistentEngine {
             return Ok(Vec::new());
         }
         let upstream: Vec<_> = days
-            .iter()
+            .into_iter()
             .map(|day| super::wellness_store::UpstreamDay {
                 date: day.date.clone(),
                 hrv: day.hrv,
@@ -320,6 +331,10 @@ impl PersistentEngine {
             }
         };
         let coverage = coverage.filter(|c| !c.kinds.is_empty());
+        let days: Vec<&HealthPlatformDay> = days
+            .iter()
+            .filter(|day| is_plausible_day(&day.date))
+            .collect();
         if days.is_empty() && coverage.is_none() {
             return Ok(Vec::new());
         }

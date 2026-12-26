@@ -396,6 +396,15 @@ impl PersistentEngine {
     /// A track refused for good stays refused: the server would answer the
     /// same. `None` when no athlete is signed in or nothing was reopened.
     pub fn reopen_given_up_tracks(&self) -> SqlResult<Option<ReopenedTracks>> {
+        self.reopen_given_up_tracks_of(None)
+    }
+
+    /// [`Self::reopen_given_up_tracks`] for one activity alone when `only` names
+    /// it, so a row's own Retry asks for nothing else.
+    pub fn reopen_given_up_tracks_of(
+        &self,
+        only: Option<&str>,
+    ) -> SqlResult<Option<ReopenedTracks>> {
         let Some(athlete_id) = crate::persistence::library::identity::account_of(
             &self.db,
             crate::persistence::library::sources::FfiSourceKind::Intervals,
@@ -406,11 +415,12 @@ impl PersistentEngine {
         let reopened: Vec<(String, Option<String>)> = {
             let mut stmt = tx.prepare(&format!(
                 "SELECT c.intervals_id, c.start_date_local FROM activity_census c
-                 WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})",
+                 WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})
+                   AND (?2 IS NULL OR c.intervals_id = ?2)",
                 unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
                 refused = CENSUS_TRACK_REFUSED,
             ))?;
-            stmt.query_map(params![athlete_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            stmt.query_map(params![athlete_id, only], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<SqlResult<_>>()?
         };
         {

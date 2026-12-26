@@ -17,6 +17,7 @@ fn outcome(end: &Result<Result<Checked, Halt>, Refused>) -> &'static str {
         Ok(Ok(_)) => "checked",
         Ok(Err(Halt::Paused { .. })) => "held",
         Ok(Err(Halt::KeyRejected)) => "keyRejected",
+        Ok(Err(Halt::NoActivityAccess)) => "noActivityAccess",
         Ok(Err(Halt::Unreachable)) => "unreachable",
         Ok(Err(Halt::Unstorable)) => "unstorable",
         Ok(Err(Halt::Cancelled)) => "stopped",
@@ -127,7 +128,7 @@ fn refusal_notice(
     >,
 ) -> serde_json::Value {
     use crate::persistence::settings::{setting_from, settings_keys::GARMIN_REFUSAL_NOTICED};
-    let Ok((Err(Halt::KeyRejected), client)) = end else {
+    let Ok((Err(halt @ (Halt::KeyRejected | Halt::NoActivityAccess)), client)) = end else {
         return serde_json::Value::Null;
     };
     let fingerprint = client.key_fingerprint();
@@ -141,8 +142,16 @@ fn refusal_notice(
     }
     serde_json::json!({
         "key": format!("{REFUSAL_KEY_PREFIX}{fingerprint}"),
-        "title": "Garmin key needs replacing",
-        "body": "Garmin refused your key, so ride alerts have stopped. Tap to connect a new one.",
+        "title": if *halt == Halt::NoActivityAccess {
+            "Garmin cannot read your activities"
+        } else {
+            "Garmin key needs replacing"
+        },
+        "body": if *halt == Halt::NoActivityAccess {
+            "Garmin took your key but no longer lets it read your activities, so ride alerts have stopped. Tap to check the connection."
+        } else {
+            "Garmin refused your key, so ride alerts have stopped. Tap to connect a new one."
+        },
         "target": "garminConnector",
         "libraryId": library_id(),
     })

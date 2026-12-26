@@ -392,6 +392,34 @@ pub(crate) fn request_tile_pass_if_dirty(install: u64) {
     request_pass(None, install);
 }
 
+/// What Run now on the heatmap did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TileRunNow {
+    Started,
+    /// The set is clean, so there is nothing to draw.
+    NothingOwed,
+    /// A pass is drawing now, or no engine is open to start one.
+    Unavailable,
+    /// The athlete has the heatmap off.
+    Off,
+}
+
+/// Start a pass over a dirty set now, as the athlete asked.
+pub(crate) fn run_now(install: u64) -> TileRunNow {
+    crate::persistence::with_persistent_engine_for(install, |engine| {
+        if engine.heatmap_tiles_path().is_none() {
+            TileRunNow::Off
+        } else if !engine.is_heatmap_dirty() {
+            TileRunNow::NothingOwed
+        } else if engine.start_tile_pass() {
+            TileRunNow::Started
+        } else {
+            TileRunNow::Unavailable
+        }
+    })
+    .unwrap_or(TileRunNow::Unavailable)
+}
+
 pub(super) fn request_pass(tiles_path: Option<&str>, install: u64) -> bool {
     if let Some(tiles_path) = tiles_path {
         let mut held = deferred_passes();

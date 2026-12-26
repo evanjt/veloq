@@ -87,6 +87,7 @@ pub(crate) enum RequestKind {
     TokenExchange,
     List,
     Download,
+    Activity,
 }
 
 impl RequestKind {
@@ -95,6 +96,7 @@ impl RequestKind {
             RequestKind::TokenExchange => "token",
             RequestKind::List => "list",
             RequestKind::Download => "download",
+            RequestKind::Activity => "activity",
         }
     }
 }

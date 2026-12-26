@@ -158,6 +158,8 @@ pub mod ride_zone;
 pub(crate) mod setting_class;
 pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
+pub mod plan_pairs;
+pub mod plan_workouts;
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
@@ -227,6 +229,7 @@ pub mod tables;
 pub use settings::settings_keys;
 pub mod bodies;
 pub mod calendar;
+pub(crate) mod calendar_fields;
 pub(crate) mod calendar_store;
 pub mod curves;
 pub(crate) mod exercise_corrections;
@@ -474,11 +477,20 @@ pub struct PersistentEngine {
     /// reseeded from the loaded sections when there is none.
     identity: sections::SectionIdentity,
 
-    /// A push open leaves the registry unread: nothing a push runs reads it,
-    /// and its blob is megabytes in memory against the extension's limit. Every
-    /// reader and writer of `identity` calls `identity_restore_if_owed` first,
-    /// which restores it once.
+    /// An open leaves the registry unread. A push runs nothing that reads it,
+    /// and its blob is megabytes against the extension's limit. A launch with
+    /// a current blob leaves its decode to the owed work, off the thread that
+    /// opened. Every reader and writer of `identity` calls
+    /// `identity_restore_if_owed` first, which restores it once.
     identity_unrestored: bool,
+
+    /// Whether a reseed the deferred restore falls back to is written, which
+    /// it is when the open loaded the whole catalogue.
+    identity_reseed_persists: bool,
+
+    /// Set by a launch open whose owed work decodes the registry off the
+    /// thread. Taken by the next load, so a reload restores at once.
+    identity_restore_deferrable: bool,
 
     /// The last RAW detection catalogue applied, before the identity + hysteresis
     /// remap. `sections` is the DAMPED view the app renders; this is the
@@ -523,6 +535,12 @@ pub struct PersistentEngine {
     /// Cleared together with the cache at every invalidation point so the two can
     /// never disagree, and persisted in the same row for the same reason.
     cache_folded_ids: Arc<HashSet<String>>,
+    /// Activities taken out of the evidence cache while the library still
+    /// holds them, their track or clock replaced. The detect that folds one
+    /// again pays the cut its old cluster owes, so while one is held out of
+    /// the pool for its elevation that debt waits for it. Memory only: a
+    /// restart forgets it, and the debt then starts a detect of its own.
+    cache_returns_owed: HashSet<String>,
     evidence_cache_restored: bool,
     /// Whether the stored `evidence_cache` row is the cache held in memory,
     /// so dropping the in-memory copy loses nothing a restore cannot read
@@ -889,13 +907,14 @@ impl PersistentEngine {
 
     /// Drop the Unified evidence cache (and its folded-id shadow) so the next
     /// detect cold-rebatches every cluster from the current DB state. Called at
-    /// every point the detection base changes out from under the cache: config
-    /// change, activity mutation/removal, and the section-clearing paths. The
-    /// cache holds no queryable member ids and cannot surgically drop one
-    /// activity's cluster, so any such change clears the whole cache; the next
-    /// detect rebuilds it from the real pool. Clearing the two fields together
-    /// is what stops the cache from ever disagreeing with the applied catalogue.
+    /// every point the whole detection base changes out from under the cache:
+    /// a config change and the section-clearing paths. One activity removed or
+    /// replaced is taken out of the cache instead, by
+    /// `evict_processed_activity_ids`, which keeps every other cluster folded.
+    /// Clearing the two fields together is what stops the cache from ever
+    /// disagreeing with the applied catalogue.
     pub(crate) fn invalidate_evidence_cache(&mut self) {
+        self.cache_returns_owed.clear();
         self.forget_evidence_cache_in_memory();
         self.clear_persisted_evidence_cache();
     }
@@ -995,6 +1014,8 @@ impl PersistentEngine {
             durable_sections: sections::DurableSectionsHeld::default(),
             identity: sections::SectionIdentity::default(),
             identity_unrestored: false,
+            identity_reseed_persists: false,
+            identity_restore_deferrable: false,
             raw_sections: None,
             idle_batch: None,
             processed_activity_ids: HashSet::new(),
@@ -1003,6 +1024,7 @@ impl PersistentEngine {
             apply_pool: None,
             apply_held_out: None,
             cache_folded_ids: Arc::default(),
+            cache_returns_owed: HashSet::new(),
             evidence_cache_restored: true,
             evidence_row_current: false,
             evidence_cache_decodes: 0,

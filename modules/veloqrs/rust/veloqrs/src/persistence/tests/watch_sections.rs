@@ -18,7 +18,7 @@ use crate::persistence::nearby_routes::{GUIDE_MAX_POINTS, GuideDirection, Sectio
 use crate::persistence::watch_sections::{
     AREA_SHARE, AREA_SHARES_MOST, BATCH_LIMIT_BYTES, FfiWatchSectionCounts, Placed,
     WATCH_SECTION_CAP, WatchChoice, WatchOwed, answer_held, apply_held_message, compose_batch,
-    counts, next_batch, owed, pick_by_area, serialised_size, wanted,
+    counts, next_batch, owed, owed_watches, pick_by_area, serialised_size, wanted,
 };
 
 const NOW: i64 = 1_800_000_000;
@@ -250,6 +250,57 @@ fn a_watch_holding_every_section_is_owed_nothing_until_a_new_best() {
 
     assert_eq!(ids(&after.send), vec!["run-05".to_string()]);
     assert!(after.drop.is_empty(), "{:?}", after.drop);
+}
+
+/// Scenario: two watches hold every section, then a new best is run, with the background check
+/// chosen and then not.
+///
+/// Expected behaviour: the background sync is owed only the watches that hold the old best, a
+/// watch it never sent to nor heard from is never listed, and nothing is owed unless the athlete
+/// chose the background check.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_new_best_owes_the_background_sync_each_watch_holding_the_old_one() {
+    let mut engine = library();
+    engine
+        .set_setting(
+            crate::persistence::settings::settings_keys::EXPERIMENTAL,
+            r#"{"features":{"garminBackgroundCheck":true}}"#,
+        )
+        .expect("the switch");
+    hold_everything(&engine, "watch-a");
+    hold_everything(&engine, "watch-b");
+    assert!(owed_watches(&engine.db, NOW).expect("owed").is_empty());
+
+    add_passes(
+        &mut engine,
+        &[Pass {
+            section: "run-05".to_string(),
+            place: 5,
+            activity: "run-05-best".to_string(),
+            sport: "Run",
+            date: NOW - DAY / 4,
+            seconds_a_point: 5,
+        }],
+    );
+    assert_eq!(
+        owed_watches(&engine.db, NOW).expect("owed"),
+        vec!["watch-a".to_string(), "watch-b".to_string()]
+    );
+
+    hold_everything(&engine, "watch-a");
+    assert_eq!(
+        owed_watches(&engine.db, NOW).expect("owed"),
+        vec!["watch-b".to_string()]
+    );
+
+    engine
+        .set_setting(
+            crate::persistence::settings::settings_keys::EXPERIMENTAL,
+            "{}",
+        )
+        .expect("the switch");
+    assert!(owed_watches(&engine.db, NOW).expect("owed").is_empty());
 }
 
 #[test]
@@ -839,7 +890,7 @@ fn stored_choices_steer_the_pick_and_clearing_one_returns_the_section_to_the_ran
     set_choice(&engine.db, &run_id(0), Some(WatchChoice::Never)).expect("again is one row");
 
     let stored = load_choices(&engine.db).expect("load");
-    let picked = ids(&wanted(&engine.db, &stored, NOW));
+    let picked = ids(&wanted(&engine.db, &stored, NOW, None));
     assert_eq!(picked.first(), Some(&run_id(45)));
     assert!(!picked.contains(&run_id(0)));
 
@@ -848,7 +899,74 @@ fn stored_choices_steer_the_pick_and_clearing_one_returns_the_section_to_the_ran
     let cleared = load_choices(&engine.db).expect("load");
     assert!(cleared.is_empty());
     assert_eq!(
-        ids(&wanted(&engine.db, &cleared, NOW)),
-        ids(&wanted(&engine.db, &no_choices(), NOW))
+        ids(&wanted(&engine.db, &cleared, NOW, None)),
+        ids(&wanted(&engine.db, &no_choices(), NOW, None))
     );
+}
+
+/// Fifty running sections and twenty riding ones, `run-00` also ridden, each pass a day apart.
+fn runs_and_rides(rides: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let mut passes = Vec::new();
+    for k in 0..RUN_SECTIONS {
+        let id = run_id(k);
+        add_section(&engine, &id, "Run", k);
+        passes.push(Pass {
+            section: id.clone(),
+            place: k,
+            activity: format!("{id}-0"),
+            sport: "Run",
+            date: NOW - (k as i64 + 1) * DAY,
+            seconds_a_point: 7,
+        });
+    }
+    for k in 0..rides {
+        let id = format!("ride-{k:02}");
+        add_section(&engine, &id, "Ride", RUN_SECTIONS + k);
+        passes.push(Pass {
+            section: id.clone(),
+            place: RUN_SECTIONS + k,
+            activity: format!("{id}-0"),
+            sport: "Ride",
+            date: NOW - (k as i64 + 1) * DAY,
+            seconds_a_point: 3,
+        });
+    }
+    if rides > 0 {
+        passes.push(Pass {
+            section: run_id(0),
+            place: 0,
+            activity: "both-ride".to_string(),
+            sport: "Ride",
+            date: NOW - DAY,
+            seconds_a_point: 3,
+        });
+    }
+    add_passes(&mut engine, &passes);
+    engine
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn rides_are_held_beside_runs_each_family_on_its_own_and_no_ride_changes_nothing() {
+    let engine = runs_and_rides(20);
+
+    let picked = wanted(&engine.db, &no_choices(), NOW, None);
+
+    assert_eq!(picked.len(), WATCH_SECTION_CAP);
+    let rides: Vec<&SectionGuide> = picked.iter().filter(|g| g.id.starts_with("ride:")).collect();
+    let runs: Vec<&SectionGuide> = picked.iter().filter(|g| !g.id.starts_with("ride:")).collect();
+    assert!(!rides.is_empty() && !runs.is_empty());
+    let ride_ids: Vec<&str> = rides.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ride_ids[0], "ride:ride-00");
+    assert!(ride_ids.contains(&"ride:run-00"));
+    let run_ids: Vec<&str> = runs.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(run_ids[0], "run-00");
+    let both = |id: &str| picked.iter().find(|g| g.id == id).expect("guide").directions[0].best_seconds;
+    assert!(both("ride:run-00") < both("run-00"));
+
+    let none = runs_and_rides(0);
+    let today: Vec<String> = ids(&wanted(&none.db, &no_choices(), NOW, None));
+    let expected: Vec<String> = (0..WATCH_SECTION_CAP).map(run_id).collect();
+    assert_eq!(today, expected);
 }

@@ -67,8 +67,8 @@ describe('backupEntryLabel', () => {
   });
 
   it('says this phone when the entry was written by the device reading it', () => {
-    const mine = { ...evening, deviceName: 'Pixel 8' };
-    const label = backupEntryLabel(mine, i18n.t, 'Pixel 8');
+    const mine = { ...evening, deviceName: 'Pixel 8', installId: 'a1b2c3d4e5f6' };
+    const label = backupEntryLabel(mine, i18n.t, 'Pixel 8', 'a1b2c3d4e5f6');
     expect(label).toContain('This phone');
     expect(label).not.toContain('Pixel 8');
   });

@@ -189,12 +189,13 @@ pub struct ActivitySportMapping {
     pub start_date: Option<f64>,
 }
 
-/// Set the name this phone gives itself in the records it writes, so a restore
-/// can say which phone a backup came from. Held for the life of the process. A
-/// blank name clears it, and the records then name no phone.
+/// Set the name this phone gives itself and the id of this install in the
+/// records it writes, so a restore can say which phone a backup came from.
+/// Held for the life of the process. A blank value clears it, and the records
+/// then carry none.
 #[uniffi::export]
-pub fn set_backup_device_name(name: String) {
-    crate::persistence::record_backup::set_writer_device_name(&name);
+pub fn set_backup_device(name: String, install_id: String) {
+    crate::persistence::record_backup::set_writer_device(&name, &install_id);
 }
 
 /// Convert a SQLite backup to the record format through a migrated copy.

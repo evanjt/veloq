@@ -3,7 +3,7 @@ title: Courbes et meilleurs efforts
 description: Les courbes de puissance et d'allure de la page Performance, et l'écran des meilleurs efforts qui liste tes records.
 sidebar:
   order: 6
-translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
+translatedFrom: ecdae4cdf6235ef19f71c9bdd9c9e834e199da67
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -54,7 +54,7 @@ Choisis une période (d'une semaine à tout l'historique) et tu obtiens une cart
 - **Course à pied :** de 400 m au marathon, mile et semi-marathon compris. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Natation :** de 100 m à 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Le vélo met les watts en avant, la course à pied et la natation le temps. Une ligne ouvre l'activité qui a établi le record. Un sport que ta bibliothèque n'a jamais contenu n'a pas de carte : un coureur ne voit que la course à pied, et le vélo apparaît dès qu'une sortie porte de la puissance. Une bibliothèque sans aucun d'eux affiche une seule ligne à la place.
+Le vélo met les watts en avant, la course à pied et la natation le temps. Une ligne ouvre l'activité qui a établi le record. Un sport que ta bibliothèque n'a jamais contenu n'a pas de carte : un coureur ne voit que la course à pied, et le vélo apparaît dès qu’une activité à vélo porte de la puissance. Une bibliothèque sans aucun d'eux affiche une seule ligne à la place.
 
 Un meilleur effort nouveau depuis ton dernier coup d'œil est marqué : le trophée brille, la pastille de période est mise en avant, la valeur de sa ligne brille en or, et la date prend la couleur du record. Un lecteur d'écran dit « {{label common.newBest}} » sur cette ligne. Une ligne sous les pastilles indique « {{label bestEffortsScreen.newSince_other}} » avec les sports qui en ont un, ou « {{label bestEffortsScreen.nothingNew}} ». Un meilleur effort n'est nouveau que si une autre activité le détient maintenant, que cette activité a commencé au plus une semaine avant ta dernière visite ou après, et que son chiffre bat celui que tu avais vu. Un historique plus ancien qui arrive plus tard sur le téléphone n'est pas marqué, et un meilleur effort qui sort de sa fenêtre, un chiffre recalculé à la hausse ou une fenêtre qui se vide n'abaisse pas le chiffre que tu avais vu.
 

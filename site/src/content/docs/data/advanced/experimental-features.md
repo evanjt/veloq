@@ -14,6 +14,8 @@ claims:
     proof: src/features/routes/hooks/useWellnessLinksShown.ts#useWellnessLinksShown
   - says: Check Garmin in the background is a switch of its own, and the background check reads it.
     proof: modules/veloqrs/rust/veloqrs/src/push/garmin_check.rs#EXPERIMENTAL_FEATURE
+  - says: The same switch lets Veloq send a Garmin watch the sections it is owed while Veloq is closed, and only to a watch that has taken sections before.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/watch_sections.rs#owed_watches
   - says: Climbing bests is a section of the best efforts screen.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx#ClimbingSection
   - says: Update activities from Garmin gates the swap, the stub update, the automatic swap and the upload of originals that change intervals.icu's copy.
@@ -41,6 +43,8 @@ The page opens with a note: {{label experimental.previewNote}} A switch is a swi
 ### {{label experimental.garminBackgroundCheck.title}}
 
 {{label experimental.garminBackgroundCheck.blurb}} It is off until you turn it on, and with no Garmin key the check says so and asks Garmin for nothing.
+
+The same switch keeps your watch's sections fresh while Veloq is closed. Set a best on a Tuesday run, never open Veloq, and once the run is stored the phone sends the Veloq screen on your Garmin the new best to chase. It only reaches a watch that has already taken sections from the Veloq screen, it posts no notification, and with the watch out of reach it tries again later.
 
 ### {{label experimental.climbingBests.title}}
 

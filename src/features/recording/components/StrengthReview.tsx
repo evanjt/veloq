@@ -1,6 +1,7 @@
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { Text } from 'react-native-paper';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { strength, type FfiLiveStrengthSession } from 'veloqrs';
@@ -11,6 +12,7 @@ import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { queryKeys } from '@/shared/query/queryKeys';
+import { formatClockAt } from '@/shared/format/format';
 import { Button } from '@/shared/ui/Button';
 import * as haptics from '@/shared/ui/haptics';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
@@ -19,7 +21,7 @@ import { TextField } from '@/shared/ui/TextField';
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
 import { discardStrengthSession } from '@/features/recording/lib/strengthSurfaces';
-import { colors, darkColors, spacing } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import type { ActivityType } from '@/types';
 
 import { ManualEntry } from './ManualEntry';
@@ -39,6 +41,7 @@ export function StrengthReview({
   activityType,
   lineId,
   onBack,
+  onStartAnother,
 }: {
   session: FfiLiveStrengthSession;
   /** When the workout was stopped, in epoch seconds. */
@@ -46,8 +49,10 @@ export function StrengthReview({
   activityType: ActivityType;
   lineId?: string | undefined;
   onBack: () => void;
+  /** Goes to the start screen, where a start saves this lift through the engine. */
+  onStartAnother: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isDark } = useTheme();
   const queryClient = useQueryClient();
   const themeColors = isDark ? darkColors : colors;
@@ -57,13 +62,27 @@ export function StrengthReview({
   const [saved, setSaved] = useState(false);
   const [noSets, setNoSets] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [backRefused, setBackRefused] = useState(false);
+  // The lift this review opened on. Back resumes the live lift, so it is refused once another runs.
+  const reviewedId = useRef(session.id).current;
+  const reviewedFrom = formatClockAt(
+    new Date((session.startedAt ?? finishedAt) * 1000),
+    i18n.language
+  );
+  const goBack = useCallback(() => {
+    if (session.id !== reviewedId) {
+      setBackRefused(true);
+      return;
+    }
+    onBack();
+  }, [session.id, reviewedId, onBack]);
   // The engine keeps the line with the session, so a relaunch or a return from the pill keeps it
   // when the route no longer carries it.
   const sessionLineId = session.lineId ?? lineId;
   // Back holds the review until it saves, and returns to the workout instead of leaving. The
   // manual form that a session with no sets falls back to keeps its own discard guard. The save's
   // own return to the root is not a back, so it goes through.
-  useBackIntercept(!saved && !noSets, () => onBack());
+  useBackIntercept(!saved && !noSets, goBack);
   // While the review is open the engine leaves the lift to the athlete, or to a new start.
   useEffect(() => {
     strength.setLiftReviewOpen(session.id);
@@ -148,12 +167,27 @@ export function StrengthReview({
             disabled={saving}
           />
           <Button
-            testID="strength-review-back"
-            label={t('strength.recorder.backToWorkout')}
+            testID="strength-review-start-another"
+            label={t('strength.recorder.startAnother')}
             variant="secondary"
-            onPress={onBack}
+            onPress={onStartAnother}
             disabled={saving}
           />
+          <Button
+            testID="strength-review-back"
+            label={t('strength.recorder.backToWorkoutFrom', { time: reviewedFrom })}
+            variant="secondary"
+            onPress={goBack}
+            disabled={saving}
+          />
+          {backRefused ? (
+            <Text
+              testID="strength-review-back-refused"
+              style={[typography.caption, { color: themeColors.textSecondary }]}
+            >
+              {t('strength.recorder.backRefused')}
+            </Text>
+          ) : null}
         </View>
       </ScreenScrollView>
     </View>

@@ -564,13 +564,15 @@ fn moving_with_everything_after_twice_moves_each_later_line_twice() {
     let thursday = add(&engine, draft(Some("2026-01-08"), "Ride", "Tempo"));
     let saturday = add(&engine, draft(Some("2026-01-10"), "Run", "Long"));
     let undated = add(&engine, draft(None, "Swim", "Pool"));
-    engine
-        .db
-        .execute(
-            "UPDATE week_plan_lines SET recorded_activity_id = 'i77' WHERE id = ?1",
-            [&saturday.id],
-        )
-        .unwrap();
+    apply(
+        &engine.db,
+        WeekPlanCommand::Record {
+            id: saturday.id.clone(),
+            activity_id: "i77".into(),
+        },
+        150,
+    )
+    .unwrap();
 
     moved(&engine, &tuesday.id, 1, true);
     moved(&engine, &tuesday.id, 1, true);
@@ -620,21 +622,20 @@ fn an_adopted_upload_keeps_the_join_and_a_removed_activity_clears_it() {
             ..draft(None, "WeightTraining", "Upper B")
         },
     );
-    engine
-        .db
-        .execute(
-            "UPDATE week_plan_lines SET recorded_activity_id = 'local-1' WHERE id = ?1",
-            [&line.id],
-        )
-        .unwrap();
+    apply(
+        &engine.db,
+        WeekPlanCommand::Record {
+            id: line.id.clone(),
+            activity_id: "local-1".into(),
+        },
+        150,
+    )
+    .unwrap();
 
     crate::persistence::ride_rows::move_record_rows(&engine.db, "local-1", "i500").unwrap();
     let held = list_week(&engine.db, MONDAY).unwrap();
     let by_id = |id: &str| held.iter().find(|l| l.id == id).unwrap().clone();
-    assert_eq!(
-        by_id(&line.id).recorded_activity_id.as_deref(),
-        Some("i500")
-    );
+    assert_eq!(by_id(&line.id).activity_ids, ["i500"]);
     assert_eq!(
         by_id(&copy.id).copied_from_activity_id.as_deref(),
         Some("i500")
@@ -646,7 +647,7 @@ fn an_adopted_upload_keeps_the_join_and_a_removed_activity_clears_it() {
     engine.remove_activity("i500").unwrap();
     let held = list_week(&engine.db, MONDAY).unwrap();
     assert_eq!(held.len(), 2, "the lines stay");
-    assert!(held.iter().all(|l| l.recorded_activity_id.is_none()));
+    assert!(held.iter().all(|l| l.activity_ids.is_empty()));
     assert!(held.iter().all(|l| l.copied_from_activity_id.is_none()));
 }
 
@@ -684,14 +685,16 @@ fn recording_an_activity_joins_it_to_the_line_and_refuses_a_line_that_is_gone() 
     };
 
     let change = record(&line.id, "i500").unwrap();
-    assert_eq!(change.before[0].recorded_activity_id, None);
+    assert!(change.before[0].activity_ids.is_empty());
+    assert_eq!(change.after[0].activity_ids, ["i500"]);
+    assert!(change.pairs_before.is_empty());
     assert_eq!(
-        change.after[0].recorded_activity_id.as_deref(),
-        Some("i500")
+        change.pairs_after[0].origin,
+        crate::persistence::plan_pairs::FfiPairOrigin::Recording
     );
     assert_eq!(change.after[0].text, "Hills");
     let held = list_week(&engine.db, MONDAY).unwrap();
-    assert_eq!(held[0].recorded_activity_id.as_deref(), Some("i500"));
+    assert_eq!(held[0].activity_ids, ["i500"]);
 
     assert_eq!(
         record("no-such-line", "i500").unwrap_err(),
@@ -935,7 +938,8 @@ fn a_day_answers_its_workout_with_the_paired_activity_and_leaves_a_note_out() {
     assert!(!entry.editable);
     assert_eq!(entry.planned_moving_time, Some(3600.0));
     assert_eq!(entry.planned_distance, Some(40_000.0));
-    let done = entry.activity.as_ref().unwrap();
+    assert_eq!(entry.activities.len(), 1);
+    let done = &entry.activities[0];
     assert_eq!(
         (done.id.as_str(), done.name.as_str()),
         ("i500", "Hill reps")
@@ -1001,7 +1005,7 @@ fn an_empty_week_answers_eight_slots_and_a_line_answers_for_its_own_week() {
     assert!(entry.editable);
     assert_eq!(entry.owner, FfiPlanOwner::Athlete);
     assert_eq!(entry.planned_moving_time, None);
-    assert_eq!(entry.activity.as_ref().unwrap().name, "Parkrun");
+    assert_eq!(entry.activities[0].name, "Parkrun");
     assert!(later.slots[0].entries.is_empty());
     let this_week = week_screen(&engine.db, MONDAY).unwrap();
     assert_eq!(this_week.slots[0].entries[0].key, any_day.id);
@@ -1371,7 +1375,7 @@ fn a_lift_saved_from_its_review_writes_its_row_and_joins_its_line() {
         .unwrap()
         .into_iter()
         .find(|held| held.id == line.id)
-        .and_then(|held| held.recorded_activity_id);
+        .and_then(|held| held.activity_ids.first().cloned());
     assert_eq!(joined.as_deref(), Some(row.as_str()));
     assert!(engine.live_strength_session().unwrap().is_none());
     assert!(matches!(

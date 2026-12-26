@@ -34,6 +34,7 @@ fn outings(attempts: &[Attempt], excluded: bool) -> Vec<crate::SectionPerformanc
         .enumerate()
         .map(|(i, a)| {
             let lap = crate::SectionLap {
+                pace_text: None,
                 id: format!("{}-lap", a.activity),
                 activity_id: a.activity.clone(),
                 time: a.time,

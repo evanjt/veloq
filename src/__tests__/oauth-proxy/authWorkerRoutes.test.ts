@@ -1049,20 +1049,6 @@ describe('authWorkerRoutes', () => {
         legacy: false,
       });
 
-      function memoryStore() {
-        const values = new Map<string, string>();
-        return {
-          values,
-          get: jest.fn(async (key: string) => values.get(key) ?? null),
-          put: jest.fn(async (key: string, value: string) => {
-            values.set(key, value);
-          }),
-          delete: jest.fn(async (key: string) => {
-            values.delete(key);
-          }),
-        };
-      }
-
       function tokenStore(
         byAthlete: Record<string, ReturnType<typeof device>[]>,
         failOnce: string[]

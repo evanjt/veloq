@@ -3,7 +3,7 @@ title: Hintergrundaufgaben
 description: Was der Bildschirm für Hintergrundaufgaben auflistet, was die Seite einer Aufgabe zeigt und was die Details eines Laufs über sein Ende sagen.
 sidebar:
   order: 1
-translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
+translatedFrom: 74995a1e2a97578cd9dec44f3a4785edb55cb44f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -41,12 +41,16 @@ claims:
     proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
+  - says: A rebuild whose counts wait on elevation says so in place of its counts.
+    proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run recorded before the end was kept says the end was not recorded.
     proof: src/features/settings/lib/runEnd.ts#runEndLine
   - says: Working out activity figures works out each activity's best efforts, zone times, curve figures and map line from what is stored, and counts the activities still missing any of them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity_figures.rs#owed_count
   - says: While the library copy is owed or running, the sync, section finding, the downloads and the figures wait on it by name, and the copy cannot be stopped.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs#copy_holds
+  - says: The original files job says why it downloads and says a wait once, under the title, with the share it spent shown under Limits.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#pageWaitLine
 ---
 
 Veloq erledigt einiges, ohne dass du es verlangst: Es holt neue Aktivitäten, lädt die Messwerte nach, die ihnen fehlen, findet deine Abschnitte und schreibt Backups. Der Bildschirm für Hintergrundaufgaben listet diese Arbeit auf und sagt, was jede Aufgabe gerade tut.
@@ -83,11 +87,15 @@ Zwei Aufgaben unter **{{label backgroundJobs.group.libraryUpkeep}}** haben nur A
 
 Tippst du auf eine Zeile, öffnet sich die Seite dieser Aufgabe. Sie sagt, wofür die Aufgabe da ist, und zeigt dann:
 
-- **{{label backgroundJobs.page.source.intervalsIcu}}**: Der Abschnitt Quelle nennt den Dienst, von dem die Aufgabe ihre Daten holt: intervals.icu, Garmin, der Kartenkachel-Server oder die Orte, die du für Backups gewählt hast. Eine Aufgabe, die keinen Dienst fragt, steht als „{{label backgroundJobs.page.source.thisDevice}}“. Die Synchronisierung, die Messwerte- und Höhen-Downloads und das erneute Abrufen lesen zusätzlich „{{label backgroundJobs.page.source.weather}}“ Das Wetter kommt in den Aktivitätsdaten mit, die intervals.icu schon schickt. Keine Aufgabe fragt es einzeln ab.
+- **{{label backgroundJobs.page.source.intervalsIcu}}**: der Abschnitt Quelle nennt den Dienst, von dem die Aufgabe ihre Daten bekommt: intervals.icu, Garmin, den Kartenkachelserver oder die Orte, die du für Sicherungen gewählt hast. Eine Aufgabe, die keinen Dienst anfragt, zeigt „{{label backgroundJobs.page.source.thisDevice}}“. Die Synchronisierung, die Messwerte, die Höhendownloads und das erneute Laden zeigen außerdem „{{label backgroundJobs.page.source.weather}}“. Das Wetter kommt in den Aktivitätsdaten mit, die intervals.icu ohnehin schickt. Keine Aufgabe fragt es gesondert ab.
 - **{{label backgroundJobs.page.progress}}**: wie viele Aktivitäten von der Gesamtzahl erledigt sind und, solange sie läuft, die Rate und die verbleibende Zeit.
 - **{{label backgroundJobs.page.limits}}**: welchen Anteil der Tagesanfragen an intervals.icu die Aufgabe verbraucht hat und wann er zurückgesetzt wird, eine Sperre, wenn der Server oder das Anfragelimit sie gestoppt hat, und die Aufgabe, hinter der sie wartet.
 - **{{label backgroundJobs.errors.title}}**: was schiefgegangen ist, nach Grund gruppiert und mit einer Anzahl. Tippst du auf einen Grund, öffnen sich die Aktivitäten, bei denen er aufgetreten ist.
 - **{{label backgroundJobs.page.runs}}**: die letzten Läufe, jeweils mit dem Zeitpunkt, was er getan hat, wie er endete und wie lange er dauerte. **{{label backgroundJobs.page.olderRuns}}** holt die Läufe davor dazu.
+
+Ein Warten wird einmal gesagt, unter dem Titel, etwa „Die heutigen Downloads sind von anderen Aktivitätsdaten aufgebraucht, weiter ab 11:18“. **{{label backgroundJobs.page.limits}}** behält den verbrauchten Anteil und wann er zurückgesetzt wird, und eine Steuerung, die nicht möglich ist, nennt ihren eigenen Grund.
+
+**{{label backgroundJobs.jobTitle.originalFiles}}** sagt, wozu es das gibt: Ab Version 0.5 bewahrt Veloq die Originaldatei jeder Aktivität auf deinem Telefon auf, damit du deine Bibliothek selbst sichern kannst. Die Dateien treffen nach und nach im Hintergrund ein, und nichts anderes wartet darauf.
 
 Der Garmin-Abruf bietet während des Laufs Pause und Lauf abbrechen an. Eine Pause dauert, bis du fortsetzt, und Fortsetzen macht in dem Monat weiter, den der Abruf erreicht hat. Auf der eigenen Seite des Backups listet **{{label backgroundJobs.page.destinations}}** jedes Ziel auf. Eines, das seine Kopie bekommen hat, steht als gesendet, mit der Uhrzeit. Eines, dem noch eine Kopie zusteht, steht als offen seit einem Datum, mit **{{label backgroundJobs.page.sendAgain}}**, das die offenen Kopien erneut sendet. **{{label backgroundJobs.page.backupSettings}}** öffnet die Backup-Einstellungen, in denen du Ziele wählst.
 
@@ -121,7 +129,7 @@ Tippst du auf einen Lauf, öffnen sich seine Details:
 
 - **{{label backgroundJobs.run.why}}**: der Grund, warum der Lauf endete, und was er für einen späteren Lauf übrig gelassen hat, oder dass er nichts übrig gelassen hat.
 - **{{label backgroundJobs.run.when}}**: wann er begann und endete und wie lange er dauerte.
-- **{{label backgroundJobs.run.counts}}**: was er aufgenommen, hinzugefügt, geändert, ausgemustert hat und wo er scheiterte, jeweils in der Einheit, die die Aufgabe zählt, etwa Aktivitäten, Abschnitte, Kacheln oder Dateien. Eine Zahl, die die Aufgabe nicht misst, wird nicht gezeigt.
+- **{{label backgroundJobs.run.counts}}**: was er aufgenommen, hinzugefügt, geändert, ausgemustert hat und wo er scheiterte, jeweils in der Einheit, die die Aufgabe zählt, etwa Aktivitäten, Abschnitte, Kacheln oder Dateien. Eine Zahl, die die Aufgabe nicht misst, wird nicht gezeigt. Ein Umbau, dessen Zählungen auf die Höhendaten warten, zeigt an deren Stelle **{{label backgroundJobs.run.countsOwed}}**, bis der Download fertig ist.
 
 Ein Sync nennt die Aktivitäten, die er hinzugefügt und geändert hat, zählt die, die intervals.icu verlassen haben, als ausgemustert und hinterlässt einen Lauf, auch wenn er nur entfernt hat. Die entfernten Aktivitäten stehen im eigenen Verlauf der Aktivität.
 

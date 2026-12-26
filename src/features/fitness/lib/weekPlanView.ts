@@ -1,4 +1,4 @@
-import type { FfiWeekPlanChange, FfiWeekPlanLine } from 'veloqrs';
+import type { FfiPlanPair, FfiWeekPlanChange, FfiWeekPlanLine } from 'veloqrs';
 
 import type { TFunction } from 'i18next';
 
@@ -13,15 +13,23 @@ export function weekOf(day: string): { monday: string; sunday: string } {
   return { monday: formatLocalDate(monday), sunday: formatLocalDate(addLocalDays(monday, 6)) };
 }
 
-/** The lines an Undo of `change` puts back: the ones it touched as they were, and none it added. */
+/**
+ * What an Undo of `change` writes: the lines it touched as they were and none it added, then the
+ * pairs it touched as they were, and the athlete's word taken back on an activity that had none.
+ */
 export function undoOf(change: FfiWeekPlanChange): {
   remove: string[];
   restore: FfiWeekPlanLine[];
+  pairs: FfiPlanPair[];
+  clear: string[];
 } {
   const had = new Set(change.before.map((l) => l.id));
+  const paired = new Set(change.pairsBefore.map((p) => p.activityId));
   return {
     remove: change.after.filter((l) => !had.has(l.id)).map((l) => l.id),
     restore: change.before,
+    pairs: change.pairsBefore,
+    clear: change.pairsAfter.filter((p) => !paired.has(p.activityId)).map((p) => p.activityId),
   };
 }
 

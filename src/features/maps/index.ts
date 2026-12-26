@@ -27,6 +27,7 @@ export {
   useLayersMenu,
 } from './components/MapLayersMenu';
 export { useDetailLayers, detailMapLayerRows } from './components/DetailMapLayers';
+export { MAP_STYLE_OPTIONS } from './lib/mapStyleOptions';
 export { withContextLayers } from './lib/contextLayerSpecs';
 export { useContextPress } from './hooks/useContextPress';
 export { BaseMapView } from './components/BaseMapView';

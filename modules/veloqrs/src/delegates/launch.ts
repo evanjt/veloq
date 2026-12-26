@@ -18,6 +18,8 @@ export interface LaunchDataInput {
   /** Localised word the engine names auto-generated sections with. */
   sectionWord: string;
   heatmapEnabled: boolean;
+  /** Activity ids the phone holds pictures or cameras for; the stats name those not stored. */
+  heldIds?: string[];
 }
 
 /**
@@ -38,7 +40,13 @@ export function launchData(
   if (!host.ready) return undefined;
   return host.timed(
     'launchData',
-    () => host.engine.launchData(input.routeWord, input.sectionWord, tilesPath ?? undefined),
+    () =>
+      host.engine.launchData(
+        input.routeWord,
+        input.sectionWord,
+        tilesPath ?? undefined,
+        input.heldIds ?? []
+      ),
     'launch'
   );
 }

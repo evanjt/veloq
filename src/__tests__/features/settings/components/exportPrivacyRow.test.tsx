@@ -148,10 +148,13 @@ describe('the export privacy row', () => {
     expect(engine.getExportHomeSuggestion).not.toHaveBeenCalled();
   });
 
-  it('turns the unanswered cut off with a zero radius, with no home to confirm', async () => {
+  it('shows the default cut as on before any answer, and turning it off writes a zero', async () => {
     const { settings } = engineWith();
     const tree = await render(<ExportPrivacyRow />);
     await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
+    expect(tree.getByTestId('export-privacy-switch').props.accessibilityState).toMatchObject({
+      checked: true,
+    });
 
     await fireEvent.press(tree.getByTestId('export-privacy-switch'));
 
@@ -354,6 +357,21 @@ describe('the export privacy row', () => {
     expect(JSON.stringify(tree.getByTestId('export-privacy-count').props.children)).not.toContain(
       'exportPrivacyNothingTrimmed'
     );
+  });
+
+  it('reads a home placed with no radius answered as the default cut, not as nothing trimmed', async () => {
+    const { settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    const row = await render(<HomePrivacyRow />);
+    expect(await row.findByText(/250/)).toBeTruthy();
+    expect(row.queryByText('settings.exportPrivacyNotSet')).toBeNull();
+  });
+
+  it('reads a library never asked as the start and end cut at the default', async () => {
+    engineWith();
+    const row = await render(<HomePrivacyRow />);
+    expect(await row.findByText(/settings\.exportPrivacyEndsLeftOut/)).toBeTruthy();
   });
 
   it('never rounds a non-zero share down to zero', () => {

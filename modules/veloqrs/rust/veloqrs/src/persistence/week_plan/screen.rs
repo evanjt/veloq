@@ -29,8 +29,9 @@ pub struct WeekPlanEntry {
     pub name: String,
     /// The athlete's line in full, `None` for a source's event.
     pub line: Option<WeekPlanLine>,
-    /// The activity that answered the entry, `None` when none did.
-    pub activity: Option<WeekPlanActivity>,
+    /// The activities that answered the entry, empty when none did. One held
+    /// by no row of the library is left out.
+    pub activities: Vec<WeekPlanActivity>,
     /// Unit: second.
     pub planned_moving_time: Option<f64>,
     /// Unit: metre.
@@ -82,8 +83,8 @@ pub(super) fn activity_named(
 }
 
 /// One week, any day of it, by day: the source's workouts and races, then the
-/// athlete's lines, each with the activity that answered it. Notes, targets and
-/// every other category of the source's calendar are not entries.
+/// athlete's lines, each with the activities that answered it. Notes, targets
+/// and every other category of the source's calendar are not entries.
 pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, String> {
     use crate::persistence::calendar::{FfiPlanOwner, FfiPlannedCategory};
 
@@ -113,27 +114,30 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
     };
 
     let mut answered = std::collections::HashSet::new();
-    let events = crate::persistence::calendar::pooled::planned_events(conn, start, end)
+    let events = crate::persistence::calendar::pooled::source_events_answered(conn, start, end)
         .map_err(|e| e.to_string())?;
     let mut place = |slots: &mut Vec<WeekPlanSlot>, day: Option<&str>, entry: WeekPlanEntry| {
         if let Some(i) = slot_of(day) {
-            if let Some(a) = &entry.activity {
+            for a in &entry.activities {
                 answered.insert(a.id.clone());
             }
             slots[i].entries.push(entry);
         }
     };
-    for event in events.into_iter().filter(|e| {
-        e.owner == FfiPlanOwner::Source
-            && matches!(
-                e.category,
-                FfiPlannedCategory::Workout | FfiPlannedCategory::Race
-            )
+    let named = |ids: &[String]| -> Result<Vec<WeekPlanActivity>, String> {
+        let mut named = Vec::new();
+        for id in ids {
+            named.extend(activity_named(conn, id)?);
+        }
+        Ok(named)
+    };
+    for (event, activity_ids) in events.into_iter().filter(|(e, _)| {
+        matches!(
+            e.category,
+            FfiPlannedCategory::Workout | FfiPlannedCategory::Race
+        )
     }) {
-        let activity = match event.paired_activity_id.as_deref() {
-            Some(id) => activity_named(conn, id)?,
-            None => None,
-        };
+        let activities = named(&activity_ids)?;
         let day = event.day.clone();
         place(
             &mut slots,
@@ -145,17 +149,14 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
                 sport: event.sport,
                 name: event.name,
                 line: None,
-                activity,
+                activities,
                 planned_moving_time: event.moving_time,
                 planned_distance: event.distance,
             },
         );
     }
     for line in list_week(conn, week)? {
-        let activity = match line.recorded_activity_id.as_deref() {
-            Some(id) => activity_named(conn, id)?,
-            None => None,
-        };
+        let activities = named(&line.activity_ids)?;
         let name = if line.text.is_empty() {
             line.saved_workout_name.clone().unwrap_or_default()
         } else {
@@ -171,7 +172,7 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
                 editable: true,
                 sport: line.sport.clone(),
                 name,
-                activity,
+                activities,
                 planned_moving_time: planned_seconds_of(&line),
                 planned_distance: line.planned_metres,
                 line: Some(line),

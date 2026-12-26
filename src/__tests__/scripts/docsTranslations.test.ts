@@ -91,8 +91,24 @@ describe('a basic page with no German page', () => {
     expect(missingTranslations(ROOT, 'da')).toEqual([]);
   });
 
+  it('does not exist in the real tree: every basic page is translated into Italian', () => {
+    expect(missingTranslations(ROOT, 'it')).toEqual([]);
+  });
+
   it('does not exist in the real tree: every basic page is translated into French', () => {
     expect(missingTranslations(ROOT, 'fr')).toEqual([]);
+  });
+
+  it('does not exist in the real tree: every basic page is translated into Spanish', () => {
+    expect(missingTranslations(ROOT, 'es')).toEqual([]);
+  });
+
+  it('does not exist in the real tree: every basic page is translated into Japanese', () => {
+    expect(missingTranslations(ROOT, 'ja')).toEqual([]);
+  });
+
+  it('does not exist in the real tree: every basic page is translated into Simplified Chinese', () => {
+    expect(missingTranslations(ROOT, 'zh')).toEqual([]);
   });
 });
 
@@ -123,9 +139,10 @@ describe('an advanced page with no German page', () => {
     expect(missingTranslations(root, 'de')).toEqual([`${PAGES}/trails/index.md`]);
   });
 
-  it('does not exist in the real tree: every advanced page is translated into German and Dutch', () => {
+  it('does not exist in the real tree: every advanced page is translated into German, Dutch and Portuguese', () => {
     expect(missingTranslations(ROOT, 'de', true)).toEqual([]);
     expect(missingTranslations(ROOT, 'nl', true)).toEqual([]);
+    expect(missingTranslations(ROOT, 'pt', true)).toEqual([]);
   });
 
   it('does not exist in the real tree: every advanced page is translated into French', () => {
@@ -185,6 +202,34 @@ describe('the record of the English a page was translated from', () => {
     expect(danish.length).toBeGreaterThan(0);
     expect(translationProblems(ROOT).filter((problem) => problem.includes('/da/'))).toEqual([]);
     expect(behindTranslations(ROOT).filter((path) => path.includes('/da/'))).toEqual([]);
+  });
+
+  it('records the real tree: every Japanese page names the English it was made from', () => {
+    const japanese = readPages(ROOT).filter((page) => page.path.startsWith(`${PAGES}/ja/`));
+    expect(japanese.length).toBeGreaterThan(0);
+    expect(translationProblems(ROOT).filter((problem) => problem.includes('/ja/'))).toEqual([]);
+    expect(behindTranslations(ROOT).filter((path) => path.includes('/ja/'))).toEqual([]);
+  });
+
+  it('records the real tree: every Italian page names the English it was made from', () => {
+    const italian = readPages(ROOT).filter((page) => page.path.startsWith(`${PAGES}/it/`));
+    expect(italian.length).toBeGreaterThan(0);
+    expect(translationProblems(ROOT).filter((problem) => problem.includes('/it/'))).toEqual([]);
+    expect(behindTranslations(ROOT).filter((path) => path.includes('/it/'))).toEqual([]);
+  });
+
+  it('records the real tree: every Spanish page names the English it was made from', () => {
+    const spanish = readPages(ROOT).filter((page) => page.path.startsWith(`${PAGES}/es/`));
+    expect(spanish.length).toBeGreaterThan(0);
+    expect(translationProblems(ROOT).filter((problem) => problem.includes('/es/'))).toEqual([]);
+    expect(behindTranslations(ROOT).filter((path) => path.includes('/es/'))).toEqual([]);
+  });
+
+  it('records the real tree: every Chinese page names the English it was made from', () => {
+    const chinese = readPages(ROOT).filter((page) => page.path.startsWith(`${PAGES}/zh/`));
+    expect(chinese.length).toBeGreaterThan(0);
+    expect(translationProblems(ROOT).filter((problem) => problem.includes('/zh/'))).toEqual([]);
+    expect(behindTranslations(ROOT).filter((path) => path.includes('/zh/'))).toEqual([]);
   });
 
   it('records the real tree: every German page names the English it was made from', () => {
@@ -316,11 +361,11 @@ describe('the Dutch diagram text', () => {
 });
 
 describe('the Portuguese diagram text', () => {
-  it('holds a string for every chart a basic page shows', () => {
+  it('holds a string for every chart any page shows', () => {
     const { texts } = readDiagrams(ROOT);
     const used = new Set(
       readPages(ROOT)
-        .filter((page) => !page.path.includes('/advanced/') && !/docs\/[a-z]{2}\//.test(page.path))
+        .filter((page) => !/docs\/[a-z]{2}\//.test(page.path))
         .flatMap((page) => [...page.body.matchAll(/\{\{diagram ([^}\s]+)\}\}/g)].map((m) => m[1]))
     );
     expect(used.size).toBeGreaterThan(0);
@@ -428,5 +473,23 @@ describe('the Polish diagram text', () => {
   it('is read from the file the docs build reads', () => {
     const file = readFileSync(join(ROOT, 'site/src/diagram-text/pl.json'), 'utf8');
     expect(JSON.parse(file)).toBeInstanceOf(Object);
+  });
+});
+
+describe('the Simplified Chinese diagram text', () => {
+  it('holds a string for every chart a basic page shows', () => {
+    const { texts } = readDiagrams(ROOT);
+    const used = new Set(
+      readPages(ROOT)
+        .filter((page) => !page.path.includes('/advanced/') && !/docs\/[a-z]{2}\//.test(page.path))
+        .flatMap((page) => [...page.body.matchAll(/\{\{diagram ([^}\s]+)\}\}/g)].map((m) => m[1]))
+    );
+    expect(used.size).toBeGreaterThan(0);
+    const missing = [...used].flatMap((id) =>
+      Object.keys(texts.en ?? {}).filter(
+        (key) => key.startsWith(`${id}.`) && texts.zh?.[key] === undefined
+      )
+    );
+    expect(missing).toEqual([]);
   });
 });

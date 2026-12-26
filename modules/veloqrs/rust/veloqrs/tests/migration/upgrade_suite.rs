@@ -378,10 +378,14 @@ fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line_and_a
         let dir = TempDir::new().expect("tempdir");
         let path = upgraded.copy_after_into(dir.path());
         let conn = Connection::open(&path).expect("open the copy");
-        let held: i64 = conn
-            .query_row("SELECT count(*) FROM week_plan_lines", [], |row| row.get(0))
-            .unwrap_or_else(|e| panic!("the upgraded {} library: {e}", upgraded.name));
-        assert_eq!(held, 0, "the upgraded {} library", upgraded.name);
+        for table in ["week_plan_lines", "plan_workouts", "plan_pairs"] {
+            let held: i64 = conn
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap_or_else(|e| panic!("the upgraded {} library: {e}", upgraded.name));
+            assert_eq!(held, 0, "{table} of the upgraded {} library", upgraded.name);
+        }
 
         let draft = WeekPlanDraft {
             week: "2026-01-05".into(),
@@ -812,10 +816,13 @@ fn lines_of(conn: &Connection) -> Vec<(String, String, Option<String>, String, S
 
 /// Scenario: a 0.5.0 development library from before a plan line had a kind
 /// holds a line on a day, one on no day, one the athlete accepted the steps
-/// of, one an activity was recorded from and one naming a saved workout.
-/// Expected behaviour: the upgrade keeps every line and every value it held,
-/// and each reads as a session: a dated one on its own day alone, with no
-/// note, figure or priority.
+/// of, one an activity was recorded from, one naming a saved lift it still
+/// holds and one naming a lift already deleted.
+/// Expected behaviour: the upgrade keeps every line and every value it held
+/// but the saved lift's id, the recorded activity as the line's pair, and each
+/// reads as a session: a dated one on its own day alone, with no note, figure
+/// or priority. The line naming a held lift owns a copy of its sets, and the
+/// other reads as its sport's name.
 #[test]
 fn a_development_library_keeps_every_plan_line_as_a_session() {
     use veloqrs::persistence::week_plan::{WeekPlanKind, list_week};
@@ -841,13 +848,26 @@ fn a_development_library_keeps_every_plan_line_as_a_session() {
                 ('line-recorded', '2026-12-21', '2026-12-24', 'Ride', 'Hill repeats',
                  NULL, 'i500', 'i501', 3, 8, 9, 0),
                 ('line-saved', '2026-12-21', '2026-12-25', 'WeightTraining', '',
-                 'saved-upper-b', NULL, NULL, 4, 10, 10, 0);
+                 'saved-upper-b', NULL, NULL, 4, 10, 10, 0),
+                ('line-gone', '2026-12-21', '2026-12-26', 'WeightTraining', '',
+                 'saved-gone', NULL, NULL, 5, 11, 11, 0);
+            INSERT INTO strength_sessions (id, kind, name, created_at)
+                VALUES ('saved-upper-b', 'saved', 'Upper B', 3);
+            INSERT INTO strength_session_exercises
+                (session_id, position, exercise_category, exercise_name, rest_secs)
+                VALUES ('saved-upper-b', 0, 28, 1, 90);
+            INSERT INTO strength_session_sets
+                (session_id, exercise_position, set_index, reps, weight_kg, planned_reps,
+                 planned_weight_kg)
+                VALUES ('saved-upper-b', 0, 0, 8, 60.0, 8, 60.0),
+                       ('saved-upper-b', 0, 1, 8, 60.0, 8, 60.0);
             "#,
         )
         .expect("seed the development library");
     }
-    let held_columns = "id, week_start, day, sport, text, saved_workout_id, \
-        copied_from_activity_id, recorded_activity_id, position, created_at, updated_at, follow";
+    // The recorded activity moves to the pairs, and is held to it below.
+    let held_columns = "id, week_start, day, sport, position, created_at, updated_at, follow, \
+        copied_from_activity_id";
     let before = {
         let conn = Connection::open(&path).expect("open");
         super::migration_support::rows_of(
@@ -859,7 +879,7 @@ fn a_development_library_keeps_every_plan_line_as_a_session() {
                 .collect::<Vec<_>>(),
         )
     };
-    assert_eq!(before.len(), 5);
+    assert_eq!(before.len(), 6);
 
     drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
 
@@ -876,8 +896,14 @@ fn a_development_library_keeps_every_plan_line_as_a_session() {
         before
     );
     let lines = list_week(&conn, "2026-12-21").expect("list the week");
-    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.len(), 6);
     for line in &lines {
+        let recorded: &[&str] = if line.id == "line-recorded" {
+            &["i501"]
+        } else {
+            &[]
+        };
+        assert_eq!(line.activity_ids, recorded, "{}", line.id);
         assert_eq!(line.kind, WeekPlanKind::Session, "{}", line.id);
         assert_eq!(line.end_day, line.day, "{}", line.id);
         assert_eq!(
@@ -898,4 +924,156 @@ fn a_development_library_keeps_every_plan_line_as_a_session() {
         .find(|line| line.id == "line-followed")
         .unwrap();
     assert!(followed.follow, "the accepted steps stay accepted");
+    let words = |id: &str| {
+        let line = lines.iter().find(|line| line.id == id).unwrap();
+        (line.text.clone(), line.saved_workout_id.clone())
+    };
+    assert_eq!(words("line-day"), ("Easy by the river".into(), None));
+    assert_eq!(words("line-gone"), ("Weight Training".into(), None));
+    let copied = lines.iter().find(|line| line.id == "line-saved").unwrap();
+    assert_eq!(copied.saved_workout_id.as_deref(), Some("saved-upper-b"));
+    let workout = copied.workout.as_ref().expect("the line owns a copy");
+    assert_eq!(workout.name, "Upper B");
+    let body: serde_json::Value = serde_json::from_str(&workout.body).expect("a JSON body");
+    let reps: Vec<_> = body["exercises"][0]["sets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|set| (set["reps"].as_u64(), set["weightKg"].as_f64()))
+        .collect();
+    assert_eq!(reps, vec![(Some(8), Some(60.0)); 2]);
+    let old_column: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM week_plan_lines WHERE saved_workout_id IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(old_column, 0, "nothing reads the old column again");
+}
+
+/// Scenario: a reader filed Apple Health days under a wrong year before the
+/// engine refused them, and each left a row the charts could not place.
+/// Expected behaviour: the upgrade drops the Apple Health days past tomorrow
+/// or before 1970 and the shown days they made, and keeps every other day,
+/// including a Health Connect day under a wrong year, which is not its to drop.
+#[test]
+fn an_upgrade_drops_apple_health_days_under_a_wrong_year() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let short_of = super::migration_support::version_before(include_str!(
+        "../../src/migrations/m20261225_234500_health_platform_wrong_year_days.sql"
+    ));
+    {
+        let conn = super::migration_support::seed_at_version(&path, short_of);
+        conn.execute_batch(
+            r#"
+            INSERT INTO wellness_upstream (date, source, steps) VALUES
+                ('2025-03-04', 'apple_health', 8000),
+                ('2569-03-04', 'apple_health', 1),
+                ('0008-03-04', 'apple_health', 2),
+                ('2569-03-05', 'health_connect', 3);
+            INSERT INTO wellness (date, steps, steps_from) VALUES
+                ('2025-03-04', 8000, 'apple_health'),
+                ('2569-03-04', 1, 'apple_health'),
+                ('0008-03-04', 2, 'apple_health'),
+                ('2569-03-05', 3, 'health_connect');
+            "#,
+        )
+        .expect("seed the library");
+    }
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).expect("reopen");
+    let dates = |table: &str| -> Vec<String> {
+        conn.prepare(&format!("SELECT date FROM {table} ORDER BY date"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let kept = vec!["2025-03-04".to_string(), "2569-03-05".to_string()];
+    assert_eq!(dates("wellness_upstream"), kept);
+    assert_eq!(dates("wellness"), kept);
+}
+
+/// Scenario: a 0.5.0 development library holds lines an activity was recorded
+/// from: one on its own, two naming one activity, the earlier changed first,
+/// and one naming a key parked while a health session was replaced.
+/// Expected behaviour: each activity becomes one pair of a recording on its
+/// line, the line changed last keeping a shared one, the parked key as it
+/// stood, and the lines keep their every other value.
+#[test]
+fn a_development_library_moves_each_recorded_activity_into_its_pair() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let short_of = super::migration_support::version_before(include_str!(
+        "../../src/migrations/m20261225_223959_plan_pairs.sql"
+    ));
+    {
+        let conn = super::migration_support::seed_at_version(&path, short_of);
+        conn.execute_batch(
+            r#"
+            INSERT INTO week_plan_lines
+                (id, week_start, day, sport, text, recorded_activity_id, position,
+                 created_at, updated_at)
+            VALUES
+                ('line-alone', '2026-12-21', '2026-12-22', 'Run', 'Easy', 'i500', 0, 5, 5),
+                ('line-earlier', '2026-12-21', '2026-12-23', 'Ride', 'Spin', 'i600', 1, 6, 7),
+                ('line-later', '2026-12-21', '2026-12-23', 'Ride', 'Tempo', 'i600', 2, 6, 9),
+                ('line-parked', '2026-12-21', '2026-12-24', 'Ride', 'Hills',
+                 'health:hc-1#parked', 3, 8, 8),
+                ('line-none', '2026-12-21', NULL, 'Swim', 'Pool', NULL, 4, 10, 10);
+            "#,
+        )
+        .expect("seed the development library");
+    }
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).expect("reopen");
+    let pairs: Vec<(String, String, String, String, i64)> = conn
+        .prepare(
+            "SELECT activity_id, owner, entry, origin, decided_at FROM plan_pairs
+             ORDER BY activity_id",
+        )
+        .expect("pairs")
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .expect("pairs")
+        .collect::<Result<_, _>>()
+        .expect("pairs");
+    let pair = |activity: &str, line: &str, at: i64| {
+        (
+            activity.to_owned(),
+            "athlete".to_owned(),
+            line.to_owned(),
+            "recording".to_owned(),
+            at,
+        )
+    };
+    assert_eq!(
+        pairs,
+        [
+            pair("health:hc-1#parked", "line-parked", 8),
+            pair("i500", "line-alone", 5),
+            pair("i600", "line-later", 9),
+        ]
+    );
+    assert!(
+        !super::migration_support::columns_of(&conn, "week_plan_lines")
+            .iter()
+            .any(|column| column == "recorded_activity_id"),
+        "the column is gone"
+    );
+    assert_eq!(lines_of(&conn).len(), 5, "every line stays");
 }

@@ -49,9 +49,10 @@ type LaneSpec = {
 
 const FEET_PER_METRE = 3.280839895;
 const KM_PER_MILE = 1.609344;
+const YARDS_PER_METRE_HUNDRED = 0.9144;
 
 /** The lanes in the order they stack, in the unit system the page writes distances in. */
-function laneSpecs(): LaneSpec[] {
+function laneSpecs(swim = false): LaneSpec[] {
   const imperial = unitSystemNow() === 'imperial';
   const perMile = (minutesPerKm: number) => minutesPerKm * KM_PER_MILE;
   return [
@@ -87,9 +88,12 @@ function laneSpecs(): LaneSpec[] {
     {
       key: 'pace',
       label: 'connectPage.chart.pace',
-      unit: imperial ? 'min/mi' : 'min/km',
+      // A swim's pace is over 100 m or 100 yd, so its series is minutes per 100 m.
+      unit: swim ? (imperial ? 'min/100 yd' : 'min/100 m') : imperial ? 'min/mi' : 'min/km',
       stream: 'pace',
-      ...(imperial ? { convert: perMile } : {}),
+      ...(imperial
+        ? { convert: swim ? (minutes: number) => minutes * YARDS_PER_METRE_HUNDRED : perMile }
+        : {}),
       format: paceText,
     },
     {
@@ -132,14 +136,14 @@ function laneSpecs(): LaneSpec[] {
 }
 
 /** The lanes with cadence in the unit the sport records it in: rpm for revolutions, spm for steps and strokes. */
-export function lanesFor(cadenceUnit: FfiCadenceUnit | undefined) {
+export function lanesFor(cadenceUnit: FfiCadenceUnit | undefined, swim = false) {
   const unit = cadenceUnitLabel(cadenceUnit);
-  return laneSpecs().map((lane) => (lane.key === 'cadence' ? { ...lane, unit } : lane));
+  return laneSpecs(swim).map((lane) => (lane.key === 'cadence' ? { ...lane, unit } : lane));
 }
 
 /**
  * The activity's streams with a pace series, minutes per kilometre from the
- * speed stream, for a run or a walk; a sample under the sport's stop speed has no pace, nor has a grade adjusted one. Any other
+ * speed stream, for a run or a walk (minutes per 100 m for a swim); a sample under the sport's stop speed has no pace, nor has a grade adjusted one. Any other
  * sport's streams come back as they are.
  */
 export function withPace(
@@ -148,7 +152,9 @@ export function withPace(
 ): ChartData | null {
   const family = sportMark(sportType).family;
   const speed = data?.series['velocity'];
-  if (!data || !speed || (family !== 'run' && family !== 'walk')) return data;
+  if (!data || !speed || (family !== 'run' && family !== 'walk' && family !== 'swim')) return data;
+  // A swim's pace is over 100 m, every other over a kilometre.
+  const unitMetres = family === 'swim' ? 100 : 1000;
   const floor = stoppedSpeedMs((sportType ?? '') as ActivityType);
   const gap = data.series['gap'];
   // A grade adjusted pace is minutes a kilometre, so the slowest it can be and still move is the floor's.
@@ -157,7 +163,7 @@ export function withPace(
     ...data,
     series: {
       ...data.series,
-      pace: speed.map((metres) => (metres >= floor ? 1000 / metres / 60 : NaN)),
+      pace: speed.map((metres) => (metres >= floor ? unitMetres / metres / 60 : NaN)),
       ...(gap ? { gap: gap.map((minutes) => (minutes > slowest ? NaN : minutes)) } : {}),
     },
   };
@@ -170,7 +176,8 @@ export function recordedLanes(
   cadenceUnit: FfiCadenceUnit | undefined
 ) {
   const paced = withPace(data, sportType);
-  return paced ? lanesFor(cadenceUnit).filter((lane) => seriesRange(paced, lane.key)) : [];
+  const swim = sportMark(sportType).family === 'swim';
+  return paced ? lanesFor(cadenceUnit, swim).filter((lane) => seriesRange(paced, lane.key)) : [];
 }
 
 /** The order lanes earn a place in the first four: elevation, power, heart rate, then pace or speed, pace first for a run. */
@@ -197,6 +204,8 @@ type XAxisChoice = 'distance' | 'time';
 export function ActivityLanes(props: {
   data: ChartData | null;
   cadenceUnit?: FfiCadenceUnit | undefined;
+  /** The activity's sport, which says whether the pace lane is over a kilometre or 100 m. */
+  sportType?: string | null | undefined;
   series: { loading: boolean; error: ReadError | null; retry: () => void } | undefined;
   position: Position | null;
   onPosition: (position: Position | null) => void;
@@ -210,8 +219,8 @@ export function ActivityLanes(props: {
   const { t } = useTranslation();
   const [axis, setAxis] = useState<XAxisChoice>('distance');
   const recorded = useMemo(
-    () => recordedLanes(data, undefined, props.cadenceUnit),
-    [data, props.cadenceUnit]
+    () => recordedLanes(data, props.sportType, props.cadenceUnit),
+    [data, props.sportType, props.cadenceUnit]
   );
   const [chosen, setOff] = useState<ReadonlySet<string> | null>(null);
   const off = useMemo(

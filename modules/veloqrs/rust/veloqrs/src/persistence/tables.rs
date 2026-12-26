@@ -895,8 +895,21 @@ static TABLES: &[Table] = &[
         "week_plan_lines",
         Record,
         "the lines the athlete wrote for a week, each on a day of it or on none, with the past \
-         activity a fill copied it from and the activity recorded from it",
+         activity a fill copied it from",
     ).feeds(&[domain(Calendar)]),
+    t(
+        "plan_workouts",
+        Record,
+        "the workout each plan entry owns, a copy of the saved one it came from, so a change to \
+         that saved workout never rewrites a week",
+    ).feeds(&[domain(Calendar)]),
+    t(
+        "plan_pairs",
+        Record,
+        "which plan entry the athlete said an activity answered, their line or a received event, \
+         or that it was in no plan, over the source's own pairing; kept while the entry is not \
+         held, until it is",
+    ).feeds(&[domain(Calendar), item(Activities, "activity_id")]),
     t(
         "exercise_set_corrections",
         Record,
@@ -1295,6 +1308,8 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("zone_settings", Scoping::Whole(Metadata)),
     ("saved_views", Scoping::Whole(Metadata)),
     ("week_plan_lines", Scoping::Whole(Metadata)),
+    ("plan_workouts", Scoping::Whole(Metadata)),
+    ("plan_pairs", Scoping::Whole(Metadata)),
     ("exercise_set_corrections", Scoping::Whole(Metadata)),
     ("route_names", Scoping::Whole(Metadata)),
     ("route_numbers", Scoping::Whole(Metadata)),
@@ -1455,6 +1470,7 @@ pub enum OnMerge {
 /// record, and what a merge does to it.
 const MERGE_RULES: &[(&str, OnMerge)] = &[
     ("activity_edits", OnMerge::Follows),
+    ("plan_pairs", OnMerge::Follows),
     ("activity_labels", OnMerge::Follows),
     ("heatmap_hidden_activities", OnMerge::Follows),
     ("exercise_set_corrections", OnMerge::Follows),

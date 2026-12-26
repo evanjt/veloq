@@ -2328,6 +2328,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
         library_rows: Vec::new(),
         backup_scopes: Vec::new(),
         device_name: None,
+        install_id: None,
         athlete_id: None,
         entries: vec![RecordRow {
             table: "route_names".to_string(),

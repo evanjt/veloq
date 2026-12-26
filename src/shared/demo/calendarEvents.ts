@@ -8,14 +8,16 @@ export interface DemoCalendarEventBody {
 }
 
 /**
- * Generate demo calendar events relative to the current date.
- * Returns planned workouts for today and tomorrow.
+ * Generate demo calendar events relative to the current date: planned workouts for today and
+ * tomorrow, then one event of every other category the source sends, so each kind of entry shows.
  */
 export function getDemoCalendarEvents(): DemoCalendarEventBody[] {
   const today = new Date();
   const tomorrow = addLocalDays(today, 1);
+  const monday = addLocalDays(today, -((today.getDay() + 6) % 7));
 
   const fmt = (d: Date): string => formatLocalDate(d);
+  const day = (offset: number): string => `${fmt(addLocalDays(today, offset))}T00:00:00`;
 
   return [
     {
@@ -65,6 +67,90 @@ export function getDemoCalendarEvents(): DemoCalendarEventBody[] {
         target: 'H',
         lthr: 165,
       },
+    },
+    {
+      id: 90003,
+      name: 'Harbour 10 km',
+      start_date_local: `${fmt(addLocalDays(today, 5))}T09:30:00`,
+      category: 'RACE_B',
+      type: 'Run',
+      moving_time: 2700,
+    },
+    {
+      id: 90004,
+      name: 'Bike in for a service',
+      start_date_local: day(2),
+      category: 'NOTE',
+    },
+    {
+      id: 90005,
+      name: 'Travel week: keep it easy',
+      start_date_local: `${fmt(monday)}T00:00:00`,
+      category: 'NOTE',
+      for_week: true,
+    },
+    {
+      id: 90006,
+      name: 'Weekend at the coast',
+      start_date_local: day(8),
+      end_date_local: day(11),
+      category: 'HOLIDAY',
+    },
+    {
+      id: 90007,
+      name: 'Head cold',
+      start_date_local: day(-9),
+      end_date_local: day(-7),
+      category: 'SICK',
+    },
+    {
+      id: 90008,
+      name: 'Sore calf',
+      start_date_local: day(-16),
+      category: 'INJURED',
+    },
+    {
+      id: 90009,
+      name: 'Weekly running time',
+      start_date_local: `${fmt(monday)}T00:00:00`,
+      category: 'TARGET',
+      type: 'Run',
+      time_target: 14400,
+    },
+    {
+      id: 90010,
+      name: 'Spring season',
+      start_date_local: day(-28),
+      category: 'SEASON_START',
+    },
+    {
+      id: 90011,
+      name: 'Spring base',
+      start_date_local: day(-27),
+      category: 'PLAN',
+      plan_name: 'Spring base',
+    },
+    {
+      id: 90012,
+      name: 'New eFTP',
+      start_date_local: day(-20),
+      category: 'SET_EFTP',
+      type: 'Ride',
+      icu_ftp: 280,
+    },
+    {
+      id: 90013,
+      name: 'Fitness days',
+      start_date_local: day(-35),
+      category: 'FITNESS_DAYS',
+      ctl_days: 42,
+      atl_days: 7,
+    },
+    {
+      id: 90014,
+      name: 'Fitness set',
+      start_date_local: day(-35),
+      category: 'SET_FITNESS',
     },
   ];
 }

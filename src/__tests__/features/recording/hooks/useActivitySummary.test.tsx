@@ -293,6 +293,7 @@ const mockEngine = {
     runPaceTrend: { sampleCount: 0, history: [] },
     swimPaceTrend: { sampleCount: 0, history: [] },
     sportMix: { rides: 1, runs: 0, swims: 0 },
+    sportFamilies: ['Ride'],
     fitnessDays: 42,
     fatigueDays: 7,
     decouplingSources: mockSources,

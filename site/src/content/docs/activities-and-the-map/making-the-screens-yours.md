@@ -5,7 +5,7 @@ sidebar:
   order: 8
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
-    proof: src/app/sheets/edit-layout.tsx
+    proof: src/features/settings/screens/EditLayoutSheet.tsx
   - says: The screens that can be edited are section, route, fitness, activity, the feed card and insights.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screen_layout.rs
   - says: On the activity screen the charts are always shown, and zones and stat cards can be switched on or off but their order does not change.
@@ -24,7 +24,7 @@ Open Settings, then **{{label layout.editScreens}}**. Pick a screen, then switch
 
 {{walk tab-settings}}
 
-You can also reach it from the screen itself: the feed card's hold menu, a note at the foot of the charts saying how many blocks are hidden, and the section, route and fitness screens each have a way in.
+You can also reach it from the screen itself: the feed card's hold menu, a note at the foot of the charts saying how many blocks are hidden, and the section, route, fitness and activity screens each have a way in, the activity's in its header menu.
 
 What can be edited:
 

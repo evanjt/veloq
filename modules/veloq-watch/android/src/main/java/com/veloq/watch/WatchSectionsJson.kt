@@ -1,11 +1,30 @@
 package com.veloq.watch
 
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+
 /**
- * A message from the watch as the JSON the engine reads. Written by hand so it runs the same in a
- * unit test as on the phone. A null leaves its key out, as it does on the way to the watch.
+ * A message from the watch as the JSON the engine reads, written by hand so it runs the same in a
+ * unit test as on the phone, and a batch the engine composed as the values the link sends. A null
+ * leaves its key out, as it does on the way to the watch.
  */
 internal object WatchSectionsJson {
   fun encode(value: Any?): String = StringBuilder().also { write(it, value) }.toString()
+
+  /** The engine's JSON as maps, lists, strings, booleans and numbers. A JSON null is left out of a dictionary. */
+  fun decode(text: String): Any? = plain(JSONTokener(text).nextValue())
+
+  private fun plain(value: Any?): Any? = when (value) {
+    is JSONObject -> value.keys().asSequence()
+      .mapNotNull { key -> plain(value.get(key))?.let { key to it } }
+      .toMap()
+    is JSONArray -> (0 until value.length()).map { plain(value.get(it)) }
+    JSONObject.NULL -> null
+    is java.math.BigDecimal -> value.toDouble()
+    is java.math.BigInteger -> value.toLong()
+    else -> value
+  }
 
   private fun write(out: StringBuilder, value: Any?) {
     when (value) {

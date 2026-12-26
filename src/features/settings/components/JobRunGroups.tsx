@@ -75,7 +75,17 @@ function rowLines(t: TFunction, row: FfiRunRow, isMetric: boolean): string[] {
 }
 
 /** One thing the run touched, opening its own page when the library still holds it. */
-function RunRow({ row, thing, testID }: { row: FfiRunRow; thing: FfiRunThing; testID: string }) {
+function RunRow({
+  row,
+  thing,
+  role,
+  testID,
+}: {
+  row: FfiRunRow;
+  thing: FfiRunThing;
+  role: FfiRunRole;
+  testID: string;
+}) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
@@ -94,6 +104,13 @@ function RunRow({ row, thing, testID }: { row: FfiRunRow; thing: FfiRunThing; te
         id: change.sectionId,
         params: { event: String(change.eventId) },
       });
+  } else if (thing === FfiRunThing.Import && Number.isInteger(Number(row.id))) {
+    // An import item's id is the import run's own, and its entries screen needs a filter.
+    const filter = role === FfiRunRole.Failed || role === FfiRunRole.Skipped ? 'refused' : 'new';
+    onPress = () =>
+      navigateTo(
+        routeFromData({ pathname: '/import-entries', params: { runId: row.id, filter } })
+      );
   } else if (opens !== undefined) {
     if (thing === FfiRunThing.Activity) {
       onPress = () => openDetail({ kind: 'activity', id: opens, params: {} });
@@ -151,6 +168,7 @@ function RunGroupCard({ runId, group }: { runId: number; group: FfiRunGroup }) {
               key={`${row.id}-${row.detail}-${index}`}
               row={row}
               thing={group.thing}
+              role={group.role}
               testID={`job-run-row-${key}-${index}`}
             />
           ))}

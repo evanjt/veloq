@@ -66,7 +66,7 @@ import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
 import { Stack } from './Stack';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'destructiveText';
 /**
  * `compact` is drawn at the selector chip's height with the small label, so a
  * control beside chips reads at the same height and reaches the tap target
@@ -169,6 +169,14 @@ export function paint(variant: ButtonVariant, isDark: boolean, shapes = false) {
         borderColor: palette.dangerFill,
         borderWidth: 0,
         color: colors.textOnFill,
+      };
+    case 'destructiveText':
+      return {
+        // A text button beside solid ones: the red is the label's own ink, with no ground to weigh it.
+        backgroundColor: 'transparent',
+        borderColor: 'transparent',
+        borderWidth: stroke.one,
+        color: palette.dangerFill,
       };
     case 'primary':
     default:

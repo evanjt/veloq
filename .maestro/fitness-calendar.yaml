@@ -28,7 +28,7 @@ tags:
 - runFlow:
     file: helpers/navigate-to-fitness.yaml
 
-# The week, the calendar and the year comparison are on the calendar page.
+# The week and the calendar are on the calendar page.
 - tapOn:
     id: "tab-calendar"
 

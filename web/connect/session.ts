@@ -795,6 +795,8 @@ export function createSession(env: Environment): Session {
     }
     const result = step(snapshot.state, event);
     const wasConnected = snapshot.state.name === 'connected';
+    // The state is connected before the hello answers, so a sync started then finds no feed to ask.
+    const wasListed = snapshot.state.name === 'connected' && snapshot.state.methods !== null;
     const wasWaiting = snapshot.state.name === 'waiting';
     const wasDisconnected =
       snapshot.state.name === 'waiting' && snapshot.state.reason === 'disconnected';
@@ -839,6 +841,9 @@ export function createSession(env: Environment): Session {
     if (result.state.name === 'connected' && !wasConnected) {
       if (sync) sync.connected();
       else void loadSync();
+    } else if (result.state.name === 'connected' && wasConnected && !wasListed) {
+      // The hello has named the phone's version and methods: the feed can be asked now.
+      if (result.state.methods !== null) sync?.connected();
     } else if (result.state.name !== 'connected' && wasConnected) sync?.disconnected();
     if (result.state.name !== 'waiting') {
       redialing = false;

@@ -10,7 +10,7 @@ import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { hideAppPicture, holdAppSecure, onAbsence, withoutLocking } from '@/shared/app/appLock';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
-import { chooseAction, inform } from '@/shared/ui/dialog';
+import { chooseAction } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
@@ -25,7 +25,7 @@ import { recoveryKeyUsername, savePasswordCredential } from '@/shared/native/pas
 import { shareSecretText, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
+import { informKeyNotStored, useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
 import { useScreenLock } from '../hooks/useScreenLock';
 import { RetiredKeyDestinations } from './RetiredKeyDestinations';
 
@@ -182,11 +182,7 @@ export function RecoveryKeyScreen() {
 
   // A write the keychain refused is not a refused device prompt: the first answers nothing and
   // the athlete must be told, the second is their own choice and needs no word.
-  const informNotStored = () =>
-    inform({
-      title: t('backup.recoveryKeyNotStoredTitle'),
-      message: t('backup.recoveryKeyNotStoredMessage'),
-    });
+  const informNotStored = () => informKeyNotStored(t);
 
   const makeNew = async () => {
     let key: ShownRecoveryKey | null;

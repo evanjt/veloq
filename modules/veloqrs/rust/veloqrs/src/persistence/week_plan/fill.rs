@@ -9,29 +9,28 @@ pub(super) fn fill_week(
     let week = week_of(week)?;
     let mut listed: Vec<Checked> = list_week(conn, &week)?
         .iter()
-        .map(|line| checked(&draft_of(line)))
+        .map(checked_line)
         .collect::<Result<_, _>>()?;
     let mut after = Vec::new();
     for draft in drafts {
-        let line = checked(draft)?.with_end();
+        let mut line = checked(draft)?.with_end();
         if line.week != week {
             return Err("a fill adds lines to the week it fills".into());
         }
+        line.workout = named_workout(conn, &line)?;
         if listed.iter().any(|held| same_line(held, &line)) {
             continue;
         }
-        if let Some(saved) = &line.saved_workout_id {
-            saved_workout_exists(conn, saved)?;
-        }
         room_in(conn, &week)?;
+        own_workout(conn, &mut line, now)?;
         let id = format!("plan-{}", super::super::mint_local_activity_id());
-        insert(conn, &id, &line, None, (now, now))?;
+        insert(conn, &id, &line, (now, now))?;
         after.push(held(conn, &id)?);
         listed.push(line);
     }
     Ok(WeekPlanChange {
-        before: Vec::new(),
         after,
+        ..WeekPlanChange::default()
     })
 }
 
@@ -186,12 +185,12 @@ pub fn fill_preview(
                 WeekPlanKind::Note => line.day.is_some(),
                 WeekPlanKind::Race | WeekPlanKind::Away | WeekPlanKind::Target => false,
             })
-            .map(|line| checked(&draft_of(line)))
+            .map(checked_line)
             .collect::<Result<_, _>>()?
     };
     let mut listed: Vec<Checked> = list_week(conn, &iso(target))?
         .iter()
-        .map(|line| checked(&draft_of(line)))
+        .map(checked_line)
         .collect::<Result<_, _>>()?;
     let mut lines = Vec::new();
     for line in offered {

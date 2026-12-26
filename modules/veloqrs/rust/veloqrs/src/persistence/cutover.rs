@@ -61,6 +61,14 @@ struct PendingRun {
     finished_at: i64,
 }
 
+/// The key of the rebuild run whose counts wait on elevation, or `None` once
+/// no counts are owed. The run's history row carries the same key.
+pub(crate) fn counts_owed_run_key(conn: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
+    Ok(super::settings::setting_from(conn, CUTOVER_RUN_KEY)?
+        .and_then(|stored| serde_json::from_str::<PendingRun>(&stored).ok())
+        .map(|pending| pending.key))
+}
+
 /// The section config the switch replaced, kept until the token is promoted
 /// so a resumed run can still name it in the diff.
 pub(super) const CUTOVER_PREVIOUS_CONFIG_KEY: &str = "__detector_cutover_previous_config";

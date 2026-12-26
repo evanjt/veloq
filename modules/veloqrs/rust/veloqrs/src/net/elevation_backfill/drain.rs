@@ -94,6 +94,7 @@ pub(super) fn re_ask_with(
         outcome.elevated += round.outcome.elevated;
         outcome.unavailable += round.outcome.unavailable;
         outcome.failed += round.outcome.failed;
+        outcome.items.extend(round.outcome.items);
         // A round that stopped part way never asked the rest, and they were
         // refused once already, so they stay owed rather than disappearing.
         refused = round.refused;
@@ -123,11 +124,7 @@ impl Walk {
     /// This walk reached the end of its list, and `next` is the walk of the
     /// list behind it.
     pub(super) fn then(mut self, next: Walk) -> Walk {
-        self.outcome.queued += next.outcome.queued;
-        self.outcome.elevated += next.outcome.elevated;
-        self.outcome.unavailable += next.outcome.unavailable;
-        self.outcome.withheld += next.outcome.withheld;
-        self.outcome.failed += next.outcome.failed;
+        self.outcome.absorb(next.outcome);
         self.refused.extend(next.refused);
         Walk {
             outcome: self.outcome,
@@ -419,15 +416,19 @@ pub(super) fn drain_queue_asking(
                 plan.sort(id, result, ask, &sports, &mut outcome);
             }
             let (spliced, _, wide) = splice_batch(install, &plan.splice, &plan.wide, &sports);
-            outcome.elevated += spliced + wide.elevated;
-            outcome.unavailable += wide.unavailable;
-            outcome.elevated += store_batch(
+            let _ = spliced;
+            outcome.elevate(wide.spliced);
+            outcome.elevate(wide.elevated_ids);
+            wide.unavailable_ids
+                .into_iter()
+                .for_each(|id| outcome.retire(id));
+            outcome.elevate(store_batch(
                 install,
                 &plan.store,
                 &plan.states,
                 &plan.sources,
                 &plan.clocks,
-            ) as u32;
+            ));
             refused.append(&mut plan.refused);
             owed.extend_from_slice(&queue[chunk * BATCH + batch.len()..]);
             return Walk {
@@ -465,8 +466,12 @@ pub(super) fn drain_queue_asking(
         // now. That, and an unreadable answer, are the only reasons a whole
         // track is ever downloaded again.
         let (spliced, mut moved, wide) = splice_batch(install, &plan.splice, &plan.wide, &sports);
-        outcome.elevated += spliced + wide.elevated;
-        outcome.unavailable += wide.unavailable;
+        let _ = spliced;
+        outcome.elevate(wide.spliced);
+        outcome.elevate(wide.elevated_ids);
+        wide.unavailable_ids
+            .into_iter()
+            .for_each(|id| outcome.retire(id));
         moved.append(&mut plan.whole);
         if !moved.is_empty() {
             log::info!(
@@ -481,13 +486,13 @@ pub(super) fn drain_queue_asking(
                 .any(|(_, f)| matches!(f, Fetched::Failed(NetError::Unauthorized)))
             {
                 refused.append(&mut plan.refused);
-                outcome.elevated += store_batch(
+                outcome.elevate(store_batch(
                     install,
                     &plan.store,
                     &plan.states,
                     &plan.sources,
                     &plan.clocks,
-                ) as u32;
+                ));
                 let owed: std::collections::HashSet<&str> =
                     moved.iter().map(String::as_str).collect();
                 let mut unasked: Vec<(String, String)> = batch
@@ -514,13 +519,13 @@ pub(super) fn drain_queue_asking(
         }
         refused.append(&mut plan.refused);
 
-        outcome.elevated += store_batch(
+        outcome.elevate(store_batch(
             install,
             &plan.store,
             &plan.states,
             &plan.sources,
             &plan.clocks,
-        ) as u32;
+        ));
         if count_progress {
             BACKFILL.completed.fetch_add(
                 (batch.len() - plan.deferred.len()) as u32,

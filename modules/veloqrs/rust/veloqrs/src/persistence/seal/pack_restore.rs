@@ -512,6 +512,10 @@ pub fn import_pack_until(
 ) -> Result<PackImport, StoreFailure> {
     let pack = read_pack(bytes, dek).map_err(|e| StoreFailure::Unreadable(e.to_string()))?;
     let shortfall = listing.and_then(|listing| shortfall_of(listing, &pack, bytes.len() as u64));
+    // The rows restored here can bring bodies kept under an older codec.
+    if let Err(e) = crate::persistence::originals::clear_reencode_stamp(conn) {
+        log::warn!("[Restore] clearing the re-encode stamp failed: {e}");
+    }
     let stored = store_rides(conn, &pack, stop)?;
     let done = PackImport {
         shortfall,

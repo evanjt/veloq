@@ -126,6 +126,8 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
       }
       Log.i(TAG, "background Garmin check: ${answer.outcome}, $posted posted")
       if (GarminCheckDecision.redraws(answer)) redrawWidget(app)
+      // A stored ride can set a best the watch still holds the old one of.
+      if (answer.stored > 0) WatchSyncAsk.afterStore(app)
       return answer
     }
 

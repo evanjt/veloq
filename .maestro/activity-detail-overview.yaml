@@ -144,6 +144,18 @@ tags:
           timeout: 15000
       - tapOn:
           id: "activity-edit-restore"
+      # Restore fills the form with the source values, and Done stores them.
+      - assertNotVisible:
+          id: "activity-edit-name"
+          text: ".* again"
+      - scrollUntilVisible:
+          element:
+            id: "activity-edit-save"
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: "activity-edit-save"
+          retryTapIfNoChange: false
       - extendedWaitUntil:
           notVisible:
             id: "activity-edit-sheet"

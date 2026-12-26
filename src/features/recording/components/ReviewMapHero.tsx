@@ -1,6 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
+import { Button } from '@/shared/ui';
 import { RecordingMap } from '@/features/recording/components/RecordingMap';
 import { TrimSlider } from '@/features/recording/components/TrimSlider';
 
@@ -9,6 +11,8 @@ interface ReviewMapHeroProps {
   mapHeight: number;
   topInset: number;
   canTrim: boolean;
+  /** A draft that already holds a trim opens the panel, so a shortened ride is never hidden. */
+  trimInDraft: boolean;
   trimStart: number;
   trimEnd: number;
   /**
@@ -29,6 +33,7 @@ function ReviewMapHeroInner({
   mapHeight,
   topInset,
   canTrim,
+  trimInDraft,
   trimStart,
   trimEnd,
   mapTrimStart,
@@ -38,6 +43,12 @@ function ReviewMapHeroInner({
   onTrimChange,
   onTrimCommit,
 }: ReviewMapHeroProps) {
+  const { t } = useTranslation();
+  // The whole route shows until the athlete asks for the trim panel, or a draft already has one.
+  const [trimOpen, setTrimOpen] = useState(trimInDraft);
+  const openTrim = useCallback(() => setTrimOpen(true), []);
+  const showTrim = canTrim && trimOpen;
+
   // The slider spans the map's foot, so the map's credit sits above it.
   const [trimHeight, setTrimHeight] = useState(0);
   const handleTrimLayout = useCallback(
@@ -51,14 +62,25 @@ function ReviewMapHeroInner({
         coordinates={coordinates}
         currentLocation={null}
         fitBounds
-        trimStart={canTrim ? mapTrimStart : undefined}
-        trimEnd={canTrim ? mapTrimEnd : undefined}
-        coveredBottom={canTrim ? trimHeight : 0}
+        trimStart={showTrim ? mapTrimStart : undefined}
+        trimEnd={showTrim ? mapTrimEnd : undefined}
+        coveredBottom={showTrim ? trimHeight : 0}
         style={styles.map}
       />
 
+      {canTrim && !trimOpen ? (
+        <Button
+          testID="review-trim-open"
+          variant="secondary"
+          size="sm"
+          label={t('recording.trim', 'Trim')}
+          onPress={openTrim}
+          style={[styles.trimButton, { top: topInset + spacing.sm }]}
+        />
+      ) : null}
+
       {/* Trim slider overlaid at bottom of map */}
-      {canTrim ? (
+      {showTrim ? (
         <View testID="review-trim" style={styles.trimOverlay} onLayout={handleTrimLayout}>
           <TrimSlider
             movingSecondsAt={movingSecondsAt}
@@ -82,6 +104,11 @@ const styles = StyleSheet.create({
   },
   map: {
     flex: 1,
+  },
+  // The corner of the map under the status bar, clear of the back and of the credit at the foot.
+  trimButton: {
+    position: 'absolute',
+    right: spacing.md,
   },
   trimOverlay: {
     position: 'absolute',

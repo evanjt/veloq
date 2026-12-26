@@ -134,12 +134,22 @@ pub(crate) struct RecordPayload {
     /// written before this field carries none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) device_name: Option<String>,
+    /// The id of the install that wrote the record, carried and bounded as
+    /// the device name is. Two phones of one model give one name, so only the
+    /// id tells a restore whether this install wrote it. A record converted
+    /// from an older database file, or written before this field, carries none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) install_id: Option<String>,
 }
 
 /// The name this phone gives itself in the records it writes, as the platform
 /// reports it. Held for the life of the process, since it is the phone's and
 /// not the library's.
 static WRITER_DEVICE_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The id of this install in the records it writes. Held for the life of the
+/// process, beside the name.
+static WRITER_INSTALL_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The longest device name a record carries or a check reports, in characters.
 const DEVICE_NAME_LIMIT: usize = 64;
@@ -155,17 +165,28 @@ pub(crate) fn bounded_device_name(name: &str) -> Option<String> {
     Some(trimmed.chars().take(DEVICE_NAME_LIMIT).collect())
 }
 
-/// Set the name the records this phone writes carry. A blank name clears it,
-/// so the records name no device.
-pub(crate) fn set_writer_device_name(name: &str) {
+/// Set the name and install id the records this phone writes carry. A blank
+/// value clears it, so the records carry none.
+pub(crate) fn set_writer_device(name: &str, install_id: &str) {
     *WRITER_DEVICE_NAME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = bounded_device_name(name);
+    *WRITER_INSTALL_ID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = bounded_device_name(install_id);
 }
 
 /// The name the records this phone writes carry, if one was set.
 fn writer_device_name() -> Option<String> {
     WRITER_DEVICE_NAME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// The install id the records this phone writes carry, if one was set.
+fn writer_install_id() -> Option<String> {
+    WRITER_INSTALL_ID
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
@@ -856,9 +877,16 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("activity_history", "1 = 1 ORDER BY id"),
     // In the athlete's order, which a restore places them in.
     ("saved_views", "1 = 1 ORDER BY position, id"),
+    // Each entry's own workout before the entries, so a restore holds the body
+    // an entry is compared by when the entry is placed.
+    ("plan_workouts", "1 = 1 ORDER BY id"),
     // Each week's lines in the order they were added, which a restore keeps.
-    // Before the strength tables: a line names its saved workout by id, read when shown.
+    // Before the strength tables: a line an older build wrote names a saved lift,
+    // which the restore copies once the strength rows are placed.
     ("week_plan_lines", "1 = 1 ORDER BY week_start, position, id"),
+    // After the lines, so a pair on a line the restore merged into a held one
+    // names the held line. Each is placed under its activity's key at once.
+    ("plan_pairs", "1 = 1 ORDER BY decided_at, activity_id"),
     // A restore places the source and its account, not where its pull stands.
     ("library_sources", "1 = 1"),
     ("athlete_thresholds", "1 = 1"),
@@ -1121,7 +1149,7 @@ fn upstream_ids(
         return Ok(upstream);
     }
     for key in keys {
-        if let Some(id) = super::ride_sources::intervals_ref_of(db, &key)
+        if let Some(id) = super::ride_sources::live_intervals_ref(db, &key)
             && id != key
         {
             upstream.insert(key, id);
@@ -1259,6 +1287,7 @@ pub(crate) fn collect_record_payload_for(
         scope,
     )?;
     payload.device_name = writer_device_name();
+    payload.install_id = writer_install_id();
     for row in &mut payload.entries {
         if let Some(Scoping::Columns { parts, .. }) = scoping_of(&row.table) {
             for (part, columns) in *parts {
@@ -1459,6 +1488,7 @@ fn collect_rows_of(
         library_rows: Vec::new(),
         backup_scopes: backup_scope_names(db)?,
         device_name: None,
+        install_id: None,
     })
 }
 
@@ -2258,11 +2288,11 @@ mod tests {
     /// database may have come from another. A blank name clears it, and a name
     /// past the bound is cut to it.
     #[test]
-    fn test_a_backup_names_the_phone_that_wrote_it_and_a_conversion_names_none() {
+    fn test_a_backup_names_the_phone_and_install_that_wrote_it_and_a_conversion_names_none() {
         let _guard = crate::test_globals::serial_global_state();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("record.zip");
-        super::set_writer_device_name("  Kestrel 8  ");
+        super::set_writer_device("  Kestrel 8  ", " a1b2c3d4e5f6 ");
 
         let written =
             super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
@@ -2272,21 +2302,28 @@ mod tests {
 
         assert_eq!(written.device_name.as_deref(), Some("Kestrel 8"));
         assert_eq!(read.device_name.as_deref(), Some("Kestrel 8"));
+        assert_eq!(read.install_id.as_deref(), Some("a1b2c3d4e5f6"));
         assert_eq!(
             converted.device_name, None,
             "a converted record named this phone"
         );
+        assert_eq!(
+            converted.install_id, None,
+            "a converted record named this install"
+        );
 
-        super::set_writer_device_name("   ");
+        super::set_writer_device("   ", "");
         let unnamed =
             super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
         assert_eq!(unnamed.device_name, None, "a blank name was written");
+        assert_eq!(unnamed.install_id, None, "a blank install id was written");
 
-        super::set_writer_device_name(&"k".repeat(200));
+        super::set_writer_device(&"k".repeat(200), &"f".repeat(200));
         let long =
             super::collect_record_payload_for(&fixture(), super::RecordScope::Automatic).unwrap();
         assert_eq!(long.device_name.map(|name| name.chars().count()), Some(64));
-        super::set_writer_device_name("");
+        assert_eq!(long.install_id.map(|id| id.chars().count()), Some(64));
+        super::set_writer_device("", "");
     }
 
     /// Scenario: the athlete stops a record backup while it waits to put its
@@ -3046,6 +3083,42 @@ mod tests {
         );
     }
 
+    /// Scenario: a ride linked first under `i100`, which intervals.icu then
+    /// deleted, and later under `i200`.
+    ///
+    /// Expected behaviour: the backup names `i200`, so a restore never asks
+    /// for the deleted id.
+    #[test]
+    fn upstream_ids_name_the_live_link_not_the_departed_one() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        stored_ride(
+            &engine,
+            "local-x",
+            1_773_480_000,
+            &[
+                (SourceKind::Intervals, "a", "i100"),
+                (SourceKind::Intervals, "a", "i200"),
+            ],
+        );
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+                 VALUES ('local-x', 'Commute', 'commute', 1)",
+                [],
+            )
+            .unwrap();
+        crate::persistence::ride_sources::depart(&engine.db, SourceKind::Intervals, "a", "i100", 50)
+            .unwrap();
+
+        let payload = collect_record_payload(&engine.db).unwrap();
+
+        assert_eq!(
+            payload.upstream_ids.into_iter().collect::<Vec<_>>(),
+            vec![("local-x".to_string(), "i200".to_string())]
+        );
+    }
+
     #[test]
     fn a_real_value_comes_back_bit_for_bit_through_a_record_zip() {
         let dir = tempfile::tempdir().unwrap();
@@ -3076,6 +3149,7 @@ mod tests {
             library_rows: Vec::new(),
             backup_scopes: Vec::new(),
             device_name: None,
+            install_id: None,
         };
         write_record_zip(&payload, path.to_str().unwrap()).unwrap();
         let read = read_record_zip(path.to_str().unwrap()).unwrap();
@@ -3221,6 +3295,7 @@ mod tests {
             library_rows: Vec::new(),
             backup_scopes: Vec::new(),
             device_name: None,
+            install_id: None,
         };
         engine.restore_record_payload(payload).unwrap();
         let restored = Connection::open(&target).unwrap();
@@ -3258,6 +3333,7 @@ mod tests {
             library_rows: Vec::new(),
             backup_scopes: Vec::new(),
             device_name: None,
+            install_id: None,
         };
         assert!(write_record_zip(&payload, path.to_str().unwrap()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"prior");

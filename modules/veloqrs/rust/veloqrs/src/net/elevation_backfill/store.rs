@@ -127,8 +127,8 @@ impl Plan {
                 true
             }
             Fetched::NoAltitude => {
-                self.states.push((id, ELEVATION_STATE_UNAVAILABLE));
-                outcome.unavailable += 1;
+                self.states.push((id.clone(), ELEVATION_STATE_UNAVAILABLE));
+                outcome.retire(id);
                 true
             }
             Fetched::Empty if ask == Ask::Elevation => {
@@ -143,8 +143,8 @@ impl Plan {
                 // replied and has nothing for this activity, so it leaves the
                 // queue now rather than holding the cutover across passes.
                 log::info!("[Elevation] {} answered empty, recorded unavailable", id);
-                self.states.push((id, ELEVATION_STATE_UNAVAILABLE));
-                outcome.unavailable += 1;
+                self.states.push((id.clone(), ELEVATION_STATE_UNAVAILABLE));
+                outcome.retire(id);
                 true
             }
             Fetched::Failed(e) => match e.failed_ask() {
@@ -167,8 +167,8 @@ impl Plan {
                 // not a final "no elevation".
                 FailedAsk::Withheld => {
                     log::info!("[Elevation] {} withheld by upstream (403)", id);
-                    self.states.push((id, ELEVATION_STATE_WITHHELD));
-                    outcome.withheld += 1;
+                    self.states.push((id.clone(), ELEVATION_STATE_WITHHELD));
+                    outcome.withhold(id.clone());
                     true
                 }
                 FailedAsk::Unreachable => {
@@ -181,8 +181,8 @@ impl Plan {
                 FailedAsk::Answered => {
                     BACKFILL.failed.fetch_add(1, Ordering::Relaxed);
                     log::info!("[Elevation] {} answered, recorded unavailable: {}", id, e);
-                    self.states.push((id, ELEVATION_STATE_UNAVAILABLE));
-                    outcome.unavailable += 1;
+                    self.states.push((id.clone(), ELEVATION_STATE_UNAVAILABLE));
+                    outcome.retire(id);
                     true
                 }
             },
@@ -226,7 +226,8 @@ pub(super) fn splice_batch(
             }
         }
         let mut stored = store_wide_answers(engine, wide, sports);
-        stored.mutated.extend(spliced_ids);
+        stored.mutated.extend(spliced_ids.iter().cloned());
+        stored.spliced = spliced_ids;
         engine.settle_best_efforts_judgement();
         (spliced, moved, stored)
     })
@@ -240,19 +241,19 @@ pub(super) fn splice_batch(
 
 /// Re-ingest the elevated tracks and stamp provenance for the whole batch:
 /// `states` for every track, `sources` and `clocks` for the tracks
-/// re-ingested. Returns how many tracks landed with elevation.
+/// re-ingested. Returns the tracks that landed with elevation.
 pub(super) fn store_batch(
     install: u64,
     to_store: &[(String, Vec<GpsPoint>, String)],
     states: &[(String, u8)],
     sources: &[(String, u8)],
     clocks: &[(String, Vec<u32>)],
-) -> usize {
+) -> Vec<String> {
     let (stored, mutated, clocked) = with_persistent_engine_for(install, |engine| {
         // The re-ingest upserts the activity row in place, so its date, name
         // and distance survive, and the section_activities links keyed on the
         // id are never cascade-deleted.
-        let mut stored = 0;
+        let mut stored = Vec::new();
         let mut mutated = Vec::new();
         let mut clocked = Vec::new();
         let mut all_states = states.to_vec();
@@ -260,7 +261,7 @@ pub(super) fn store_batch(
             drop_series_of_moved_tracks(engine, to_store);
             match engine.add_activities_batch(to_store.to_vec()) {
                 Ok(ids) => {
-                    stored = to_store.len();
+                    stored = to_store.iter().map(|(id, _, _)| id.clone()).collect();
                     mutated = ids;
                     // Provenance follows the points the engine kept, so a track
                     // left flat by an unusable series reads as unavailable.
@@ -344,6 +345,12 @@ pub(super) struct WideStored {
     pub(super) elevated: u32,
     /// Tracks upstream has no altitude for.
     pub(super) unavailable: u32,
+    /// The ids behind `elevated`.
+    pub(super) elevated_ids: Vec<String>,
+    /// The ids behind `unavailable`.
+    pub(super) unavailable_ids: Vec<String>,
+    /// Tracks whose altitudes were spliced in place, named for the run.
+    pub(super) spliced: Vec<String>,
     /// Tracks replaced with another, to announce.
     pub(super) mutated: Vec<String>,
     /// Tracks whose clock landed, to announce.
@@ -375,8 +382,8 @@ pub(super) fn store_wide_answers(
 ) -> WideStored {
     use crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT;
     use crate::persistence::ELEVATION_STATE_UNAVAILABLE;
-    let mut elevated = 0;
-    let mut unavailable = 0;
+    let mut elevated = Vec::new();
+    let mut unavailable = Vec::new();
     let mut mutated = Vec::new();
     let mut clocked = Vec::new();
     {
@@ -442,13 +449,13 @@ pub(super) fn store_wide_answers(
             })();
             match stored {
                 Ok((true, clock)) => {
-                    elevated += 1;
+                    elevated.push(id.clone());
                     if clock {
                         clocked.push(id.clone());
                     }
                 }
                 Ok((false, clock)) => {
-                    unavailable += 1;
+                    unavailable.push(id.clone());
                     if clock {
                         clocked.push(id.clone());
                     }
@@ -464,8 +471,11 @@ pub(super) fn store_wide_answers(
         engine.backfill_section_performance_cache();
     }
     WideStored {
-        elevated,
-        unavailable,
+        elevated: elevated.len() as u32,
+        unavailable: unavailable.len() as u32,
+        elevated_ids: elevated,
+        unavailable_ids: unavailable,
+        spliced: Vec::new(),
         mutated,
         clocked,
     }

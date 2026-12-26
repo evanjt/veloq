@@ -43,12 +43,12 @@ class Lift {
     }
 
     // The role a sport and sub sport give. Training, fitness equipment, generic, HIIT and a
-    // profile not yet known are the lift's; running is the sections'; any other sport has
+    // profile not yet known are the lift's; running and cycling are the sections'; any other sport has
     // neither. The numbers are the FIT sport numbers for generic (0), fitness equipment (4),
-    // running (1), training (10) and HIIT (62).
+    // running (1), cycling (2), training (10) and HIIT (62).
     static function role(sport as Number or Null, subSport as Number or Null) as Number {
         if (sport == null || sport == 0 || sport == 4 || sport == 10 || sport == 62) { return ROLE_LIFT; }
-        return sport == 1 ? ROLE_SECTIONS : ROLE_NONE;
+        return (sport == 1 || sport == 2) ? ROLE_SECTIONS : ROLE_NONE;
     }
 
     // The word the hello carries for a role.
@@ -119,6 +119,13 @@ class Lift {
     }
 
     function total() as Number { return before + sets.size(); }
+
+    // How many exercises the plan holds, which decides whether a count of sets adds to the set line.
+    function exercises() as Number {
+        var seen = {};
+        for (var i = 0; i < sets.size(); i++) { seen.put((sets[i] as Array)[SET_EXERCISE], true); }
+        return seen.size();
+    }
 
     function inPlan(at as Number) as Boolean { return at >= 0 && at < sets.size(); }
 
@@ -198,6 +205,11 @@ class Lift {
     function restLeft(now as Number) as Number {
         if (!resting || restEnd == 0 || restEnd <= now) { return 0; }
         return restEnd - now;
+    }
+
+    // Seconds a timed rest has run past its end, so the clock keeps counting as the phone's does.
+    function restOver(now as Number) as Number {
+        return resting && restEnd > 0 && now > restEnd ? now - restEnd : 0;
     }
 
     function restSoFar(now as Number) as Number {

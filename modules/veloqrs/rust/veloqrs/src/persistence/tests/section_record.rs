@@ -12,6 +12,7 @@ const SECTION_M: f64 = 1000.0;
 
 fn lap(activity: &str, start: u32, time: f64, coverage: f64) -> crate::SectionLap {
     crate::SectionLap {
+        pace_text: None,
         id: format!("{activity}-{start}"),
         activity_id: activity.to_string(),
         time,

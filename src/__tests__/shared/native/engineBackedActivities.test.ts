@@ -398,6 +398,21 @@ describe('engineBackedActivities', () => {
       });
       await waitFor(() => expect(result.current.hasNextPage).toBe(false));
     });
+    it('reads as loading until the first page is read, never settled and empty', async () => {
+      const seen: { isLoading: boolean; pages: number | undefined }[] = [];
+      const { result } = await renderHook(
+        () => {
+          const feed = useInfiniteActivities();
+          seen.push({ isLoading: feed.isLoading, pages: feed.data?.pages.length });
+          return feed;
+        },
+        { wrapper }
+      );
+      await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+
+      expect(seen.filter((s) => !s.isLoading && s.pages === undefined)).toEqual([]);
+    });
+
     it('opens the first page from the dates read, not the filter ranges', async () => {
       const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
       await waitFor(() => expect(result.current.data?.pageParams).toHaveLength(1));

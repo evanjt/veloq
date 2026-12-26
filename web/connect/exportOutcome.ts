@@ -3,7 +3,7 @@
 
 export type ExportOutcome =
   | { outcome: 'saved'; filename: string }
-  | { outcome: 'noTrack' | 'noRows' | 'trimmedAway' | 'noFile' }
+  | { outcome: 'noTrack' | 'noRows' | 'noTimes' | 'trimmedAway' | 'noFile' }
   | { outcome: 'failed'; error: string };
 
 /** A rejected read as an outcome, so an export never throws into the page that pressed it. */

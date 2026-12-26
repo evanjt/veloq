@@ -668,6 +668,10 @@ fn a_rebuild_that_waited_on_elevation_is_one_row_with_its_first_finish() {
     let [first] = before.as_slice() else {
         panic!("one row at the rebuild's end");
     };
+    assert!(
+        first.counts_owed,
+        "the row reads as counts owed while the download is"
+    );
 
     engine
         .record_elevation_state(&[(
@@ -691,6 +695,10 @@ fn a_rebuild_that_waited_on_elevation_is_one_row_with_its_first_finish() {
     let [run] = after.as_slice() else {
         panic!("the rebuild reads once, not {} times", after.len());
     };
+    assert!(
+        !run.counts_owed,
+        "the counts are known once the download is done"
+    );
     assert_eq!(run.id, first.id);
     assert_eq!(run.started_at, first.started_at);
     assert_eq!(run.finished_at, first.finished_at);

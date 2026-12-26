@@ -1090,6 +1090,7 @@ const CONTRACTS: Contract[] = [
     ['Function("askRetry")', 'module.askRetry(delayMs)'],
     ['Function("cancelRetry")', 'module.cancelRetry()'],
     ['"onRetry"', "addListener('onRetry', "],
+    ['Function("askBackgroundSync")', 'module.askBackgroundSync()'],
   ].map(([native, bridge]) => ({
     agree: `the watch module defines ${native}, which the bridge reaches as ${bridge}`,
     a: { file: `${WATCH_KOTLIN}/VeloqWatchModule.kt`, has: native },
@@ -1115,6 +1116,31 @@ const CONTRACTS: Contract[] = [
     b: {
       file: `${PUSH_RS}/jni.rs`,
       has: "fn Java_com_veloq_WatchSectionsBridge_nativeHeld<'local>(",
+    },
+  },
+  ...[
+    ['nativeOwed', 'private static native String nativeOwed(String dbPath);'],
+    [
+      'nativeBatch',
+      'private static native String nativeBatch(String dbPath, String watchId, long sync, int place);',
+    ],
+  ].map(([name, java]) => ({
+    agree: `the watch sections bridge declares ${name}, which Rust exports for the background sync`,
+    a: { file: `${TILE_ANDROID}/WatchSectionsBridge.java`, has: java },
+    b: {
+      file: `${PUSH_RS}/jni.rs`,
+      has: `pub extern "system" fn Java_com_veloq_WatchSectionsBridge_${name}<`,
+    },
+  })),
+  {
+    agree: 'the background sync opens the link for the same watch app the open sync holds it for',
+    a: {
+      file: `${WATCH_KOTLIN}/BackgroundWatchSync.kt`,
+      has: 'internal const val SECTIONS_APP_ID = "54b9abf4-76e6-4fdd-a19b-07e58a49266d"',
+    },
+    b: {
+      file: 'src/shared/native/garminLiftField.ts',
+      has: "export const LIFT_FIELD_APP_ID = '54b9abf4-76e6-4fdd-a19b-07e58a49266d';",
     },
   },
   {
@@ -2303,6 +2329,9 @@ const SETS: SetContract[] = [
       ['FfiReferenceSource', stub.FfiReferenceSource],
       ['FfiPlannedCategory', stub.FfiPlannedCategory],
       ['FfiWeekPlanKind', stub.FfiWeekPlanKind],
+      ['FfiWeekPlanField', stub.FfiWeekPlanField],
+      ['FfiPairOrigin', stub.FfiPairOrigin],
+      ['FfiMayChange', stub.FfiMayChange],
       ['FfiPlanTarget', stub.FfiPlanTarget],
       ['FfiPlanLineKind', stub.FfiPlanLineKind],
       ['FfiTargetMetric', stub.FfiTargetMetric],
@@ -2313,6 +2342,7 @@ const SETS: SetContract[] = [
       ['FfiDataKind', stub.FfiDataKind],
       ['FfiAvailability', stub.FfiAvailability],
       ['FfiGradeAdjustedWithheld', stub.FfiGradeAdjustedWithheld],
+      ['FfiExportTrimAround', stub.FfiExportTrimAround],
     ] as const
   ).map(([name, value]): SetContract => ({
     agree: `the binding stub carries ${name}, declared without discriminants, in the generated order`,

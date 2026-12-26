@@ -8,7 +8,7 @@ import { BYTES_PER_BUDGET_MB, type BasemapTileSizes, useTileCacheSettings } from
 import { deviceUsage } from '../lib/deviceUsage';
 import { mapCacheTotal } from '../lib/mapCacheTotal';
 import { navigateTab } from '@/shared/app/navigation';
-import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../lib/insightsListRoutes';
+import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/shared/app/insightsListRoutes';
 import { libraryCaption } from '../lib/libraryCaption';
 import { useScreenLock } from '../hooks/useScreenLock';
 import { storageSegments } from '../lib/storageSegments';

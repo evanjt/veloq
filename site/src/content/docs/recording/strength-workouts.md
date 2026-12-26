@@ -28,6 +28,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
   - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
     proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
+  - says: A stopped workout's review offers Start another workout, which saves the stopped one, and a lift that ended with no set ticked waits on the start screen for a day to be logged by hand or discarded.
+    proof: modules/veloqrs/rust/veloqrs/src/objects/strength_live.rs#start_data
   - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
   - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
@@ -87,7 +89,9 @@ On Android, a Garmin watch running Veloq's data field follows the workout with y
 
 Started the next workout on the watch while the last one sat on its review? No harm done. Veloq saves the stopped workout under its usual name, with every set you ticked, and the new one carries on. A stopped workout with no set ticked is put aside rather than saved.
 
-The Veloq screen is added once for each sport, because a watch keeps data screens per activity. Install the field from Garmin Connect, then for each sport open that activity's settings on the watch, choose Data Screens, add a screen and set one of its fields to the Veloq field. Do it for Strength, then again for Run. Scroll to the screen: it reads Veloq, then your plan or your sections. The Garmin watch page in Veloq marks a sport as set up once the screen has said hello in it, and shows the steps for the others. To remove an old copy, delete the extra screen from that activity's Data Screens. Menu names differ a little between models, so check them against your watch's manual.
+Everything about the link lives on one page: **{{label remoteLink.title}}**, then **{{label garminWatch.title}}** under **{{label remoteLink.groupWatches}}**. The top card names the watch, says where the link stands (connected, plan on its way, plan on the watch, out of reach) and offers the next step when one is needed, such as **{{label garminWatch.action.sendPlanAgain}}**. **{{label garminWatch.sections.title}}** lists what the watch holds and what was sent but not confirmed yet. **{{label garminWatch.syncNow}}** sends the sections the watch is missing and asks it what it holds. **{{label garminWatch.helpTitle}}** folds away the setup steps, the lift screen's install state, a test button and the recent activity of the link.
+
+Veloq cannot add the screen to the watch or start an activity there. Only the watch can, and the Veloq screen is added once for each sport, because a watch keeps data screens per activity. Install the field from Garmin Connect, then for each sport open that activity's settings on the watch, choose Data Screens, add a screen and set one of its fields to the Veloq field. Do it for Strength, then again for Run. Scroll to the screen: it reads Veloq, then your plan or your sections. The Garmin watch page in Veloq marks a sport as set up once the screen has said hello in it, and shows the steps for the others. To remove an old copy, delete the extra screen from that activity's Data Screens. Menu names differ a little between models, so check them against your watch's manual.
 
 To keep hearing the watch with the phone locked, Android needs Veloq to have nearby devices. Say no and the watch still follows while Veloq is on screen.
 
@@ -118,6 +122,10 @@ The phone's lift is sent to intervals.icu as any recording is. If intervals.icu 
 ## Finishing
 
 Finish shows the duration, the sets, the total volume and the average heart rate if there is one. Give the session a name.
+
+Not ready to go back to the stopped workout? **{{label strength.recorder.startAnother}}** on the review takes you to the start screen, and starting from there saves the stopped one first. Once another workout runs, going back to the old one is refused, with a line saying why.
+
+A workout that ended with no set ticked is not saved. For a day it waits on the start screen as a line with the time it began, where **{{label strength.recorder.untickedLog}}** opens the form with its length filled in and **{{label strength.recorder.untickedDiscard}}** removes it. After that it goes. One with a heart rate or a ticked warm-up stays in your recordings and is never removed without you asking.
 
 Warm-up sets stay out of the saved file and the summary. If you leave **Strength summary** on in the recording settings, one line per exercise is written into the activity's description on intervals.icu, then your own notes.
 

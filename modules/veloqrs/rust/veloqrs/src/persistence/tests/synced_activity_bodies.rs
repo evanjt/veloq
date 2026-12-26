@@ -143,7 +143,12 @@ fn test_a_remeasured_figure_is_noted_with_its_cause() {
     let measured = serde_json::json!({"moving_time": 2400, "distance": 10040.0});
 
     let stored = engine
-        .rewrite_measured_figures("a1", measured.as_object().unwrap(), &["moving_time"])
+        .rewrite_measured_figures(
+            "a1",
+            measured.as_object().unwrap(),
+            &["moving_time"],
+            &crate::persistence::job_runs::RunKey::mint(),
+        )
         .expect("rewrite");
 
     assert!(stored);

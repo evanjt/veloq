@@ -10,7 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
+import { FitnessThresholdSections } from '@/features/fitness/components/sections/FitnessThresholdSections';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
 import { Line } from '@shopify/react-native-skia';
 import { CurveChart } from '@/shared/charts/CurveChart';
@@ -156,17 +156,12 @@ function renderRunning(props: {
   runLthr?: number;
 }) {
   return render(
-    <FitnessTrendSections
+    <FitnessThresholdSections
       sportMode="Running"
-      timeRange="1m"
-      powerZones={undefined}
-      hrZones={undefined}
-      periodCoverage={RangeCoverage.Loaded}
       eftpTrend={undefined}
       eftpCoverage={RangeCoverage.Loaded}
       thresholdPace={props.thresholdPace}
       runLthr={props.runLthr}
-      decouplingSource={null}
     />
   );
 }

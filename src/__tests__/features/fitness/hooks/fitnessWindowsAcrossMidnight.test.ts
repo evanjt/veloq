@@ -60,7 +60,7 @@ afterEach(() => {
 describe('the zone distribution across local midnight', () => {
   it('ends the trailing window on the new day once the clock passes midnight', async () => {
     const { rerender } = await renderHook(() =>
-      useZoneDistribution({ type: 'hr', sport: 'Cycling', days: 7 })
+      useZoneDistribution({ type: 'hr', families: ['Ride'], days: 7 })
     );
     const [, , startBefore, endBefore] = getZoneDistribution.mock.calls.at(-1) as unknown as [
       string,
@@ -86,7 +86,7 @@ describe('the zone distribution across local midnight', () => {
 
   it('reads nothing more on a re-render within the same day', async () => {
     const { rerender } = await renderHook(() =>
-      useZoneDistribution({ type: 'hr', sport: 'Cycling', days: 7 })
+      useZoneDistribution({ type: 'hr', families: ['Ride'], days: 7 })
     );
     act(() => jest.setSystemTime(afterMidnight));
     await rerender({});

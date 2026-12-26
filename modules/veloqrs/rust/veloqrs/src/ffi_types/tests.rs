@@ -124,6 +124,7 @@ fn direction_stats() -> crate::DirectionStats {
 
 fn section_lap() -> crate::SectionLap {
     crate::SectionLap {
+        pace_text: None,
         id: "lap_1".to_string(),
         activity_id: "act_123".to_string(),
         time: 120.5,

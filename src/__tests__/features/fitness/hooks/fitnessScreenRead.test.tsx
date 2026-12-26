@@ -87,6 +87,7 @@ function screenRead(
       swims: 6,
       dominant: 'dominant' in over ? over.dominant : 'Running',
     },
+    sportFamilies: ['Ride', 'Run', 'Water'],
     fitnessDays: 28,
     fatigueDays: 5,
     decouplingSources: [] as unknown[],

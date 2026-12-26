@@ -38,6 +38,7 @@ const HISTORY = {
   },
   thresholdPaces: [],
   activityCoverage: 'loaded',
+  completeFrom: undefined,
 } as unknown as ThresholdHistory;
 
 const EMPTY_EFTP = {
@@ -45,6 +46,7 @@ const EMPTY_EFTP = {
   eftp: { history: [], historyDays: [], changes: [], coverage: 'empty' },
   thresholdPaces: [],
   activityCoverage: 'empty',
+  completeFrom: undefined,
 } as unknown as ThresholdHistory;
 
 describe('eftpPoints', () => {

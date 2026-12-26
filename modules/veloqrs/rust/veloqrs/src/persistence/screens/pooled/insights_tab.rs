@@ -517,7 +517,30 @@ pub(super) fn insights_data_at(
 
     // The laps and best activities, once per sport, for the sections the
     // two lists keep.
+    // A card names a pair the per-sport limit or a hidden sport left out, and
+    // the covered pairs are never in the trend list, so each named pair is
+    // ranked here and the join needs no limit.
     let mut ranked_sections = ranked_sections;
+    for (sport, rows) in &scored {
+        for (r, _) in rows {
+            if !covered.contains(&(r.section_id.as_str(), sport.as_str())) {
+                continue;
+            }
+            let batch = match ranked_sections.iter().position(|b| &b.sport_type == sport) {
+                Some(i) => &mut ranked_sections[i],
+                None => {
+                    ranked_sections.push(crate::FfiRankedSectionsBySport {
+                        sport_type: sport.clone(),
+                        sections: Vec::new(),
+                    });
+                    ranked_sections.last_mut().expect("just pushed")
+                }
+            };
+            if !batch.sections.iter().any(|x| x.section_id == r.section_id) {
+                batch.sections.push(r.clone());
+            }
+        }
+    }
     for sport in &sport_types {
         let kept = |batches: &[crate::FfiRankedSectionsBySport]| -> Vec<(String, f64)> {
             batches
@@ -581,9 +604,17 @@ pub(super) fn insights_data_at(
         log::warn!("veloqrs: [insights] served ride count failed: {e}");
         0
     });
+    // A card about a section needs sections to word it from, and a card about a
+    // route needs route matching on: with neither, none is found, so none takes
+    // a slot in the ranking.
+    let route_rows: &[crate::FfiRouteInsight] = if p.include_sections {
+        &route_insights
+    } else {
+        &[]
+    };
     let candidates =
         crate::persistence::insights::candidates(&crate::persistence::insights::Inputs {
-            recent_prs: &recent_prs,
+            recent_prs: if sections_ready { &recent_prs } else { &[] },
             hrv_trend: hrv_trend.as_ref(),
             weeks: crate::persistence::insights::period_comparison::Weeks {
                 current: &current_week,
@@ -599,23 +630,47 @@ pub(super) fn insights_data_at(
             trend_sections: &full_ranked_sections,
             trend_faster_count,
             trend_slower_count,
-            route_insights: &route_insights,
+            route_insights: route_rows,
             route_counts: crate::persistence::insights::route::Counts {
                 records: route_record_count,
                 faster: route_faster_count,
                 slower: route_slower_count,
             },
-            section_changes: &recent_section_changes,
-            efficiency_trends: &efficiency_trends,
+            section_changes: if sections_ready {
+                &recent_section_changes
+            } else {
+                &[]
+            },
+            efficiency_trends: if sections_ready {
+                &efficiency_trends
+            } else {
+                &[]
+            },
             strength: strength_series.as_ref(),
             now: now_secs,
         });
+    let blocks = crate::persistence::screen_layout::read(
+        conn,
+        crate::persistence::screen_layout::Screen::Insights,
+    );
+    // The engine's relevance per section and sport, the ranked read first:
+    // a record or a stale record names pairs the trend batch leaves out.
+    let ranked_reads: Vec<&crate::FfiRankedSectionsBySport> = ranked_sections
+        .iter()
+        .chain(full_ranked_sections.iter())
+        .collect();
+    let ranked = crate::persistence::insights::rank::rank(
+        candidates,
+        &crate::persistence::insights::rank::Context {
+            blocks: &blocks,
+            sections: &ranked_reads,
+            active_window_days: p.active_window_days,
+            now: now_secs,
+        },
+    );
 
     crate::FfiInsightsData {
-        blocks: crate::persistence::screen_layout::read(
-            conn,
-            crate::persistence::screen_layout::Screen::Insights,
-        ),
+        blocks,
         current_week,
         previous_week,
         chronic_period,
@@ -646,7 +701,9 @@ pub(super) fn insights_data_at(
         stale_pr_opportunities,
         served_rides,
         library_empty: crate::persistence::empty_reason::library_empty(conn),
-        candidates,
+        candidates: ranked.cards,
+        scores: ranked.scores,
+        dropped: ranked.dropped,
     }
 }
 

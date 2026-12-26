@@ -7,8 +7,12 @@ translatedFrom: 3c57dc3e4abf3463f82c616ca3eff6ca147ce3ed
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
-  - says: One range picker serves the Fitness, Performance and Trends pages, and the sport chips sit on Performance and Trends.
+  - says: One range picker serves the Fitness, Performance and Trends pages, and Performance picks one sport of cycling, running and swimming from a row of icons.
     proof: src/features/fitness/components/FitnessSportRow.tsx
+  - says: Trends offers an icon for every sport family the library holds, any number of them chosen, none chosen meaning every sport.
+    proof: src/features/fitness/components/TrendsSportRow.tsx
+  - says: Choosing cycling, running or swimming on Trends puts Performance on that sport's curve, and choosing a sport with no curve leaves Performance as it was.
+    proof: src/features/fitness/screens/FitnessScreen.tsx
   - says: On the Fitness page the range picker sits over a strip of the year's days, and pressing or dragging on it selects a day that the fitness and wellness charts read until it is cleared.
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.
@@ -17,7 +21,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
 ---
 
-Im Tab **{{label navigation.fitness}}** wohnen die Zahlen über *dich*, im Gegensatz zu den Zahlen über eine einzelne Aktivität. Wie fit du bist, wie müde, wie sich deine Bestleistungen schlagen, wie deine Schwellenwerte aussehen.
+Im Tab **{{label navigation.fitness}}** wohnen die Zahlen über _dich_, im Gegensatz zu den Zahlen über eine einzelne Aktivität. Wie fit du bist, wie müde, wie sich deine Bestleistungen schlagen, wie deine Schwellenwerte aussehen.
 
 {{walk tab-fitness}}
 
@@ -30,7 +34,7 @@ Wische zur Seite oder tippe oben auf den Namen.
 - **{{label fitnessScreen.places.performance}}** ist deine Leistungs- oder Tempokurve. [Kurven und Bestleistungen](../curves-and-best-efforts/) behandelt sie.
 - **{{label fitnessScreen.places.trends}}** sind Trainingszonen, geschätzte FTP, Schwellenwert und aerobe Entkopplung.
 
-Eine Zeitraumauswahl (von einer Woche bis zu einem Jahr) legt die Spanne für Fitness, Leistung und Trends gemeinsam fest. Auf der Fitness-Seite sitzt die Auswahl über einem Streifen der Tage des Jahres, ein Block pro Tag, schattiert danach, wie lange du in Bewegung warst, mit dem gewählten Zeitraum dahinter getönt. Drücke oder ziehe auf dem Streifen, um einen Tag zu wählen: Die Fitness- und Wellness-Diagramme lesen diesen Tag, und **{{label fitnessScreen.clearDay}}** setzt sie zurück. Die Kalenderseite hat keine, und ihre Wochenkarte hat eine eigene Auswahl für Woche, Monat und länger. Die Sport-Chips (Radfahren, Laufen, Schwimmen) erscheinen auf Leistung und Trends. Bis du einen wählst, nimmt Veloq den der drei, den du zuletzt am meisten gemacht hast, oder du stellst **{{label settings.primarySport}}** in den Einstellungen ein.
+Eine Zeitraumauswahl (von einer Woche bis zu einem Jahr) legt die Spanne für Fitness, Leistung und Trends gemeinsam fest. Auf der Fitness-Seite sitzt die Auswahl über einem Streifen der Tage des Jahres, ein Block pro Tag, schattiert danach, wie lange du in Bewegung warst, mit dem gewählten Zeitraum dahinter getönt. Drücke oder ziehe auf dem Streifen, um einen Tag zu wählen: Die Fitness- und Wellness-Diagramme lesen diesen Tag, und **{{label fitnessScreen.clearDay}}** setzt sie zurück. Die Kalenderseite hat keine, und ihre Wochenkarte hat eine eigene Auswahl für Woche, Monat und länger. Leistung hat eine Reihe aus drei Sport-Symbolen (Radfahren, Laufen und Schwimmen) und nennt den Sport, den du wählst. Bis du einen wählst, nimmt Veloq den der drei, den du zuletzt am meisten gemacht hast, oder du stellst **{{label settings.primarySport}}** in den Einstellungen ein. Trends hat ein Symbol für jede Sportart, die du gemacht hast. Tippe so viele an, wie du willst, oder keins, um alles zu zählen. Wählst du dort Radfahren, Laufen oder Schwimmen, wechselt Leistung zur selben Kurve. Ein Sport ohne Kurve, etwa eine Krafteinheit, lässt Leistung, wo es war.
 
 Zieh nach unten, um eine Synchronisierung anzufordern.
 

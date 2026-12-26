@@ -1040,11 +1040,24 @@ pub fn stamp_platform_source(
     .map_err(|e| VeloqError::database(format!("{e}")))
 }
 
+/// One read of a phone health store under way: when it began and what the
+/// pages it stored have added, changed and removed so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HealthRead {
+    kind: FfiSourceKind,
+    started_ms: i64,
+    handled: u32,
+    added: u32,
+    changed: u32,
+    removed: u32,
+}
+
 /// The phone health stores the app is reading now. The app reads them and the
 /// engine does not, so the app says when a read starts and the stamp that
-/// reports its end clears it.
+/// reports its end clears it. The engine counts what each stored page did, so
+/// the app sends no count, and the end records the run.
 #[derive(Debug, Default)]
-pub struct PlatformReads(Mutex<Vec<FfiSourceKind>>);
+pub struct PlatformReads(Mutex<Vec<HealthRead>>);
 
 /// The reads under way in this process.
 pub static PLATFORM_READS: PlatformReads = PlatformReads::new();
@@ -1062,18 +1075,60 @@ impl PlatformReads {
             });
         }
         let mut reading = self.0.lock_recover();
-        if !reading.contains(&kind) {
-            reading.push(kind);
+        if !reading.iter().any(|read| read.kind == kind) {
+            reading.push(HealthRead {
+                kind,
+                started_ms: crate::persistence::attempts::now_ms(),
+                handled: 0,
+                added: 0,
+                changed: 0,
+                removed: 0,
+            });
         }
         Ok(())
     }
 
-    /// The read of `kind` is over.
-    pub fn end(&self, kind: FfiSourceKind) {
-        self.0.lock_recover().retain(|reading| *reading != kind);
+    /// Count what a stored page of sessions did to the read of `kind`: a new
+    /// ride is added, a session linked to a held ride changes it, and one
+    /// already held or refused is only handled. A page stored with no read
+    /// open is not counted.
+    pub fn note_outcomes(&self, kind: FfiSourceKind, outcomes: &[crate::FfiHealthSessionOutcome]) {
+        use crate::FfiHealthSessionOutcome as Outcome;
+        self.with_read(kind, |read| {
+            for outcome in outcomes {
+                read.handled = read.handled.saturating_add(1);
+                match outcome {
+                    Outcome::Stored { .. } => read.added = read.added.saturating_add(1),
+                    Outcome::Linked { .. } => read.changed = read.changed.saturating_add(1),
+                    Outcome::AlreadyHeld | Outcome::Refused { .. } => {}
+                }
+            }
+        });
     }
 
-    /// End the read of `kind` and stamp its row, see [`stamp_platform_source`].
+    /// Count `rides` the platform deleted that the read took out of the library.
+    pub fn note_removed(&self, kind: FfiSourceKind, rides: u32) {
+        self.with_read(kind, |read| {
+            read.removed = read.removed.saturating_add(rides);
+        });
+    }
+
+    fn with_read(&self, kind: FfiSourceKind, count: impl FnOnce(&mut HealthRead)) {
+        if let Some(read) = self.0.lock_recover().iter_mut().find(|r| r.kind == kind) {
+            count(read);
+        }
+    }
+
+    /// The read of `kind` is over.
+    pub(crate) fn end(&self, kind: FfiSourceKind) -> Option<HealthRead> {
+        let mut reading = self.0.lock_recover();
+        let at = reading.iter().position(|read| read.kind == kind)?;
+        Some(reading.remove(at))
+    }
+
+    /// End the read of `kind`, record its run and stamp its row, see
+    /// [`stamp_platform_source`]. A read that failed after it stored something
+    /// ends partly done, one that stored nothing ends failed.
     pub fn finish(
         &self,
         conn: &Connection,
@@ -1081,18 +1136,75 @@ impl PlatformReads {
         reason: Option<FfiSyncErrorReason>,
         now: i64,
     ) -> Result<(), crate::VeloqError> {
-        self.end(kind);
+        if let Some(read) = self.end(kind) {
+            record_health_read(conn, &read, reason);
+        }
         stamp_platform_source(conn, kind, reason, now)
     }
 
     /// Where the read of `kind` stands, as a source's run.
     pub fn run(&self, kind: FfiSourceKind) -> FfiSourceRun {
-        if self.0.lock_recover().contains(&kind) {
+        if self.0.lock_recover().iter().any(|read| read.kind == kind) {
             FfiSourceRun::Running
         } else {
             FfiSourceRun::Idle
         }
     }
+
+    /// Whether any health store is being read now.
+    pub fn reading(&self) -> bool {
+        !self.0.lock_recover().is_empty()
+    }
+
+    /// The counts of the reads under way, as the jobs list draws a run.
+    pub fn counted(&self) -> Option<(u32, u32)> {
+        let reading = self.0.lock_recover();
+        if reading.is_empty() {
+            return None;
+        }
+        let handled = reading.iter().map(|read| read.handled).sum();
+        Some((handled, 0))
+    }
+}
+
+/// Write the run a health read made: the job's last run and its history row.
+fn record_health_read(conn: &Connection, read: &HealthRead, reason: Option<FfiSyncErrorReason>) {
+    use crate::persistence::job_failures::FfiJobFailureReason as Failure;
+    use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome};
+    let (outcome, ended_because) = match reason {
+        None => (RunOutcome::Complete, FfiRunEnd::Finished),
+        Some(reason) => {
+            let outcome = if read.handled > 0 {
+                RunOutcome::Partial
+            } else {
+                RunOutcome::Failed
+            };
+            let failure = match reason {
+                FfiSyncErrorReason::Network => Failure::Offline,
+                FfiSyncErrorReason::Storage => Failure::UnreadableFile,
+                FfiSyncErrorReason::StorageFull => Failure::StorageFull,
+                _ => Failure::Other,
+            };
+            (outcome, FfiRunEnd::error(failure))
+        }
+    };
+    let now = crate::persistence::attempts::now_ms();
+    crate::persistence::job_runs::record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::HealthRead,
+            finished_at: crate::WholeNumber(now),
+            outcome,
+            handled: read.handled,
+            added: read.added,
+            changed: read.changed,
+            retired: read.removed,
+            failed: 0,
+            ended_because: Some(ended_because),
+            left: None,
+        },
+        Some(read.started_ms),
+    );
 }
 
 /// Whether the library has a source that serves wellness, and which one.
@@ -1115,12 +1227,19 @@ pub struct FfiWellnessSource {
 /// The kinds with a wellness writer and whether each serves self-report, in
 /// the order their label wins. The order is a subsequence of the vitals order
 /// the values resolve in (`wellness_resolve::PRECEDENCE`).
-pub(crate) const SERVING: [(FfiSourceKind, bool); 4] = [
+pub(crate) const SERVING: [(FfiSourceKind, bool); 5] = [
     (FfiSourceKind::Intervals, true),
     (FfiSourceKind::Garmin, false),
     (FfiSourceKind::HealthConnect, false),
     (FfiSourceKind::AppleHealth, false),
+    (FfiSourceKind::Files, false),
 ];
+
+/// A file export serves through its held days alone: an empty connection shows
+/// no wellness.
+fn serves_when_connected(kind: FfiSourceKind) -> bool {
+    kind != FfiSourceKind::Files
+}
 
 /// The newest stored day `kind` gave, `None` when it holds none. Rows stay
 /// when their source is removed, so this reads the per-source tables and not
@@ -1149,21 +1268,21 @@ pub(crate) fn fitness_held(conn: &Connection) -> rusqlite::Result<bool> {
 }
 
 /// The one owner of which kinds serve wellness, in the order they win when
-/// several are connected, and whether each serves self-report. A Garmin key
-/// and the phone's health stores serve vitals and no self-report. Files
-/// and recorded rides carry none.
+/// several are connected, and whether each serves self-report. A Garmin key,
+/// the phone's health stores and imported files serve vitals and no
+/// self-report. Recorded rides carry none.
 ///
 /// Stored days outlive their source, so the surfaces follow held rows too:
 /// `available` holds while a serving source is connected or any serving
-/// source's days are held. `kind` is the first connected serving source, else
-/// the source of the newest held day. `self_report` holds while intervals.icu
-/// is connected or its days are held.
+/// source's days are held. A file export counts by its days alone. `kind` is
+/// the first connected serving source, else the source of the newest held day.
+/// `self_report` holds while intervals.icu is connected or its days are held.
 pub fn wellness_source(conn: &Connection) -> rusqlite::Result<FfiWellnessSource> {
     let mut enabled = None;
     let mut newest: Option<(String, FfiSourceKind)> = None;
     let mut intervals_held = false;
     for (kind, _) in SERVING {
-        if enabled.is_none() && is_enabled(conn, kind)? {
+        if enabled.is_none() && serves_when_connected(kind) && is_enabled(conn, kind)? {
             enabled = Some(kind);
         }
         if let Some(day) = newest_held_day(conn, kind)? {

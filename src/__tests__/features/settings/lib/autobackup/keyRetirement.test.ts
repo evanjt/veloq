@@ -133,6 +133,14 @@ const goneFromPhone = new Set<string>();
 const heldBack = new Set<string>();
 /** Key ids whose platform key this phone still holds. */
 const platformKeys = new Set<string>();
+/** Seals the app kept in its own keychain when a change retired their key, by key id. */
+const keptSeals = new Map<string, FfiSeal>();
+const keptSealDeps = {
+  readRetiredSeal: async (keyId: string) => keptSeals.get(keyId),
+  forgetRetiredSeals: async (stillRetired: (keyId: string) => boolean) => {
+    for (const keyId of [...keptSeals.keys()]) if (!stillRetired(keyId)) keptSeals.delete(keyId);
+  },
+};
 
 const platformKeyOf = (keyId: string) => fromHex(keyId.repeat(4));
 const sealOf = (keyId: string) =>
@@ -185,6 +193,7 @@ function run(
     removePlatformKey,
     retargeted: (id: string) => retargeted.has(id),
     scopes: { activity: true, wellness: true },
+    ...keptSealDeps,
     ...options,
   });
 }
@@ -205,6 +214,7 @@ beforeEach(() => {
   heldBack.clear();
   platformKeys.clear();
   platformKeys.add(RETIRED);
+  keptSeals.clear();
   rideHolds.mockClear();
   manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b']);
   manifests.set(manifestName(HELD), ['ride-a', 'ride-b']);
@@ -405,6 +415,18 @@ describe('removing a retired key from the destinations', () => {
       expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
     });
 
+    it('clears the destination with the seal kept at the change when no platform key was ever held', async () => {
+      platformKeys.delete(RETIRED);
+      keptSeals.set(RETIRED, sealOf(RETIRED));
+      keptSeals.set(OTHER, sealOf(OTHER));
+
+      const dav = await runOnWhole();
+
+      expect(left(dav)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+      expect(readRetiredKeys(null)).toEqual({});
+      expect([...keptSeals.keys()]).toEqual([]);
+    });
+
     it('asks the phone once where every old-set activity stands', async () => {
       manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b', 'ride-a']);
 
@@ -454,6 +476,7 @@ describe('removing a retired key from the destinations', () => {
           removePlatformKey,
           retargeted: () => false,
           scopes: { activity: true, wellness: true },
+          ...keptSealDeps,
         });
 
       const first = await again();
@@ -614,6 +637,7 @@ describe('opening the retired key at one destination', () => {
     removePlatformKey,
     retargeted: () => false,
     scopes: { activity: true, wellness: true },
+    ...keptSealDeps,
   });
 
   it('gives the seal a record of the retired key opens there, and nothing where none is held', async () => {

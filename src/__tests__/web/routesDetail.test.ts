@@ -19,6 +19,8 @@ const attempt = (
   name: activityId,
   date,
   speed: 1000 / movingTime,
+  paceText: null,
+  sportType: null,
   movingTime,
   isBest: false,
   direction: 'same',

@@ -224,6 +224,11 @@
     "first",
     "last"
   ],
+  "sport-icon-row": [
+    "ride",
+    "run",
+    "water"
+  ],
   "retry-button": [
     "default"
   ],
@@ -536,5 +541,16 @@
   ],
   "source-detail": [
     "intervals"
+  ],
+  "strength-live-header": [
+    "heart-rate"
+  ],
+  "strength-watch-sheet": [
+    "plan-on-watch",
+    "plan-on-its-way"
+  ],
+  "strength-watch-paused": [
+    "paused",
+    "offer"
   ]
 }

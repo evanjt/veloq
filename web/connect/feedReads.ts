@@ -25,6 +25,8 @@ export type Card = {
   trainingLoad?: number | null;
   /** The further stored figures a column of the table shows. */
   averageSpeed?: number | null;
+  averagePaceMetricText?: string | null;
+  averagePaceImperialText?: string | null;
   maxHr?: number | null;
   normalisedPower?: number | null;
   intensity?: number | null;

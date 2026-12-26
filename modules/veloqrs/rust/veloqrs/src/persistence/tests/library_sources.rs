@@ -230,6 +230,35 @@ fn intervals_gives_a_library_wellness_and_files_and_rides_do_not() {
 }
 
 #[test]
+fn a_file_wellness_day_gives_a_library_wellness_and_an_empty_file_source_does_not() {
+    use crate::persistence::wellness_store::{UpstreamDay, write_file_days};
+
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    assert!(!super::wellness_source(db).unwrap().available);
+
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    assert!(
+        !super::wellness_source(db).unwrap().available,
+        "a connected files source with no wellness day shows no wellness"
+    );
+
+    write_file_days(
+        db,
+        &[UpstreamDay {
+            date: "2026-03-01".to_string(),
+            steps: Some(8000.0),
+            ..UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+    let files = super::wellness_source(db).unwrap();
+    assert!(files.available, "a held files wellness day is served");
+    assert_eq!(files.kind, Some(FfiSourceKind::Files));
+    assert!(!files.self_report, "files carry no self-report");
+}
+
+#[test]
 fn served_fitness_days_outlive_their_source_and_other_wellness_does_not_count() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let db = &engine.db;

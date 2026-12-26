@@ -124,6 +124,10 @@ pub(crate) trait Uplink {
     /// Set the effort on the activity the upload created.
     /// `athlete` is the ride's owner, refused when another account is signed in.
     fn send_rpe(&self, athlete: Option<&str>, upstream_ref: &str, rpe: u32) -> FfiCallOutcome;
+    /// Pair the activity the upload created with the planned workout `event`.
+    /// `athlete` is the ride's owner, refused when another account is signed in.
+    fn send_pairing(&self, athlete: Option<&str>, upstream_ref: &str, event: i64)
+    -> FfiCallOutcome;
     /// Read the activity an upload created back off the target, for the
     /// ride's owner `athlete`.
     fn read_back(&self, athlete: Option<&str>, upstream_ref: &str) -> FfiCallOutcome;
@@ -193,6 +197,19 @@ impl Uplink for Live {
             athlete.map(str::to_string),
             upstream_ref.to_string(),
             rpe,
+        ))
+    }
+
+    fn send_pairing(
+        &self,
+        athlete: Option<&str>,
+        upstream_ref: &str,
+        event: i64,
+    ) -> FfiCallOutcome {
+        crate::runtime::block_on(crate::net::sync::send_activity_pairing(
+            athlete.map(str::to_string),
+            upstream_ref.to_string(),
+            event,
         ))
     }
 
@@ -350,8 +367,10 @@ fn hold_for_its_athlete(install: u64, signed_in: Option<&str>) {
 }
 
 /// Upload one ride under the install open now. `manual` is the athlete asking
-/// for it, from the review save or Upload now: a parked ride is requeued first,
-/// and its backoff does not apply.
+/// for it, from the review save, Upload now or the ride's page: a parked ride
+/// is requeued first, and its backoff does not apply. A ride no recording
+/// names is queued from its kept original first, once intervals.icu no longer
+/// holds it.
 pub(crate) fn upload_ride(
     id: &str,
     manual: bool,
@@ -373,6 +392,14 @@ fn upload_ride_under(
 ) -> FfiUploadResult {
     use FfiUploadOutcome as O;
 
+    let signed_in = uplink.signed_in();
+    let asked = match (manual, signed_in.as_deref()) {
+        (true, Some(athlete)) => under(install, |e| e.ride_asked_for(id, athlete))
+            .and_then(Result::ok)
+            .unwrap_or_else(|| id.to_string()),
+        _ => id.to_string(),
+    };
+    let id = asked.as_str();
     let Some(ride) = under(install, |e| e.get_recording_as_sent(id))
         .and_then(Result::ok)
         .flatten()
@@ -390,7 +417,6 @@ fn upload_ride_under(
     // Before anything is read or written: another athlete's ride is theirs to
     // settle. An unstamped one has no owner to upload for, unless the athlete
     // sends it by hand, and then it goes to the account signed in.
-    let signed_in = uplink.signed_in();
     let owner = match ride.athlete_id.as_deref() {
         None if manual => signed_in.as_deref(),
         owned => owned,
@@ -760,6 +786,8 @@ fn send_and_settle(
         .flatten()
         .unwrap_or(true);
     let external_id = external_id_of(install, ride, resolution);
+    // A file carries the planned workout in its request. A manual create does not.
+    let by_file = manual_body.is_none();
     let can_list = uplink.writes().listing;
     // Whether this call is the one that put a request on the wire.
     let mut sent_here = false;
@@ -842,7 +870,7 @@ fn send_and_settle(
                 upstream_ref: upstream_ref.clone(),
             });
             if let Some(upstream_ref) = upstream_ref {
-                after_landing(install, ride, &upstream_ref, uplink);
+                after_landing(install, ride, &upstream_ref, uplink, by_file);
             }
             // The file this request carried is current unless a correction was
             // counted since it was built. A landing found by a look is an
@@ -919,8 +947,15 @@ fn send_and_settle(
 
 /// The writes a landed upload owes, each best effort and each finished by a
 /// later sweep when it fails: the provisional row gains the server's id, a
-/// strength session's sets come out of its own FIT, and the effort goes up.
-fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, uplink: &dyn Uplink) {
+/// strength session's sets come out of its own FIT, the pairing and the effort
+/// go up.
+fn after_landing(
+    install: u64,
+    ride: &FfiRecordingEntry,
+    upstream_ref: &str,
+    uplink: &dyn Uplink,
+    by_file: bool,
+) {
     // Read again: the save attaches the provisional key after it inserts the
     // ride, and the schedule can begin the ride in between.
     let ride = &under(install, |e| e.get_recording_as_sent(&ride.id))
@@ -986,6 +1021,8 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, upl
         }
     }
 
+    pair_landed(install, ride, upstream_ref, uplink, by_file);
+
     // The upload takes no effort field, so it goes up as a second request. A
     // failure leaves the ride owing it, and the sweep retries this request
     // alone: sending the file again would make a second activity.
@@ -1008,6 +1045,69 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, upl
     }
 }
 
+/// The planned workout a ride pairs with, when it names one. intervals.icu has
+/// no event 0, and the upload leaves such a field out.
+fn planned_event(ride: &FfiRecordingEntry) -> Option<i64> {
+    ride.paired_event_id
+        .map(crate::ffi_types::int_from_wire)
+        .filter(|event| *event != 0)
+}
+
+/// Whether intervals.icu has the ride's pairing. A row that cannot be read
+/// reads as not sent, and the request is made again, which the server takes as
+/// it is.
+fn pairing_sent(install: u64, id: &str) -> bool {
+    matches!(
+        under(install, |e| e.recording_pairing_sent(id)),
+        Some(Ok(true))
+    )
+}
+
+/// Mark the ride's pairing as sent on the target, and answer whether the mark
+/// was written. A failure leaves the pairing owed.
+fn mark_paired(install: u64, id: &str) -> bool {
+    match under(install, |e| e.set_recording_paired_sent(id)) {
+        Some(Ok(())) => true,
+        Some(Err(err)) => {
+            log::warn!("veloqrs: [upload] could not record the pairing of {id}: {err}");
+            false
+        }
+        None => false,
+    }
+}
+
+/// Pair the activity a landed upload created with the ride's planned workout.
+/// A file carried the pairing in its request, so the target already has it. A
+/// manual create does not, so the pairing goes up as its own request, and a
+/// refusal leaves the ride owing it for the sweep: the upload itself landed.
+fn pair_landed(
+    install: u64,
+    ride: &FfiRecordingEntry,
+    upstream_ref: &str,
+    uplink: &dyn Uplink,
+    by_file: bool,
+) {
+    let Some(event) = planned_event(ride) else {
+        return;
+    };
+    if by_file {
+        mark_paired(install, &ride.id);
+    } else if uplink.writes().pairing {
+        if uplink
+            .send_pairing(ride.athlete_id.as_deref(), upstream_ref, event)
+            .kind
+            == FfiCallKind::Ok
+        {
+            mark_paired(install, &ride.id);
+        } else {
+            log::warn!(
+                "veloqrs: [upload] could not pair {}, the sweep retries it",
+                ride.id
+            );
+        }
+    }
+}
+
 /// Upload every due ride in the order it was recorded, until one answers an
 /// outcome the rest would meet too. Each ride is attempted once per drain, so
 /// a row a refused write left pending cannot be sent twice in a row.
@@ -1016,6 +1116,7 @@ pub(crate) fn drain(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) {
     let started_at = now_ms();
     let mut attempted = HashSet::new();
     let mut outcomes = Vec::new();
+    let mut stopped = false;
     while let Some(next) = under(install, |e| e.next_pending_recording(now_ms()))
         .and_then(Result::ok)
         .flatten()
@@ -1029,19 +1130,33 @@ pub(crate) fn drain(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) {
         if !result.outcome.drain_continues() {
             break;
         }
+        if super::upload_schedule::cancelled() {
+            stopped = true;
+            break;
+        }
+    }
+    if !stopped {
+        // A cancel that arrived with nothing left to stop leaves no hold on
+        // the recordings saved after it.
+        super::upload_schedule::forget_cancel();
     }
     if !outcomes.is_empty() {
-        let _ = under(install, |e| record_drain_run(&e.db, started_at, &outcomes));
+        let _ = under(install, |e| {
+            record_drain_run(&e.db, started_at, &outcomes, stopped)
+        });
     }
 }
 
 /// Record a drain that sent the recordings `outcomes` lists, in order: those
 /// that landed, those parked for good, what stopped it, and the recordings
-/// still pending after it. Each recording is named with how it ended.
+/// still pending after it. Each recording is named with how it ended. A drain
+/// the athlete `stopped` after the file in flight ends as stopped, whatever
+/// that file's own outcome.
 pub(crate) fn record_drain_run(
     conn: &rusqlite::Connection,
     started_at: i64,
     sent: &[(String, FfiUploadOutcome)],
+    stopped: bool,
 ) {
     use crate::persistence::job_failures::FfiJobFailureReason as Reason;
     use crate::persistence::job_runs::{
@@ -1084,6 +1199,7 @@ pub(crate) fn record_drain_run(
     let parked = count(&[FfiUploadOutcome::Rejected, FfiUploadOutcome::Missing]);
     let stopped_by = outcomes.last().copied().filter(|o| !o.drain_continues());
     let ended_because = match stopped_by {
+        None if stopped => FfiRunEnd::Stopped,
         None => {
             if parked > 0 {
                 FfiRunEnd::OutOfReach
@@ -1100,6 +1216,7 @@ pub(crate) fn record_drain_run(
         Some(_) => FfiRunEnd::Stopped,
     };
     let outcome = match (stopped_by, parked) {
+        (None, _) if stopped => RunOutcome::Stopped,
         (None, 0) => RunOutcome::Complete,
         (None, _) => RunOutcome::Partial,
         (Some(FfiUploadOutcome::Retriable | FfiUploadOutcome::Network), _) => RunOutcome::Deferred,

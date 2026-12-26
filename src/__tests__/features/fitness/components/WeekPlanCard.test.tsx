@@ -1,5 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
 import {
+  FfiPairOrigin,
+  FfiPlanOwner,
   fitness,
   strength,
   type FfiWeekPlanActivity,
@@ -23,6 +25,7 @@ const MONDAY = '2026-12-21';
 function line(over: Record<string, unknown>): FfiWeekPlanLine {
   return {
     id: 'l1',
+    activityIds: [] as string[],
     week: MONDAY,
     day: TUESDAY,
     sport: 'WeightTraining',
@@ -51,6 +54,7 @@ function sourceEntry(over: Partial<FfiWeekPlanEntry>): FfiWeekPlanEntry {
     editable: false,
     sport: 'Ride',
     name: 'Threshold 4 x 8',
+    activities: [],
     ...over,
   } as FfiWeekPlanEntry;
 }
@@ -77,7 +81,7 @@ function showWeek(opts: {
           sport: l.sport,
           name: l.text,
           line: l,
-          activity: l.recordedActivityId ? opts.recorded?.[l.recordedActivityId] : undefined,
+          activities: l.activityIds.flatMap((id) => opts.recorded?.[id] ?? []),
         })),
     ],
     otherActivities: day ? (opts.other?.[day] ?? []) : [],
@@ -162,6 +166,7 @@ describe('WeekPlanCard', () => {
                         sport: 'Run',
                         name: 'Next long run',
                         line: line({ id: 'n', day: NEXT, week: NEXT, text: 'Next long run' }),
+                        activities: [],
                       },
                     ]
                   : [],
@@ -193,7 +198,7 @@ describe('WeekPlanCard', () => {
 
   it('shows the moving time of the activity recorded from a line on that line row', () => {
     showWeek({
-      lines: [line({ day: MONDAY, recordedActivityId: 'a1' })],
+      lines: [line({ day: MONDAY, activityIds: ['a1'] })],
       recorded: { a1: easySpin },
     });
 
@@ -223,9 +228,12 @@ describe('WeekPlanCard', () => {
       inner: { draft: { week: MONDAY, sport: 'Run', text: 'Long run' } },
     };
     mockOpen.mockResolvedValue({ kind: 'selected', value: [added] });
-    jest
-      .mocked(fitness.changeWeekPlan)
-      .mockReturnValue({ before: [], after: [line({ id: 'n1' })] });
+    jest.mocked(fitness.changeWeekPlan).mockReturnValue({
+      before: [],
+      after: [line({ id: 'n1' })],
+      pairsBefore: [],
+      pairsAfter: [],
+    });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
 
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
@@ -240,14 +248,25 @@ describe('WeekPlanCard', () => {
     expect(fitness.changeWeekPlan).toHaveBeenLastCalledWith({ tag: 'Remove', inner: { id: 'n1' } });
   });
 
-  it('removes a line from its sheet and Undo restores it', async () => {
-    const before = [line({})];
-    showWeek({ lines: before });
+  it('removes a line from its sheet and Undo restores it with the ride that answered it', async () => {
+    const before = [line({ activityIds: ['a1'] })];
+    const pairs = [
+      {
+        activityId: 'a1',
+        owner: FfiPlanOwner.Athlete,
+        entry: 'l1',
+        origin: FfiPairOrigin.Recording,
+        decidedAt: 5,
+      },
+    ];
+    showWeek({ lines: before, recorded: { a1: easySpin } });
     mockOpen.mockResolvedValue({
       kind: 'selected',
       value: [{ tag: 'Remove', inner: { id: 'l1' } }],
     });
-    jest.mocked(fitness.changeWeekPlan).mockReturnValue({ before, after: [] });
+    jest
+      .mocked(fitness.changeWeekPlan)
+      .mockReturnValue({ before, after: [], pairsBefore: pairs, pairsAfter: [] });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
 
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
@@ -259,9 +278,13 @@ describe('WeekPlanCard', () => {
     );
     expect(fitness.changeWeekPlan).toHaveBeenCalledWith({ tag: 'Remove', inner: { id: 'l1' } });
     act(() => raised.mock.calls.at(-1)![0].action!.onPress());
-    expect(fitness.changeWeekPlan).toHaveBeenLastCalledWith({
+    expect(fitness.changeWeekPlan).toHaveBeenCalledWith({
       tag: 'Restore',
       inner: { lines: before },
+    });
+    expect(fitness.changeWeekPlan).toHaveBeenLastCalledWith({
+      tag: 'AssignMany',
+      inner: { pairs },
     });
   });
 
@@ -283,7 +306,9 @@ describe('WeekPlanCard', () => {
     jest.mocked(fitness.weekPlanFill).mockReturnValue(fill as never);
     const command = { tag: 'Fill', inner: { week: MONDAY, drafts: [] } };
     mockOpen.mockResolvedValue({ kind: 'selected', value: command });
-    jest.mocked(fitness.changeWeekPlan).mockReturnValue({ before: [], after: [] });
+    jest
+      .mocked(fitness.changeWeekPlan)
+      .mockReturnValue({ before: [], after: [], pairsBefore: [], pairsAfter: [] });
     jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
 
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
@@ -309,7 +334,7 @@ describe('WeekPlanCard', () => {
 
   it('draws the activity recorded from an any-day line under that line', () => {
     showWeek({
-      lines: [line({ day: undefined, text: 'Easy run', recordedActivityId: 'a1' })],
+      lines: [line({ day: undefined, text: 'Easy run', activityIds: ['a1'] })],
       recorded: { a1: easySpin },
     });
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);

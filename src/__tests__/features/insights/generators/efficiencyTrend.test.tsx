@@ -5,8 +5,6 @@ import {
   EfficiencyTrend as EfficiencyTrendInsightSignalDelta,
   HrvTrend,
 } from 'veloqrs';
-import { makeInsight } from '@/features/insights/lib/insightBuilder';
-import { applyMixAndCap, scoreInsight } from '@/features/insights/lib/rules';
 import type { FtpTrend, PaceTrend, Insight } from '@/features/insights/types';
 import { verdictRung } from '@/shared/format/trend';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
@@ -256,44 +254,6 @@ describe('efficiencyTrend', () => {
 
       expect(rise.title).toBe('insights.efficiencyTrend.title');
       expect(rise.supportingData?.trend).toEqual({ direction: 'up', verdict: 'moved' });
-    });
-
-    it('keeps a well-founded decline ahead of lower-scoring cards from other categories', () => {
-      const [decline] = fitnessMilestoneCards(ftp(-10), null, null, NOW, t);
-      const categories = [
-        'section_changed',
-        'section_changed',
-        'route',
-        'route',
-        'strength_balance',
-        'strength_balance',
-        'hrv_trend',
-        'stale_pr',
-      ] as const;
-      const others = categories.map((category, index) =>
-        makeInsight({
-          id: `other-${index}`,
-          category,
-          priority: 5,
-          icon: 'information-outline',
-          iconTone: 'neutral',
-          title: 'A neutral observation',
-          line: 'A neutral observation',
-          timestamp: NOW,
-          confidence: null,
-        })
-      );
-      const declineScore = scoreInsight(decline);
-      const otherScores = others.map((insight) => scoreInsight(insight));
-      expect(otherScores.every(({ score }) => score < declineScore.score)).toBe(true);
-
-      const { kept, dropped } = applyMixAndCap([...otherScores, declineScore]);
-
-      expect(kept).toHaveLength(8);
-      expect(kept[0].id).toBe(decline.id);
-      expect(dropped).not.toContainEqual(
-        expect.objectContaining({ insight: decline, reason: 'surface_cap' })
-      );
     });
   });
 

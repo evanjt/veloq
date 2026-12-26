@@ -5,7 +5,7 @@
         <string id="SetOf">Serie $1$ di $2$</string>
         <string id="LastTime">L’ultima volta $1$</string>
         <string id="NextSet">Prossima: $1$</string>
-        <string id="AllDone">Tutte le serie completate</string>
+        <string id="AllDone">Allenamento Veloq concluso</string>
         <string id="NoSets">Aggiungi una serie in Veloq</string>
         <string id="Left">Sinistra</string>
         <string id="Right">Destra</string>
@@ -23,7 +23,10 @@
         <string id="Starting">Avvio dell'allenamento</string>
         <string id="NoAnswer">Veloq non ha risposto</string>
         <string id="NoAnswerHint">Apri la schermata forza sul telefono</string>
-        <string id="Over">Allenamento concluso sul telefono</string>
+        <string id="Over">Concluso sul telefono</string>
+        <string id="DoneOf">$1$ di $2$ fatte</string>
+        <string id="LapStarts">LAP avvia la serie successiva</string>
+        <string id="SaveHint">Ferma l'orologio per salvare</string>
         <string id="Sets">Serie</string>
         <string id="AvgHr">FC media</string>
         <string id="Now">Ora</string>

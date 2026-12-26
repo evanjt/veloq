@@ -639,11 +639,11 @@ fn note_carried(
     let carried = Carried {
         edit,
         labels,
-        recorded: ids_of(
-            conn,
-            "SELECT id FROM week_plan_lines WHERE recorded_activity_id = ?1",
-            phone_key,
-        )?,
+        recorded: super::plan_pairs::rows_of(conn, &[phone_key.to_owned()])?
+            .into_iter()
+            .filter(|pair| pair.owner == Some(super::calendar::FfiPlanOwner::Athlete))
+            .filter_map(|pair| pair.entry)
+            .collect(),
         copied: ids_of(
             conn,
             "SELECT id FROM week_plan_lines WHERE copied_from_activity_id = ?1",
@@ -712,11 +712,7 @@ fn hand_back_rows(conn: &Connection, carried: &Carried, from: &str, to: &str) ->
         }
     }
     for id in &carried.recorded {
-        conn.execute(
-            "UPDATE week_plan_lines SET recorded_activity_id = ?2
-             WHERE id = ?3 AND recorded_activity_id = ?1",
-            params![from, to, id],
-        )?;
+        super::plan_pairs::hand_back(conn, from, to, id)?;
     }
     for id in &carried.copied {
         conn.execute(

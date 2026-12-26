@@ -70,4 +70,18 @@ describe('SectionOverflowMenu', () => {
     expect(handlers.onDelete).toHaveBeenCalledTimes(1);
     expect(handlers.onToggleDisable).not.toHaveBeenCalled();
   });
+
+  it('lists Keep this section after Edit bounds when one is on offer, and presses to accept', async () => {
+    const onKeep = jest.fn();
+    await openMenu({ onEditBounds: jest.fn(), onKeep });
+    const labels = rows();
+    expect(labels.indexOf('sections.keepSection')).toBe(labels.indexOf('sections.editBounds') + 1);
+    await fireEvent.press(screen.getByRole('menuitem', { name: 'sections.keepSection' }));
+    expect(onKeep).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists no keep entry for a kept or pinned section', async () => {
+    await openMenu({ onEditBounds: jest.fn() });
+    expect(rows()).not.toContain('sections.keepSection');
+  });
 });

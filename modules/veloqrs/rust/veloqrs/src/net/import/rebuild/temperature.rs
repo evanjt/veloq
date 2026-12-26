@@ -205,6 +205,19 @@ const BATCH: usize = 25;
 
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The athlete asked the running pass to stop at its next batch.
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ask the running pass to stop after the batch in hand. Answers whether one
+/// was running; a pass that starts later is not stopped by it.
+pub(crate) fn cancel() -> bool {
+    let running = running();
+    if running {
+        CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    running
+}
+
 /// Whether the temperature pass is reading originals now.
 pub(crate) fn running() -> bool {
     RUNNING.load(std::sync::atomic::Ordering::SeqCst)
@@ -224,6 +237,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
     };
+    CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-temp", move || {
         let _slot = slot;
@@ -233,6 +247,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
         let started_at = crate::persistence::attempts::now_ms();
         let mut after = String::new();
         let mut total = Batch::default();
+        let mut stopped = false;
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
             temperature_batch(engine, &after, BATCH)
         }) {
@@ -243,6 +258,10 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             total.failed += batch.failed;
             total.failed_keys.extend(batch.failed_keys);
             after = last;
+            if CANCEL.load(std::sync::atomic::Ordering::SeqCst) {
+                stopped = true;
+                break;
+            }
             crate::persistence::yield_to_waiters();
         }
         let handled = total.added.len() as u32 + total.unchanged + total.failed;
@@ -253,6 +272,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
                 &total.added,
                 &total.failed_keys,
                 started_at,
+                stopped,
             );
         });
         if !total.added.is_empty() {
@@ -264,12 +284,14 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
 
 /// Record a pass over `handled` activities that wrote temperature into `changed`
 /// and could not read the file of `failed`, which stay out of reach, naming each.
+/// A `stopped` pass ends because the athlete cancelled it, and leaves the rest owed.
 pub(crate) fn record_run(
     conn: &rusqlite::Connection,
     handled: u32,
     changed: &[String],
     failed: &[String],
     started_at: i64,
+    stopped: bool,
 ) {
     let items: Vec<RunItem> = changed
         .iter()
@@ -286,7 +308,9 @@ pub(crate) fn record_run(
         &JobRun {
             job: BackgroundJob::TemperatureBackfill,
             finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-            outcome: if failed == 0 {
+            outcome: if stopped {
+                RunOutcome::Stopped
+            } else if failed == 0 {
                 RunOutcome::Complete
             } else {
                 RunOutcome::Partial
@@ -296,12 +320,14 @@ pub(crate) fn record_run(
             changed,
             retired: 0,
             failed,
-            ended_because: Some(if failed == 0 {
+            ended_because: Some(if stopped {
+                FfiRunEnd::Stopped
+            } else if failed == 0 {
                 FfiRunEnd::Finished
             } else {
                 FfiRunEnd::OutOfReach
             }),
-            left: Some(0),
+            left: if stopped { None } else { Some(0) },
         },
         Some(started_at),
         &items,

@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Seventeen symbols, and none installs a callback vtable: that is the whole
+//! Nineteen symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -421,6 +421,64 @@ pub extern "system" fn Java_com_veloq_WatchSectionsBridge_nativeHeld<'local>(
             Err(e) => {
                 log::warn!("[push] watch acknowledgement refused: {e}");
                 u8::from(false)
+            }
+        }
+    })
+}
+
+/// `com.veloq.WatchSectionsBridge.nativeOwed`. The watches the background sync owes a batch, as a
+/// JSON list of ids, or null when the engine would not open.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_WatchSectionsBridge_nativeOwed<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    db_path: JString<'local>,
+) -> jstring {
+    crate::ffi_refuse_on_panic("watch owed", std::ptr::null_mut(), || {
+        let Some(db_path) = read(&mut env, &db_path) else {
+            return std::ptr::null_mut();
+        };
+        match super::watch_sync_owed(&db_path) {
+            Ok(json) => env
+                .new_string(json)
+                .map_or(std::ptr::null_mut(), |s| s.into_raw()),
+            Err(e) => {
+                log::warn!("[push] the watch sync could not read what is owed: {e}");
+                std::ptr::null_mut()
+            }
+        }
+    })
+}
+
+/// `com.veloq.WatchSectionsBridge.nativeBatch`. The next batch the background sync sends a watch,
+/// as JSON, an empty string when nothing is owed, or null when the engine would not compose it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_WatchSectionsBridge_nativeBatch<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    db_path: JString<'local>,
+    watch_id: JString<'local>,
+    sync: jlong,
+    place: jint,
+) -> jstring {
+    crate::ffi_refuse_on_panic("watch batch", std::ptr::null_mut(), || {
+        let (Some(db_path), Some(watch_id)) = (read(&mut env, &db_path), read(&mut env, &watch_id))
+        else {
+            return std::ptr::null_mut();
+        };
+        let Ok(place) = u32::try_from(place) else {
+            return std::ptr::null_mut();
+        };
+        match super::watch_sync_batch(&db_path, &watch_id, sync, place) {
+            Ok(Some(json)) => env
+                .new_string(json)
+                .map_or(std::ptr::null_mut(), |s| s.into_raw()),
+            Ok(None) => env
+                .new_string("")
+                .map_or(std::ptr::null_mut(), |s| s.into_raw()),
+            Err(e) => {
+                log::warn!("[push] the watch sync batch was not composed: {e}");
+                std::ptr::null_mut()
             }
         }
     })

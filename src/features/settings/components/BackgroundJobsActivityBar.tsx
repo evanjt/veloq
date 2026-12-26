@@ -193,6 +193,16 @@ export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
     title: 'backgroundJobs.jobTitle.libraryCopy',
     purpose: 'backgroundJobs.page.purpose.libraryCopy',
   },
+  healthRead: {
+    icon: 'heart-pulse',
+    title: 'backgroundJobs.jobTitle.healthRead',
+    purpose: 'backgroundJobs.page.purpose.healthRead',
+  },
+  garminSwap: {
+    icon: 'swap-horizontal',
+    title: 'backgroundJobs.jobTitle.garminSwap',
+    purpose: 'backgroundJobs.page.purpose.garminSwap',
+  },
 };
 
 const UNKNOWN_ICON: JobIcon = 'cog-outline';
@@ -266,6 +276,10 @@ interface RunSummary {
   changed: number;
   retired: number;
   failed: number;
+  /** False for a run written before its job kept counts: its zeros say nothing. */
+  countsRecorded?: boolean;
+  /** True while a rebuild's counts wait on elevation: its zeros are not measured. */
+  countsOwed: boolean;
 }
 
 const UNIT_KEYS = {
@@ -313,7 +327,13 @@ export function runLine(t: TFunction, units: FfiJobUnits, run: RunSummary, job?:
   if (changes.length > 0) {
     parts.push(changes.join(', '));
   } else if (run.outcome === 'complete' && measured.some(([unit]) => unit !== undefined)) {
-    parts.push(t('backgroundJobs.lastRunNoChange'));
+    // Zero counts that wait on elevation are not a measured zero, and zeros a
+    // run did not record say nothing at all.
+    if (run.countsOwed) {
+      parts.push(t('backgroundJobs.run.countsOwed'));
+    } else if (run.countsRecorded !== false) {
+      parts.push(t('backgroundJobs.lastRunNoChange'));
+    }
   }
   return parts.join(' · ');
 }

@@ -79,9 +79,7 @@ describe('detailMapLayerRows', () => {
     const context = { testID: 'ctx', icon: 'fire', label: 'Heat', onPress: jest.fn() } as const;
     const rows = detailMapLayerRows({
       testIDPrefix: 'section-map',
-      styleIcon: 'satellite-variant',
-      styleLabel: 'Style',
-      onToggleStyle: jest.fn(),
+      style: { drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() },
       threeD: { label: '3D', active: false, onToggle: jest.fn() },
       context: [context],
     });

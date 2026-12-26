@@ -110,6 +110,8 @@ const log = debug.create('Feed');
 const SEARCH_SETTLE_MS = 250;
 const SNAPSHOT_MOUNT_DELAY_MS = 500;
 const SNAPSHOT_MOUNT_RETRIES = 2;
+// The pool waits for the fitness card to draw, but never longer than this.
+const SNAPSHOT_HOLD_BOUND_MS = 2000;
 
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 10 } as const;
 
@@ -182,10 +184,6 @@ function FeedScreenContent() {
   // The feed stays mounted behind every other tab, and so did its two snapshot
   // WebViews. They come down while it is offscreen and the queue waits.
   const isFeedFocused = useIsFocused();
-  const { mounted: snapshotWebViewReady, onError: rearmSnapshotWebView } = useRearmingMount(
-    SNAPSHOT_MOUNT_DELAY_MS,
-    SNAPSHOT_MOUNT_RETRIES
-  );
   // No preview render starts while the list moves, so the scroll keeps the cores.
   const [scrollHold] = useState(createScrollHold);
   useEffect(
@@ -294,6 +292,11 @@ function FeedScreenContent() {
     awaitPrecomputed: true,
     precomputedSparklines: startupData?.sparklines,
   });
+  const { mounted: snapshotWebViewReady, onError: rearmSnapshotWebView } = useRearmingMount(
+    SNAPSHOT_MOUNT_DELAY_MS,
+    SNAPSHOT_MOUNT_RETRIES,
+    { held: summaryCard.enabled && summaryLoading, boundMs: SNAPSHOT_HOLD_BOUND_MS }
+  );
   if (PERF_DEBUG && performance.now() - t0 > 5)
     log.log(`  ⏱ useSummaryCardData: ${(performance.now() - t0).toFixed(1)}ms`);
 

@@ -92,6 +92,26 @@ pub(super) fn anchor_done_sets(
     anchor
 }
 
+/// When each done set in `order` was finished, the ends a file set is checked
+/// against for spanning two sets.
+fn done_end_times(session: &StrengthSession, order: &[(u32, u32)]) -> Vec<i64> {
+    order
+        .iter()
+        .filter_map(|&(e, s)| {
+            let row = &session.exercises[e as usize].sets[s as usize];
+            row.done.then_some(row.done_at).flatten()
+        })
+        .collect()
+}
+
+/// Whether a file set from `start` to `end` began before another done set ended
+/// and ended after it, so it is one press for two sets and pairs with neither.
+fn spans_another(start: i64, end: i64, done_ends: &[i64]) -> bool {
+    done_ends
+        .iter()
+        .any(|&d| d > start && d < end && (end - d).abs() > FILE_MATCH_SECS)
+}
+
 /// What the watch's file offers for one finished working set: the reps and
 /// weight it holds when they differ from the set's own. The set keeps its own
 /// values, since the file's are guesses unless the athlete typed them there.
@@ -110,13 +130,7 @@ pub struct WatchOffer {
 pub fn watch_offers(session: &StrengthSession, active: &[FitExerciseSet]) -> Vec<WatchOffer> {
     let order = walk_order(session);
     let anchor = anchor_done_sets(session, &order, active);
-    let done_ends: Vec<i64> = order
-        .iter()
-        .filter_map(|&(e, s)| {
-            let row = &session.exercises[e as usize].sets[s as usize];
-            row.done.then_some(row.done_at).flatten()
-        })
-        .collect();
+    let done_ends = done_end_times(session, &order);
     let mut numbers = std::collections::HashMap::new();
     let mut next = 0u32;
     for (e, exercise) in session.exercises.iter().enumerate() {
@@ -135,10 +149,7 @@ pub fn watch_offers(session: &StrengthSession, active: &[FitExerciseSet]) -> Vec
             let set_order = *numbers.get(at)?;
             let row = &session.exercises[at.0 as usize].sets[at.1 as usize];
             let (start, end) = (file.start_time?, file_end(file)?);
-            let spans_another = done_ends
-                .iter()
-                .any(|&d| d > start && d < end && (end - d).abs() > FILE_MATCH_SECS);
-            if spans_another {
+            if spans_another(start, end, &done_ends) {
                 return None;
             }
             let reps = file
@@ -166,7 +177,8 @@ pub fn watch_offers(session: &StrengthSession, active: &[FitExerciseSet]) -> Vec
 /// watch walks them, between the neighbours it sits between in time: an
 /// undone set past the file's last set, or between two matched sets that have
 /// no file set between them, was skipped and stays as it is. A set the
-/// session holds as done is never changed. One filled is done at the end of
+/// session holds as done keeps its reps, weight and done time, and takes its
+/// file set's length only when it has none. One filled is done at the end of
 /// the file's set, takes the file's length as its own, keeps the reps and
 /// weight it was planned with, since the watch's are guesses, and is marked
 /// as filled from the file. A file set with no start or length fills
@@ -187,6 +199,25 @@ pub fn fill_from_watch_file(session: &mut StrengthSession, active: &[FitExercise
     let active = active.as_slice();
     let order = walk_order(session);
     let anchor = anchor_done_sets(session, &order, active);
+    let done_ends = done_end_times(session, &order);
+    // A done set a late press left with no length takes its file set's, unless that
+    // file set is one press for two sets. Nothing else about the set changes.
+    for (at, &(exercise, set)) in order.iter().enumerate() {
+        let Some(index) = anchor[at] else {
+            continue;
+        };
+        let file = &active[index];
+        let row = &mut session.exercises[exercise as usize].sets[set as usize];
+        if !row.done || row.duration_secs.is_some() {
+            continue;
+        }
+        let (Some(start), Some(end)) = (file.start_time, file_end(file)) else {
+            continue;
+        };
+        if !spans_another(start, end, &done_ends) {
+            row.duration_secs = file.duration_secs;
+        }
+    }
     let mut taken = vec![false; active.len()];
     for &i in anchor.iter().flatten() {
         taken[i] = true;

@@ -2,6 +2,8 @@ import React from 'react';
 import { View } from 'react-native';
 import {
   FfiFocusPhase,
+  FfiWatchAction,
+  FfiWatchStage,
   FfiWeightUnit,
   type FfiFocusSet,
   type FfiFocusState,
@@ -9,11 +11,19 @@ import {
   type FfiLiveStrengthSession,
   type FfiLiveStrengthSet,
   type FfiStrengthStartData,
+  type FfiWatchStatus,
 } from 'veloqrs';
 import { StrengthStart } from '@/features/recording/components/StrengthStart';
 import { StrengthFocusView } from '@/features/recording/components/StrengthFocusView';
 import { StrengthExerciseCard } from '@/features/recording/components/StrengthExerciseCard';
 import { StrengthNowBar } from '@/features/recording/components/StrengthNowBar';
+import { StrengthHeaderTitle } from '@/features/recording/components/StrengthLiveHeader';
+import { StrengthWatchPaused } from '@/features/recording/components/StrengthWatchPaused';
+import {
+  StrengthWatchSheetBody,
+  type StrengthWatchSheetBodyProps,
+} from '@/features/recording/components/StrengthWatchSheet';
+import { spacing } from '@/theme';
 import type { GalleryEntry, GalleryVariant } from '@/shared/gallery/types';
 
 function entry<P>(e: GalleryEntry<P>): GalleryEntry {
@@ -75,6 +85,7 @@ const START_DATA: FfiStrengthStartData = {
     { id: 'gallery-workout-2', name: 'Pull day', exerciseCount: 5, setCount: 16 },
   ],
   removed: [],
+  unticked: [],
 };
 
 const liveSet = (over: Partial<FfiLiveStrengthSet>): FfiLiveStrengthSet => ({
@@ -253,6 +264,58 @@ function LiveWorkout({ session, focus }: LiveFixture) {
   );
 }
 
+type HeaderFixture = React.ComponentProps<typeof StrengthHeaderTitle>;
+type PausedFixture = React.ComponentProps<typeof StrengthWatchPaused>;
+
+/** Two minutes of readings, rising through a set and easing into the rest. */
+const HEART_RATE_TRACE = [92, 96, 104, 115, 126, 137, 146, 151, 149, 141, 133, 126, 120, 118];
+
+function headerProps(): HeaderFixture {
+  const now = NOW_S();
+  return {
+    startedAt: now - 1260,
+    setsDone: 4,
+    setCount: 12,
+    heartRate: { bpm: 118, freshUntil: now + 3600 },
+    heartRateTrace: HEART_RATE_TRACE,
+    watch: { group: 'linked', stage: FfiWatchStage.PlanOnWatch },
+  };
+}
+
+function pausedProps(offered: boolean): PausedFixture {
+  const now = NOW_S();
+  const { session } = liveFixture(false);
+  return {
+    session: { ...session, startedAt: now - 1500, watchPausedAt: now - 120 },
+    offered,
+    onFinish: noop,
+    onResume: noop,
+    onReread: noop,
+  };
+}
+
+function sheetProps(
+  status: Partial<FfiWatchStatus> & Pick<FfiWatchStatus, 'stage' | 'action'>,
+  lift = true
+): StrengthWatchSheetBodyProps {
+  const now = NOW_S();
+  return {
+    status: {
+      fieldOpen: true,
+      planOnWatch: false,
+      watchName: 'Forerunner 965',
+      lastHeardAt: Math.floor(now - 14),
+      ...status,
+    },
+    lift,
+    busy: false,
+    nowMs: now * 1000,
+    onClose: noop,
+    onAction: noop,
+    onOpenPage: noop,
+  };
+}
+
 export const STRENGTH_GALLERY_ENTRIES: readonly GalleryEntry[] = [
   entry<StartFixture>({
     id: 'strength-start',
@@ -285,5 +348,47 @@ export const STRENGTH_GALLERY_ENTRIES: readonly GalleryEntry[] = [
       lazy('set', () => focusProps(FfiFocusPhase.Set)),
       lazy('rest', () => focusProps(FfiFocusPhase.Rest)),
     ],
+  }),
+  entry<HeaderFixture>({
+    id: 'strength-live-header',
+    title: 'StrengthHeaderTitle',
+    source: 'src/features/recording/components/StrengthLiveHeader.tsx',
+    note: 'The reading and its trace stand in for the engine, which answers them from the strap or the watch.',
+    render: (props) => (
+      <View style={{ padding: spacing.md }}>
+        <StrengthHeaderTitle {...props} />
+      </View>
+    ),
+    variants: [lazy('heart-rate', headerProps)],
+  }),
+  entry<StrengthWatchSheetBodyProps>({
+    id: 'strength-watch-sheet',
+    title: 'StrengthWatchSheet',
+    source: 'src/features/recording/components/StrengthWatchSheet.tsx',
+    note: 'The status stands in for the engine, which judges it from what the watch has said.',
+    render: (props) => <StrengthWatchSheetBody {...props} />,
+    variants: [
+      lazy('plan-on-watch', () =>
+        sheetProps({ stage: FfiWatchStage.PlanOnWatch, action: FfiWatchAction.Nothing, planOnWatch: true })
+      ),
+      lazy('plan-on-its-way', () =>
+        sheetProps({
+          stage: FfiWatchStage.PlanOnItsWay,
+          action: FfiWatchAction.SendPlanAgain,
+        })
+      ),
+    ],
+  }),
+  entry<PausedFixture>({
+    id: 'strength-watch-paused',
+    title: 'StrengthWatchPaused',
+    source: 'src/features/recording/components/StrengthWatchPaused.tsx',
+    note: 'The session stands in for the engine, which says the watch holds the lift paused.',
+    render: (props) => (
+      <View style={{ height: 560 }}>
+        <StrengthWatchPaused {...props} />
+      </View>
+    ),
+    variants: [lazy('paused', () => pausedProps(false)), lazy('offer', () => pausedProps(true))],
   }),
 ];

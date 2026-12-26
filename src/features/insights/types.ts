@@ -282,8 +282,8 @@ export interface InsightSupportingData {
 export interface InsightMeta {
   /**
    * Epoch ms when the triggering event occurred (PR date, trend-window end,
-   * milestone date). Drives the recency gate (G1). Falls back to
-   * `Insight.timestamp` (generation time) when unset - treat unset as "fresh".
+   * milestone date). Falls back to `Insight.timestamp` (generation time) when
+   * unset - treat unset as "fresh". The engine's recency gate reads its own date.
    */
   sourceTimestamp?: number | undefined;
   /**
@@ -293,17 +293,15 @@ export interface InsightMeta {
   comparisonKind?: 'self' | 'other' | 'none' | undefined;
   /** Lifetime count of the repeated behaviour the claim rests on. */
   repetitionCount?: number | undefined;
-  /** The section this insight is about, which is what R9's scores are keyed on. */
+  /** The section this insight is about, which its ranking factors are keyed on. */
   sectionId?: string | undefined;
-  /** What the engine rates that section, filled in by the pipeline for R9. */
+  /** What the engine rates that section, which the sheet lists as why the card was chosen. */
   ranking?: SectionRankingScores | undefined;
   /**
-   * The place this insight is about, as the generator knows it. R5 credits it
-   * only when it survives into the rendered copy, so this is the name to look
-   * for and not an assertion that it is there.
+   * The place this insight is about, as the generator knows it.
    */
   placeName?: string | undefined;
-  /** Optional signal-to-noise delta (|value − baseline| / stddev) - drives R6. */
+  /** Optional signal-to-noise delta (|value − baseline| / stddev), as the engine took it. */
   signalDelta?: number | undefined;
   /**
    * The fitness estimate a card's line states the current reading of: cycling

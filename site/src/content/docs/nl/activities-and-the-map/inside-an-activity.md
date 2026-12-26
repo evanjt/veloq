@@ -23,6 +23,8 @@ claims:
     proof: src/features/activity/components/ActivityPlaces.tsx
   - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
+  - says: Under the places the list shows a Changes group of what Veloq recorded about the activity, a day's repeats of one figure folded into the first value before and the last after, and says none have been recorded when it holds none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
@@ -95,7 +97,9 @@ De lijst heeft één regel per plek, en elke plek beweert alleen wat Veloq zag:
 
 Onder elke plek staat wat die gaf, zoals de kaart, de grafieken, de ronden of de sets. Een plek die niets gaf, krijgt niets toegeschreven, dus hartslag wordt alleen genoemd als er een bron voor is vastgelegd.
 
-Vanuit de lijst kun je de activiteit op intervals.icu openen, een opname van Veloq uploaden of opnieuw uploaden, Garmin koppelen, of een krachttraining ontkoppelen.
+Onder de plekken somt **{{label activity.places.changes.title}}** op wat Veloq zag veranderen, nieuwste eerst, elk met dag en reden. Een waarde die verschoof toont de oude en de nieuwe waarde en zegt of intervals.icu een nieuwe waarde stuurde, Veloq hem opnieuw mat of een samengevoegd bestand een completere opname gaf. Bij een bron die de activiteit verliet staat waarom de activiteit bleef. Meerdere wijzigingen van één waarde op één dag staan op één regel. Is er niets vastgelegd, dan zegt de groep **{{label activity.places.changes.none}}**, wat niet betekent dat er nooit iets veranderde.
+
+Vanuit de lijst kun je de activiteit op intervals.icu openen, een opname van Veloq uploaden of opnieuw uploaden, Garmin koppelen, of een krachttraining ontkoppelen. Elke activiteit waarvan Veloq het bestand bewaarde, ook een import, kan ook naar intervals.icu, en opnieuw zodra intervals.icu hem niet meer heeft. Er gaat niets omhoog tot je tikt.
 
 Kon een deel van een activiteit niet worden gelezen, dan zegt een melding welk deel, de track of de streams.
 

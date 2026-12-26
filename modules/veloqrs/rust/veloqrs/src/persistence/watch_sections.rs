@@ -38,8 +38,22 @@ pub(crate) const AREA_SHARE: usize = WATCH_SECTION_CAP / 10;
 /// The most the shares take together: the area sent first keeps at least the other half.
 pub(crate) const AREA_SHARES_MOST: usize = WATCH_SECTION_CAP / 2;
 
-/// The sport a watch section is composed for: its family decides which passes count.
+/// The sports a watch section is composed for: a sport's family decides which passes count.
 const RUN_SPORT: &str = "Run";
+const RIDE_SPORT: &str = "Ride";
+
+/// What a ride guide's key starts with. A run guide's key is its section id, so a watch that holds
+/// only runs holds exactly what it did before riding was kept, and a section both run and ridden
+/// is two holdings.
+pub(crate) const RIDE_KEY_PREFIX: &str = "ride:";
+
+/// The share of the stored set a family with any pass keeps at least, in quarters of the cap.
+const FAMILY_FLOOR: usize = WATCH_SECTION_CAP / 4;
+
+/// The FIT sport number a guide's key says it is for: 2 for cycling, 1 for running.
+pub(crate) fn guide_family(key: &str) -> u8 {
+    if key.starts_with(RIDE_KEY_PREFIX) { 2 } else { 1 }
+}
 
 /// The serialised bytes a sync message stays under. The link refuses one over 4,000, and the watch
 /// keeps about 8 KB waiting in all, so two batches fit while the field is busy.
@@ -326,7 +340,54 @@ pub(crate) fn wanted(
     if is_demo(conn) {
         return Vec::new();
     }
-    let family = crate::sport::family_of(RUN_SPORT);
+    let year_ago = now - 365 * 86_400;
+    let passes = |sport: &str| -> usize {
+        traversals_in(conn, &crate::sport::family_of(sport))
+            .into_iter()
+            .filter(|(_, _, last)| *last >= year_ago)
+            .map(|(_, runs, _)| runs as usize)
+            .sum()
+    };
+    let (run_passes, ride_passes) = (passes(RUN_SPORT), passes(RIDE_SPORT));
+    let ride_cap = match (run_passes, ride_passes) {
+        (_, 0) => 0,
+        (0, _) => WATCH_SECTION_CAP,
+        (run, ride) => (WATCH_SECTION_CAP * ride / (run + ride))
+            .clamp(FAMILY_FLOOR, WATCH_SECTION_CAP - FAMILY_FLOOR),
+    };
+    let mut runs = wanted_for(conn, choices, now, here, RUN_SPORT, WATCH_SECTION_CAP - ride_cap);
+    // A family short of its share leaves the rest to the other.
+    let mut rides = wanted_for(
+        conn,
+        choices,
+        now,
+        here,
+        RIDE_SPORT,
+        WATCH_SECTION_CAP - runs.len(),
+    );
+    if runs.len() < WATCH_SECTION_CAP - rides.len() && ride_cap < WATCH_SECTION_CAP {
+        runs = wanted_for(conn, choices, now, here, RUN_SPORT, WATCH_SECTION_CAP - rides.len());
+    }
+    for guide in &mut rides {
+        guide.id = format!("{RIDE_KEY_PREFIX}{}", guide.id);
+    }
+    runs.extend(rides);
+    runs
+}
+
+/// The best `cap` guides of one sport's family, picked across areas as [`wanted`] describes.
+fn wanted_for(
+    conn: &Connection,
+    choices: &HashMap<String, WatchChoice>,
+    now: i64,
+    here: Option<(f64, f64)>,
+    sport: &str,
+    cap: usize,
+) -> Vec<SectionGuide> {
+    if cap == 0 {
+        return Vec::new();
+    }
+    let family = crate::sport::family_of(sport);
     let candidates: Vec<Candidate> = traversals_in(conn, &family)
         .into_iter()
         .map(|(id, runs, last_date)| Candidate {
@@ -378,9 +439,7 @@ pub(crate) fn wanted(
             area,
         })
         .collect();
-    pick_by_area(&placed, &areas, WATCH_SECTION_CAP, |id| {
-        section_guide(conn, id, RUN_SPORT)
-    })
+    pick_by_area(&placed, &areas, cap, |id| section_guide(conn, id, sport))
 }
 
 /// Records what the watch named as held, all of it: a section it did not name is held no
@@ -462,6 +521,36 @@ pub(crate) fn owed(
         .filter(|g| held.get(&g.id) != Some(&g.revision))
         .collect();
     Ok(WatchOwed { wanted, send, drop })
+}
+
+/// The watches owed a section or a drop, in id order, for the background sync with Veloq closed.
+/// Only a watch the sync has already sent to or heard from is listed, so a watch without the
+/// field is never sent a batch. Empty unless the athlete chose the experimental background check,
+/// which the background sync runs behind until it is measured.
+pub(crate) fn owed_watches(conn: &Connection, now: i64) -> SqlResult<Vec<String>> {
+    use super::settings::{experimental_chosen, setting_from, settings_keys};
+    let experimental = setting_from(conn, settings_keys::EXPERIMENTAL)
+        .ok()
+        .flatten();
+    if !experimental_chosen(
+        experimental.as_deref(),
+        crate::push::garmin_check::EXPERIMENTAL_FEATURE,
+    ) {
+        return Ok(Vec::new());
+    }
+    let watches: Vec<String> = conn
+        .prepare("SELECT DISTINCT watch_id FROM watch_sections ORDER BY watch_id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<SqlResult<_>>()?;
+    let choices = HashMap::new();
+    let mut owing = Vec::new();
+    for watch in watches {
+        let owed = owed(conn, &watch, &choices, now, None)?;
+        if !owed.send.is_empty() || !owed.drop.is_empty() {
+            owing.push(watch);
+        }
+    }
+    Ok(owing)
 }
 
 /// The answer to a watch naming what it holds: recorded, then compared with what it should
@@ -595,6 +684,7 @@ pub(crate) fn wire_section(guide: &SectionGuide) -> Value {
         .collect();
     json!({
         "id": guide.id,
+        "f": guide_family(&guide.id),
         "r": guide.revision,
         "name": name,
         "at": [
@@ -682,6 +772,68 @@ pub(crate) fn next_batch(
         .collect();
     record_made(conn, watch_id, &made)?;
     Ok(Some(batch))
+}
+
+/// One section on the watch's page: what it is called, its best time, whether the watch holds an
+/// older version of it, and what the athlete chose for it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiWatchSectionRow {
+    pub section_id: String,
+    pub name: String,
+    /// The best counted time in either direction, in seconds.
+    pub best_seconds: Option<f64>,
+    /// The watch holds this section at an older revision than the phone now composes.
+    pub newer_best_waits: bool,
+    pub choice: Option<FfiWatchChoice>,
+}
+
+/// The sections for `watch_id`'s page: each one the watch should hold in the order sent, always
+/// included first, then each one left out, which the watch never takes but the athlete can bring
+/// back.
+pub(crate) fn list(
+    conn: &Connection,
+    watch_id: &str,
+    choices: &HashMap<String, WatchChoice>,
+    now: i64,
+    here: Option<(f64, f64)>,
+) -> SqlResult<Vec<FfiWatchSectionRow>> {
+    let held: HashMap<String, i64> = conn
+        .prepare(
+            "SELECT section_id, held_revision FROM watch_sections
+             WHERE watch_id = ?1 AND held_revision IS NOT NULL",
+        )?
+        .query_map([watch_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<SqlResult<_>>()?;
+    let row_of = |guide: &SectionGuide| FfiWatchSectionRow {
+        section_id: guide.id.clone(),
+        name: guide.name.clone(),
+        best_seconds: guide
+            .directions
+            .iter()
+            .map(|d| d.best_seconds)
+            .min_by(f64::total_cmp),
+        newer_best_waits: held.get(&guide.id).is_some_and(|r| *r != guide.revision),
+        choice: choices.get(&guide.id).copied().map(Into::into),
+    };
+    let mut rows: Vec<FfiWatchSectionRow> = wanted(conn, choices, now, here)
+        .iter()
+        .map(row_of)
+        .collect();
+    if !is_demo(conn) {
+        let mut left_out: Vec<&String> = choices
+            .iter()
+            .filter(|(_, c)| **c == WatchChoice::Never)
+            .map(|(id, _)| id)
+            .collect();
+        left_out.sort();
+        rows.extend(
+            left_out
+                .into_iter()
+                .filter_map(|id| section_guide(conn, id, RUN_SPORT))
+                .map(|guide| row_of(&guide)),
+        );
+    }
+    Ok(rows)
 }
 
 /// Where a watch's sections stand: how many it should hold, how many it confirmed at their

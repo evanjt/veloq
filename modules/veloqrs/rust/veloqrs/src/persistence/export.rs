@@ -1244,6 +1244,8 @@ pub(crate) struct ExportSources {
     pub has_gps_track: bool,
     /// The FIT writer has something to write: timed samples, with or without a track, or sets.
     pub has_samples: bool,
+    /// The track holds no stored times, so no recording can be made of it until they arrive.
+    pub track_without_times: bool,
     /// Where the FIT file comes from, `None` when the export hands out no file.
     pub fit_source: Option<FitSource>,
     /// The source the kept original came from, set exactly when `fit_source` is `Kept`.
@@ -1281,6 +1283,11 @@ pub(crate) fn activity_export_sources_with(
                 .ok()
                 .flatten()
                 .is_some(),
+        track_without_times: crate::persistence::seal::ride_bytes::track_without_times_of(
+            conn,
+            activity_id,
+        )
+        .unwrap_or(false),
         fit_source: fit.map(|(source, _)| source),
         fit_kept_from: fit.and_then(|(_, kept_from)| kept_from),
     }
@@ -1585,8 +1592,6 @@ impl PersistentEngine {
     }
 }
 
-
-
 #[cfg(test)]
 mod privacy_trim_tests {
     use super::*;
@@ -1711,6 +1716,86 @@ mod privacy_trim_tests {
 
         let unreadable = PrivacyTrim::activity_from_reader(|_| Ok(None));
         assert!(unreadable.is_err(), "{unreadable:?}");
+    }
+
+    /// Scenario: the backup screen is read in each state the radius, the home
+    /// and the marker can be in.
+    ///
+    /// Expected behaviour: its trim says what `for_activity` cuts, so a screen
+    /// never reports no trim while the export still cuts the ends.
+    #[test]
+    fn the_backup_screen_reports_the_trim_an_activity_export_applies() {
+        use crate::FfiExportTrimAround::{Ends, Home, Nothing};
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("screen.db");
+        let engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        let states: [(&[(&str, &str)], _, f64, bool); 6] = [
+            (&[], Ends, UNANSWERED_RADIUS_M, false),
+            (&[("__export_privacy_radius_m", "0")], Nothing, 0.0, true),
+            (
+                &[
+                    ("__export_privacy_radius_m", "250"),
+                    ("__export_home_chosen", "1"),
+                ],
+                Ends,
+                250.0,
+                true,
+            ),
+            (&[("__export_privacy_radius_m", "250")], Nothing, 0.0, true),
+            // A placed home with no radius answered is still unanswered.
+            (
+                &[
+                    ("__export_home_lat", "-33.8"),
+                    ("__export_home_lng", "151.2"),
+                ],
+                Ends,
+                UNANSWERED_RADIUS_M,
+                false,
+            ),
+            (
+                &[
+                    ("__export_privacy_radius_m", "100"),
+                    ("__export_home_lat", "-33.8"),
+                    ("__export_home_lng", "151.2"),
+                ],
+                Home,
+                100.0,
+                true,
+            ),
+        ];
+        for (rows, around, radius_m, chosen) in states {
+            for key in [
+                "__export_privacy_radius_m",
+                "__export_home_chosen",
+                "__export_home_lat",
+                "__export_home_lng",
+            ] {
+                engine
+                    .db
+                    .execute("DELETE FROM settings WHERE key = ?1", [key])
+                    .unwrap();
+            }
+            for (key, value) in rows {
+                engine
+                    .db
+                    .execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                        [key, value],
+                    )
+                    .unwrap();
+            }
+            let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+            let applied = PrivacyTrim::for_activity(&engine.db).unwrap();
+            assert_eq!(screen.export_trim.around, around, "{rows:?}");
+            assert_eq!(screen.export_trim.radius_m, radius_m, "{rows:?}");
+            assert_eq!(screen.export_trim.chosen, chosen, "{rows:?}");
+            assert_eq!(
+                applied.map(|t| t.radius_m).unwrap_or(0.0),
+                radius_m,
+                "{rows:?}"
+            );
+        }
     }
 
     #[test]

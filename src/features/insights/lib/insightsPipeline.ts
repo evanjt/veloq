@@ -27,11 +27,8 @@ import type {
   SeriesPoint,
 } from '../types';
 import type { WellnessSourceKind } from '@/features/wellness';
-import { generateInsights, recordConsolidation } from './generateInsights';
-import { categoryHidden } from './rules';
-import type { ConsolidationDrop } from './generateInsights';
-import { insightPairKeys, sectionPairKey } from './sectionIdentity';
-import { INSIGHTS_CONFIG } from './config';
+import { generateInsights } from './generateInsights';
+import { sectionPairKey } from './sectionIdentity';
 import { LOAD_METRIC } from './engineEnums';
 import { shortCoordsFromNative } from '@/shared/ffi/shortPoints';
 
@@ -125,10 +122,6 @@ interface InsightsEnv {
   };
 }
 
-function isSectionStoryInsight(insight: Insight): boolean {
-  return insight.category === 'stale_pr' || insight.category === 'efficiency_trend';
-}
-
 /**
  * A stale PR row that repeats a reading a milestone row already states gives
  * the reading on its record day instead, so the list prints each reading once.
@@ -161,92 +154,6 @@ function withoutRepeatedReading(insights: Insight[], t: TFunc): Insight[] {
       line: t('insights.line.stalePrReading', { name, value: recordReading }),
     };
   });
-}
-
-export function consolidateInsights(
-  insights: Insight[],
-  log?: ((line: string) => void) | undefined
-): Insight[] {
-  if (insights.length <= 1) {
-    recordConsolidation(insights, []);
-    return insights;
-  }
-
-  // Every section and sport a PR card covers, collected before anything is kept. Read
-  // in one pass, the drop below fired only when the PR happened to come first,
-  // which held because `section_pr` outranked `stale_pr` by priority and this
-  // function used to sort by priority. It arrives in score order now.
-  const prPairKeys = new Set<string>();
-  for (const insight of insights) {
-    if (insight.category === 'section_pr') {
-      insightPairKeys(insight).forEach((key) => prPairKeys.add(key));
-    }
-  }
-
-  const kept: Insight[] = [];
-  const dropped: ConsolidationDrop[] = [];
-  // Grows as stories are kept, so two stories about one section still collapse
-  // to the first. That one is order-dependent on purpose: the order is the
-  // score order, so the stronger card is the one that stays. Kept apart from
-  // the PR set so the drop reason names whichever card actually covered the
-  // section: the debug panel is the one tool for asking why a card is
-  // missing, and a story blamed on a PR sends the reader after a card that
-  // was never generated.
-  const storyPairKeys = new Set<string>();
-  let keptSectionStories = 0;
-
-  for (const insight of insights) {
-    if (insight.category === 'section_pr') {
-      kept.push(insight);
-      continue;
-    }
-
-    if (isSectionStoryInsight(insight)) {
-      if (keptSectionStories >= INSIGHTS_CONFIG.limits.sectionStories) {
-        dropped.push({
-          insight,
-          reason: `section story limit (max ${INSIGHTS_CONFIG.limits.sectionStories})`,
-        });
-        continue;
-      }
-
-      const pairKeys = insightPairKeys(insight);
-      if (pairKeys.length > 0) {
-        if (pairKeys.every((key) => prPairKeys.has(key))) {
-          dropped.push({
-            insight,
-            reason: 'duplicate section (already covered by PR insight)',
-          });
-          continue;
-        }
-        if (pairKeys.every((key) => prPairKeys.has(key) || storyPairKeys.has(key))) {
-          dropped.push({
-            insight,
-            reason: 'duplicate section (already covered by an earlier story)',
-          });
-          continue;
-        }
-      }
-
-      kept.push(insight);
-      keptSectionStories += 1;
-      pairKeys.forEach((key) => storyPairKeys.add(key));
-      continue;
-    }
-
-    kept.push(insight);
-  }
-
-  recordConsolidation(kept, dropped);
-
-  if (log && dropped.length > 0) {
-    log(`[INSIGHTS] Consolidation dropped ${dropped.length} insights:`);
-    for (const d of dropped) {
-      log(`[INSIGHTS]   ${d.insight.category}/${d.insight.id} - ${d.reason}`);
-    }
-  }
-
-  return kept;
 }
 
 /**
@@ -411,16 +318,8 @@ export function computeInsightsWithEnv(
     // Strength rides the same bundle, so it enters the same pipeline.
     const strengthSeries = ffiData.hasStrengthData ? ffiData.strengthSeries : undefined;
 
-    // The athlete hides categories on the Insights tab. The layout hides and the
-    // engine ranks; the generator gates a hidden category's candidates before
-    // scoring and the surface cap, so they take no slot. The order the layout
-    // lists them in is not used.
-    const hiddenCategories = new Set(
-      ffiData.blocks.filter(categoryHidden).map((block) => block.id)
-    );
     const shownInsights = generateInsights(
       {
-        hiddenCategories,
         currentPeriod: toPeriod(ffiData.currentWeek),
         previousPeriod: toPeriod(ffiData.previousWeek),
         ftpTrend: ffiData.ftpTrend ?? null,
@@ -431,6 +330,8 @@ export function computeInsightsWithEnv(
         sectionTrends,
         sectionRankings: Array.from(sectionRankings.values()),
         engineCandidates: ffiData.candidates ?? [],
+        engineScores: ffiData.scores ?? [],
+        engineDropped: ffiData.dropped ?? [],
         chronicPeriod,
         chronicWeeks: (ffiData.weeklyTotals ?? []).map((week) => ({
           start: week.start,
@@ -451,26 +352,19 @@ export function computeInsightsWithEnv(
       },
       t
     );
-    const coreInsights = withoutRepeatedReading(shownInsights, t);
-
-    // A consolidation that throws leaves the list as the generators made it.
-    let consolidated = coreInsights;
-    try {
-      consolidated = consolidateInsights(coreInsights, env.log);
-    } catch (err) {
-      console.error('[insights] consolidation failed, showing the unconsolidated list', err);
-    }
+    const insights = withoutRepeatedReading(shownInsights, t);
 
     if (env.log) {
-      env.log(
-        `[INSIGHTS] Final: ${consolidated.length} insights (${coreInsights.length} before consolidation)`
-      );
-      for (const i of consolidated) {
+      env.log(`[INSIGHTS] Final: ${insights.length} insights`);
+      for (const i of insights) {
         env.log(`[INSIGHTS]   ${i.category}/${i.id} - P${i.priority} "${i.title.slice(0, 60)}"`);
+      }
+      for (const d of ffiData.dropped ?? []) {
+        env.log(`[INSIGHTS]   left out ${d.candidate.key} - ${d.reason}`);
       }
     }
 
-    return { insights: consolidated, failed: false };
+    return { insights, failed: false };
   } catch (err) {
     console.error('[insights] pipeline failed', err);
     return { insights: [], failed: true };

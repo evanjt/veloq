@@ -53,14 +53,15 @@ function planKey(
 }
 
 export function StrengthWatchSheet() {
-  const { t } = useTranslation();
   const { input } = useSheetRequest<'sheets/strength-watch'>();
   const view = useSyncExternalStore(subscribeStrengthWatch, getStrengthWatchView);
   const nowMs = useClock();
   const status = view.status;
-  const lift = input?.lift ?? false;
-  const actionKey = status ? ACTION_KEY[status.action] : undefined;
 
+  const openPage = () => {
+    goBack();
+    navigateTo(GARMIN_WATCH_PATH);
+  };
   const run = () => {
     switch (status?.action) {
       case FfiWatchAction.SendPlanAgain:
@@ -79,11 +80,42 @@ export function StrengthWatchSheet() {
         break;
     }
   };
-  const openPage = () => {
-    goBack();
-    navigateTo(GARMIN_WATCH_PATH);
-  };
 
+  return (
+    <StrengthWatchSheetBody
+      status={status}
+      lift={input?.lift ?? false}
+      busy={view.busy}
+      nowMs={nowMs}
+      onClose={goBack}
+      onAction={run}
+      onOpenPage={openPage}
+    />
+  );
+}
+
+export interface StrengthWatchSheetBodyProps {
+  status: FfiWatchStatus | null;
+  lift: boolean;
+  busy: boolean;
+  nowMs: number;
+  onClose: () => void;
+  onAction: () => void;
+  onOpenPage: () => void;
+}
+
+/** The sheet drawn from the link's judged status, so the gallery can draw it with no watch. */
+export function StrengthWatchSheetBody({
+  status,
+  lift,
+  busy,
+  nowMs,
+  onClose,
+  onAction,
+  onOpenPage,
+}: StrengthWatchSheetBodyProps) {
+  const { t } = useTranslation();
+  const actionKey = status ? ACTION_KEY[status.action] : undefined;
   const heard =
     status?.lastHeardAt == null
       ? DASH
@@ -93,7 +125,7 @@ export function StrengthWatchSheet() {
 
   return (
     <SheetScrollView testID="strength-watch-sheet" contentContainerStyle={styles.body}>
-      <SheetHeader title={t('strength.watch.sheet.title')} onClose={goBack} />
+      <SheetHeader title={t('strength.watch.sheet.title')} onClose={onClose} />
       <RowGroup>
         <Row icon="watch-variant">
           <Txt testID="strength-watch-name">
@@ -118,8 +150,8 @@ export function StrengthWatchSheet() {
           <Button
             testID="strength-watch-action"
             label={t(`strength.watch.sheet.action.${actionKey}`)}
-            loading={view.busy}
-            onPress={run}
+            loading={busy}
+            onPress={onAction}
           />
         ) : null}
       </View>
@@ -133,7 +165,7 @@ export function StrengthWatchSheet() {
           behaviour="navigate"
           testID="strength-watch-page"
           accessibilityLabel={t('strength.watch.sheet.page')}
-          onPress={openPage}
+          onPress={onOpenPage}
         >
           <Txt>{t('strength.watch.sheet.page')}</Txt>
         </Row>

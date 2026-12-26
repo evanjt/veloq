@@ -64,6 +64,7 @@ fn lap(
     coverage: f64,
 ) -> crate::SectionLap {
     crate::SectionLap {
+        pace_text: None,
         id: format!("{activity}_{direction}_{time}"),
         activity_id: activity.to_string(),
         time,

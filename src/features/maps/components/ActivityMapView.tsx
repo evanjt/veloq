@@ -289,8 +289,8 @@ export const ActivityMapView = memo(function ActivityMapView({
   }, []);
   const {
     drawn: mapStyle,
-    next: nextMapStyle,
-    cycle: toggleMapStyle,
+    select: selectMapStyle,
+    satelliteAvailable,
   } = useMapStyleToggle(chosenStyle, chooseStyle, imagerySharp);
   const { isFullscreen, openFullscreen, closeFullscreen } = useMapFullscreen({ enableFullscreen });
   const {
@@ -1070,8 +1070,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       {/* Control buttons - rendered OUTSIDE map container for reliable touch handling */}
       {showStyleToggle && !isFullscreen ? (
         <ActivityMapControls
-          nextStyle={nextMapStyle}
-          onToggleStyle={toggleMapStyle}
+          style={{ drawn: mapStyle, satelliteAvailable, onChoose: selectMapStyle }}
           isDark={isDark}
           basePalette={basePalette}
           hasGradientData={hasGradientData}

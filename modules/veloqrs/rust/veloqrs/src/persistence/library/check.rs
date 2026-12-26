@@ -14,8 +14,7 @@
 //! until a repair clears it, so a later clean check of a file a repair has
 //! not touched cannot hide what an earlier one found.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -43,6 +42,73 @@ const DURATION_MS: &str = "library_check_duration_ms";
 const REPORT: &str = "library_check_report";
 const DAMAGED: &str = "library_damaged";
 const REPAIRED: &str = "library_repaired_indexes";
+/// When a check last could not run. A stored verdict clears it, and while it
+/// stands a check is owed whatever the last verdict's age.
+const NOT_RUN_AT: &str = "library_not_run_at";
+
+/// What the last check found, closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLibraryCheckVerdict {
+    /// Every page and index agreed.
+    Sound,
+    /// An index disagreed with its table and was rebuilt in place.
+    IndexRebuilt,
+    /// Rows break a rule the file states; the pages are sound.
+    RulesBroken,
+    /// A page or tree is damaged.
+    Damaged,
+    /// The check could not run and is owed again.
+    CouldNotRun,
+}
+
+/// The last check as the library check's page says it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLibraryCheckReport {
+    /// When the check finished, in epoch milliseconds.
+    pub checked_at: crate::WholeNumber,
+    pub verdict: FfiLibraryCheckVerdict,
+    /// The indexes the check rebuilt.
+    pub repaired: Vec<String>,
+    /// The first lines SQLite reported, empty when sound.
+    pub report: String,
+}
+
+/// The last check's report, `None` when the library has never been checked.
+pub fn last_report(conn: &Connection) -> SqlResult<Option<FfiLibraryCheckReport>> {
+    let repaired: Vec<String> = schema_info::get(conn, REPAIRED)?
+        .map(|names| names.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    let last = last_check(conn)?;
+    let report = last.as_ref().map(|c| c.report.clone()).unwrap_or_default();
+    if let Some(at) = schema_info::get_integer(conn, NOT_RUN_AT)? {
+        return Ok(Some(FfiLibraryCheckReport {
+            checked_at: at.into(),
+            verdict: FfiLibraryCheckVerdict::CouldNotRun,
+            repaired: Vec::new(),
+            report,
+        }));
+    }
+    let Some(last) = last else {
+        return Ok(None);
+    };
+    let verdict = if last.damaged {
+        FfiLibraryCheckVerdict::Damaged
+    } else if !last.report.is_empty() {
+        FfiLibraryCheckVerdict::RulesBroken
+    } else if !repaired.is_empty() {
+        FfiLibraryCheckVerdict::IndexRebuilt
+    } else {
+        FfiLibraryCheckVerdict::Sound
+    };
+    Ok(Some(FfiLibraryCheckReport {
+        checked_at: last.checked_at,
+        verdict,
+        repaired,
+        report: last.report,
+    }))
+}
 
 /// The last check of the library file.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
@@ -245,6 +311,9 @@ pub fn last_check(conn: &Connection) -> SqlResult<Option<LibraryCheck>> {
 /// Whether a check is owed at `now_ms`: none has run, or the last is older
 /// than [`RECHECK_AFTER`].
 pub fn check_due(conn: &Connection, now_ms: i64) -> bool {
+    if matches!(schema_info::get_integer(conn, NOT_RUN_AT), Ok(Some(_))) {
+        return true;
+    }
     match schema_info::get_integer(conn, CHECKED_AT) {
         Ok(Some(at)) => {
             now_ms.saturating_sub(at)
@@ -267,32 +336,7 @@ pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
     run_check_waiting(conn, db_path, CHECK_BUSY_TIMEOUT)
 }
 
-/// Checks in flight now, on any thread.
-static CHECKING: AtomicUsize = AtomicUsize::new(0);
-
-/// Whether a check is in flight, so the jobs list reads it running.
-pub(crate) fn running() -> bool {
-    CHECKING.load(Ordering::SeqCst) > 0
-}
-
-/// One check counted in flight until it is dropped.
-struct Checking;
-
-impl Checking {
-    fn begin() -> Self {
-        CHECKING.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for Checking {
-    fn drop(&mut self) {
-        CHECKING.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option<LibraryCheck> {
-    let _checking = Checking::begin();
     let started_at = crate::persistence::attempts::now_ms();
     let started = Instant::now();
     let (verdict, repaired) = check_and_repair(conn, db_path, busy)?;
@@ -301,9 +345,11 @@ fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option
     let _write = crate::persistence::suspension::begin_write()?;
     let stored = (|| -> SqlResult<()> {
         match &verdict {
-            // A check that did not run leaves the time alone, so it is owed
-            // again at the next launch.
-            Verdict::NotRun { .. } => return Ok(()),
+            // A check that did not run leaves the last verdict alone and is
+            // owed again until one runs.
+            Verdict::NotRun { .. } => {
+                return schema_info::set(conn, NOT_RUN_AT, &finished_at.to_string());
+            }
             Verdict::Damaged(report) => schema_info::set(conn, DAMAGED, report)?,
             Verdict::Clean | Verdict::Constraint(_) => {}
         }
@@ -320,6 +366,7 @@ fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option
         schema_info::set(conn, REPORT, report)?;
         // The time goes last: a reader that sees it sees the whole verdict.
         schema_info::set(conn, CHECKED_AT, &finished_at.to_string())?;
+        schema_info::delete(conn, NOT_RUN_AT)?;
         Ok(())
     })();
     if let Err(e) = stored {
@@ -371,6 +418,49 @@ fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option
     last_check(conn).ok().flatten()
 }
 
+/// The files a check is in flight on. One slot covers the launch check, Run
+/// now and the check after a failed read, so two never walk or reindex the
+/// same file at once.
+static CHECKS_RUNNING: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// Whether a check is in flight, so the jobs list reads it running.
+pub(crate) fn running() -> bool {
+    !CHECKS_RUNNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is_empty()
+}
+
+/// The slot of a check in flight, released when dropped.
+pub(crate) struct CheckSlot(String);
+
+impl Drop for CheckSlot {
+    fn drop(&mut self) {
+        CHECKS_RUNNING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+/// Take the slot for a check of `db_path`, `None` when one is in flight.
+pub(crate) fn claim_check(db_path: &str) -> Option<CheckSlot> {
+    CHECKS_RUNNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(db_path.to_string())
+        .then(|| CheckSlot(db_path.to_string()))
+}
+
+/// Whether a check of `db_path` is in flight.
+pub(crate) fn check_running(db_path: &str) -> bool {
+    CHECKS_RUNNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(db_path)
+}
+
 /// Start a check on a thread of its own when one is due, after the launch has
 /// settled. The thread opens its own connection to the file, so it never
 /// shares the engine's.
@@ -378,26 +468,32 @@ pub(crate) fn start_if_due(conn: &Connection, db_path: &str) {
     if db_path == ":memory:" || !check_due(conn, crate::persistence::attempts::now_ms()) {
         return;
     }
-    spawn_check(db_path);
+    spawn_check(db_path, LAUNCH_SETTLE);
 }
 
-/// Start a check now on a thread of its own, due or not.
-pub(crate) fn start_now(db_path: &str) {
-    if db_path != ":memory:" {
-        spawn_check(db_path);
-    }
+/// Start a check now on a thread of its own, due or not and without the
+/// launch settle. `false` when one is already in flight.
+pub(crate) fn start_now(db_path: &str) -> bool {
+    db_path != ":memory:" && spawn_check(db_path, Duration::ZERO)
 }
 
-fn spawn_check(db_path: &str) {
+fn spawn_check(db_path: &str, settle: Duration) -> bool {
+    let Some(slot) = claim_check(db_path) else {
+        return false;
+    };
     let path = db_path.to_string();
-    crate::threads::spawn_background("veloq-libcheck", move || {
-        std::thread::sleep(LAUNCH_SETTLE);
+    let spawned = crate::threads::try_spawn_background("veloq-libcheck", move || {
+        let _slot = slot;
+        if !settle.is_zero() {
+            std::thread::sleep(settle);
+        }
         let Ok(own) = Connection::open(&path) else {
             return;
         };
         let _ = own.busy_timeout(Duration::from_secs(5));
         run_check(&own, &path);
     });
+    spawned.is_ok()
 }
 
 /// A check started by a failed read is not repeated inside this window, so a
@@ -463,9 +559,14 @@ pub(crate) fn check_after_corruption(msg: &str) {
     if path == ":memory:" || !claim_corruption_check(&path) {
         return;
     }
+    let Some(slot) = claim_check(&path) else {
+        release_corruption_check(&path);
+        return;
+    };
     let spawned = crate::threads::try_spawn_background("veloq-libcheck2", {
         let path = path.clone();
         move || {
+            let _slot = slot;
             // Without CREATE: a file a quarantine moved aside is not remade.
             if let Ok(own) = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE) {
                 let _ = own.busy_timeout(Duration::from_secs(5));

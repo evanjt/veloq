@@ -18,7 +18,8 @@ import { colors, colorWithOpacity, darkColors, type MapPalette, spacing } from '
 import { mapControlSet } from '../../lib/mapControlColumnLayout';
 import { MapKeyRamp, MapKeySwatch } from '../MapKey';
 import { MAP_CONTROL_EDGE, MapControlButton } from '../MapControlButton';
-import { MapLayersButton, useLayersMenu, type MapLayerRow } from '../MapLayersMenu';
+import { MapLayersButton, mapStyleRow, useLayersMenu, type MapLayerRow } from '../MapLayersMenu';
+import type { MapStyleType } from '../mapStyles';
 import {
   SPORT_FAMILY_LABELS,
   sportMarkColour,
@@ -128,10 +129,12 @@ interface MapControlStackProps {
   compassShown: boolean;
   /** Animated bearing value for compass */
   bearingAnim: Animated.Value;
-  /** Glyph of the map style a press of the style row draws next */
-  styleIcon: MapLayerRow['icon'];
-  /** Callback to step to the next map style */
-  onToggleStyle: () => void;
+  /** The map style on screen, marked in the style row */
+  drawnStyle: MapStyleType;
+  /** Whether satellite can be drawn; offline its segment is disabled */
+  satelliteAvailable: boolean;
+  /** Callback to set a named map style */
+  onChooseStyle: (style: MapStyleType) => void;
   /** Callback to toggle 3D mode */
   onToggle3D: () => void;
   /** Callback to reset orientation */
@@ -173,8 +176,9 @@ export function MapControlStack({
   activityCount,
   compassShown,
   bearingAnim,
-  styleIcon,
-  onToggleStyle,
+  drawnStyle,
+  satelliteAvailable,
+  onChooseStyle,
   onToggle3D,
   onResetOrientation,
   onGetLocation,
@@ -214,18 +218,17 @@ export function MapControlStack({
   };
 
   const rows: MapLayerRow[] = [
-    {
-      testID: 'map-toggle-style',
-      icon: styleIcon,
-      label: t('maps.toggleStyle'),
-      onPress: closing(onToggleStyle),
-    },
+    mapStyleRow('map-toggle-style', {
+      drawn: drawnStyle,
+      satelliteAvailable,
+      onChoose: (next) => closing(() => onChooseStyle(next))(),
+    }),
   ];
   if (can3D) {
     rows.push({
       testID: 'map-toggle-3d',
       icon: 'terrain',
-      label: t(show3D ? 'maps.disable3D' : 'maps.enable3D'),
+      label: t('activity.terrainRow'),
       checked: show3D,
       onPress: closing(onToggle3D),
     });

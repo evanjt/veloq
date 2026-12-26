@@ -61,7 +61,7 @@ function RangePresetChips({ selectedRange, onSelectRange }: RangePresetProps) {
 /** The date presets as quick taps, one row of the same chips. */
 export function FeedRangePresets(props: RangePresetProps) {
   return (
-    <SportChipRow chips={[]} selected={new Set()} onToggle={() => {}}>
+    <SportChipRow>
       <RangePresetChips {...props} />
     </SportChipRow>
   );
@@ -76,7 +76,7 @@ interface FeedLabelChipsProps {
 /** One toggle chip per library label, the most used first. A chosen label matches on any. */
 export function FeedLabelChips({ labels, selected, onToggle }: FeedLabelChipsProps) {
   return (
-    <SportChipRow chips={[]} selected={new Set()} onToggle={() => {}}>
+    <SportChipRow>
       {labels.map(({ label }) => (
         <ToggleButton
           key={label}

@@ -95,6 +95,24 @@ pub(crate) fn read_live(conn: &Connection) -> SqlResult<Option<StrengthSession>>
     }
 }
 
+/// A lift dropped with nothing done: no set ticked, warm-ups included, no heart rate and no
+/// watch. Each is its id, its start and its end, newest first. A dropped lift with anything
+/// done is a recording the athlete may want, so it is never listed here.
+pub(crate) fn unticked_lifts(conn: &Connection) -> SqlResult<Vec<(String, i64, i64)>> {
+    conn.prepare(
+        "SELECT s.id, COALESCE(s.started_at, s.created_at), s.ended_at
+         FROM strength_sessions s
+         WHERE s.kind = 'dropped' AND s.ended_at IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM strength_session_sets t
+                           WHERE t.session_id = s.id AND t.done = 1)
+           AND NOT EXISTS (SELECT 1 FROM strength_session_heart_rate h WHERE h.session_id = s.id)
+           AND NOT EXISTS (SELECT 1 FROM strength_watch_link l WHERE l.session_id = s.id)
+         ORDER BY s.ended_at DESC, s.id",
+    )?
+    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+    .collect()
+}
+
 /// Keep one heart rate reading taken at `now` on a live session, by the rule
 /// of [`PersistentEngine::record_live_heart_rate`]. Whatever the reading comes
 /// from, a strap or a watch, it is kept the same way.
@@ -235,6 +253,10 @@ impl PersistentEngine {
                         None => return Ok(Err(LiveError::NoSuchSource(activity.clone()))),
                     }
                 }
+                StartFrom::Entry(line) => match self.session_for_entry(line, id, now)? {
+                    Some(session) => session,
+                    None => return Ok(Err(LiveError::NoSuchSource(line.clone()))),
+                },
             };
             if matches!(from, StartFrom::Plan { .. } | StartFrom::Activity(_)) {
                 take_default_rest(&self.db, &mut session.exercises)?;
@@ -270,6 +292,53 @@ impl PersistentEngine {
                 });
         }
         started?
+    }
+
+    /// The prepared session a plan entry starts: the sets of its own workout,
+    /// joined to the entry. `None` for an entry that is gone, holds no sets, or
+    /// holds a body this build cannot read.
+    fn session_for_entry(
+        &self,
+        line_id: &str,
+        id: String,
+        now: i64,
+    ) -> SqlResult<Option<StrengthSession>> {
+        let line = crate::persistence::week_plan::line_of(&self.db, line_id)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+        let Some((exercises, groups)) = line
+            .and_then(|line| line.workout)
+            .and_then(|workout| crate::persistence::plan_workouts::sets_of(&workout))
+        else {
+            return Ok(None);
+        };
+        let mut session = prepared_from(
+            &StrengthSession {
+                id: String::new(),
+                kind: SessionKind::Live,
+                name: None,
+                activity_key: None,
+                intervals_id: None,
+                started_at: None,
+                ended_at: None,
+                last_used_at: None,
+                created_at: now,
+                exercises,
+                groups,
+                rests: Vec::new(),
+                current_exercise: None,
+                current_set: None,
+                rest_started_at: None,
+                rest_target_secs: None,
+                paired_event_id: None,
+                line_id: None,
+                heart_rate: Vec::new(),
+                notes: Vec::new(),
+            },
+            id,
+            now,
+        );
+        session.line_id = Some(line_id.to_owned());
+        Ok(Some(session))
     }
 
     /// The prepared session a plan starts: its lines read one by one. A line's
@@ -542,6 +611,25 @@ impl PersistentEngine {
             return Ok(false);
         }
         keep_heart_rate(&self.db, session, bpm, at)
+    }
+
+    /// Remove a dropped lift that has nothing done, at the athlete's word. Answers whether it was
+    /// one: any other lift is left as it is.
+    pub fn discard_unticked_lift(&self, id: &str) -> SqlResult<bool> {
+        in_connection_write_txn(&self.db, |_| {
+            if !unticked_lifts(&self.db)?.iter().any(|(held, _, _)| held == id) {
+                return Ok(false);
+            }
+            for table in &crate::persistence::strength_sessions::SESSION_TABLES[1..] {
+                self.db.execute(
+                    &format!("DELETE FROM {table} WHERE session_id = ?1"),
+                    [id],
+                )?;
+            }
+            self.db
+                .execute("DELETE FROM strength_sessions WHERE id = ?1", [id])?;
+            Ok(true)
+        })
     }
 
     /// Drop the live session and everything in it. The library is unchanged:

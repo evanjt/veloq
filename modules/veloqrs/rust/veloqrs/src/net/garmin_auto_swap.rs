@@ -15,7 +15,8 @@ use std::sync::atomic::AtomicBool;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-use crate::net::garmin_swap::{FfiSwapOutcome, FfiSwapResult, SwapLink};
+use crate::net::garmin_swap::{FfiSwapOutcome, FfiSwapResult, SwapHow, SwapLink};
+use crate::persistence::job_runs::{JobRun, RunItem};
 
 /// The moment the athlete turned the switch on, or `"false"` when it is off.
 pub(crate) const SWITCH: &str = "veloq-garmin-auto-swap";
@@ -44,6 +45,8 @@ pub(crate) struct Imported {
 pub(crate) trait AutoStore {
     fn setting(&self, key: &str) -> Option<String>;
     fn set_setting(&self, key: &str, value: &str);
+    /// Keep a finished pass as a run of the swap job.
+    fn record(&self, started_at: i64, run: JobRun, items: Vec<RunItem>);
     /// Garmin imports whose time falls from `earliest` to `now`, newest first.
     fn recent_imports(&self, earliest: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Imported>;
 }
@@ -137,6 +140,8 @@ pub(crate) fn run(
         .filter(|id| in_window.iter().any(|w| w == id))
         .map(str::to_string)
         .collect();
+    let started_at = crate::persistence::attempts::now_ms();
+    let mut attempts: Vec<(String, FfiSwapOutcome)> = Vec::new();
     for id in &in_window {
         if handled.contains(id) {
             continue;
@@ -145,6 +150,7 @@ pub(crate) fn run(
             break;
         }
         let result = swap(id);
+        attempts.push((id.clone(), result.outcome));
         if let Some(token) = stop_token(result.outcome) {
             if still_on(store) {
                 store.set_setting(STOPPED, token);
@@ -162,6 +168,13 @@ pub(crate) fn run(
         .filter(|id| handled.contains(*id))
         .collect();
     store.set_setting(HANDLED, &kept.join("\n"));
+    if let Some((run, items)) = crate::net::garmin_swap::swap_run(
+        SwapHow::Automatic,
+        &attempts,
+        crate::persistence::attempts::now_ms(),
+    ) {
+        store.record(started_at, run, items);
+    }
 }
 
 /// The library open at one install.
@@ -184,6 +197,12 @@ impl AutoStore for InstallStore {
         if !matches!(written, Some(Ok(()))) {
             log::warn!("veloqrs: [garmin] an automatic swap setting did not store: {key}");
         }
+    }
+
+    fn record(&self, started_at: i64, run: JobRun, items: Vec<RunItem>) {
+        let _ = crate::persistence::with_persistent_engine_for(self.0, |e| {
+            crate::persistence::job_runs::record_job_run_items(&e.db, &run, Some(started_at), &items)
+        });
     }
 
     fn recent_imports(&self, earliest: DateTime<Utc>, now: DateTime<Utc>) -> Vec<Imported> {

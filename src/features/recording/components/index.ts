@@ -28,3 +28,4 @@ export { WorkoutGuide } from './WorkoutGuide';
 export { BatteryOptimisationNudge } from './BatteryOptimisationNudge';
 export { OutsideAppNotice } from './OutsideAppNotice';
 export { RecordingReturnPill } from './RecordingReturnPill';
+export { WatchLiftOffer } from './WatchLiftOffer';

@@ -27,6 +27,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     terrainPose: null,
     terrainPosePanel: null,
     hasSamples: false,
+    trackWithoutTimes: false,
     fitSource: null,
     fitKeptFrom: null,
     sectionCount: 0,

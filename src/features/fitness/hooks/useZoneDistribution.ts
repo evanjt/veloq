@@ -3,15 +3,14 @@ import { fitness } from 'veloqrs';
 import type { ZoneDistribution } from '@/types';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_ZONE_NAME_KEYS } from '@/shared/app/zoneNameKeys';
-import { PRIMARY_SPORT_ENGINE_TYPE, type PrimarySport } from '@/features/fitness/stores';
 import { trailingDays } from '@/shared/time/trailingWeeks';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { formatLocalDate } from '@/shared/time/localDay';
 
 interface UseZoneDistributionOptions {
   type: 'power' | 'hr';
-  /** Optional sport filter - if provided, only activities matching this sport are included */
-  sport?: PrimarySport | undefined;
+  /** The sport families summed, none meaning every sport. Undefined reads nothing. */
+  families: readonly string[] | undefined;
   /** The trailing range, in days, the totals cover. */
   days: number;
 }
@@ -49,7 +48,7 @@ export function buildZoneDistribution(
  */
 export function useZoneDistribution({
   type,
-  sport,
+  families,
   days,
 }: UseZoneDistributionOptions): ZoneDistribution[] | undefined {
   const { t } = useTranslation();
@@ -57,18 +56,19 @@ export function useZoneDistribution({
   const day = formatLocalDate(new Date());
   const readActivities = useEngineRead(['activities'], [day]);
 
-  return useMemo(() => {
-    if (!sport) return undefined;
+  // Keyed by the names, so a caller's fresh array of the same families reads nothing new.
+  const familyKey = families?.join(',');
 
-    const sportType = PRIMARY_SPORT_ENGINE_TYPE[sport];
-    if (!sportType) return undefined;
+  return useMemo(() => {
+    if (familyKey === undefined) return undefined;
+    const chosen = familyKey === '' ? [] : familyKey.split(',');
 
     const { startTs, endTs } = trailingDays(days, new Date());
-    const read = readActivities(() => fitness.getZoneDistribution(sportType, type, startTs, endTs));
+    const read = readActivities(() => fitness.getZoneDistribution(chosen, type, startTs, endTs));
     const defaultName: DefaultZoneName = (zoneType, zone) => {
       const key = DEFAULT_ZONE_NAME_KEYS[zoneType][zone - 1];
       return key ? t(key) : undefined;
     };
     return buildZoneDistribution(read?.seconds, read?.shares, type, read?.names, defaultName);
-  }, [type, sport, days, readActivities, t]);
+  }, [type, familyKey, days, readActivities, t]);
 }

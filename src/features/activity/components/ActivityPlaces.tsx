@@ -10,6 +10,7 @@ import {
   activities,
   FfiPlaceStatus,
   FfiSourceKind,
+  type FfiActivityChange,
   type FfiActivityPlace,
   type FfiActivityPlaces,
   type FfiPlaceHere,
@@ -19,7 +20,16 @@ import {
 import { readAppLabel } from '@/shared/app/appLabel';
 import { navigateTo } from '@/shared/app/navigation';
 import { openSheet } from '@/shared/app/sheetRequest';
-import { formatShortDate } from '@/shared/format/format';
+import { useMetricSystem } from '@/shared/app/useMetricSystem';
+import {
+  formatDistance,
+  formatDuration,
+  formatElevation,
+  formatHeartRate,
+  formatLoad,
+  formatPower,
+  formatShortDate,
+} from '@/shared/format/format';
 import { useGarminAccountShown } from '@/features/settings/light';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
 import { Button } from '@/shared/ui/Button';
@@ -229,7 +239,7 @@ function PlaceRow({ activityId, place, only, garminUnresolved, onUploaded }: Pla
       {place.canUpload ? (
         <Button
           label={
-            place.status === FfiPlaceStatus.NotUploaded
+            place.status === FfiPlaceStatus.NotUploaded || place.status === FfiPlaceStatus.Gone
               ? t('activity.places.uploadNow')
               : t('activity.places.retryUpload')
           }
@@ -277,6 +287,125 @@ const REFUSAL_KEYS: Record<
   notReady: 'strength.refusal.notReady',
   other: 'strength.refusal.other',
 };
+
+type FigureKey =
+  `activity.places.changes.figure.${keyof TranslationResource['activity']['places']['changes']['figure']}`;
+type CauseKey =
+  `activity.places.changes.cause.${keyof TranslationResource['activity']['places']['changes']['cause']}`;
+
+/** The name each recorded figure is listed under. */
+const FIGURE_NAME: Record<string, FigureKey> = {
+  distance: 'activity.places.changes.figure.distance',
+  moving_time: 'activity.places.changes.figure.moving_time',
+  climb: 'activity.places.changes.figure.climb',
+  load: 'activity.places.changes.figure.load',
+  average_heart_rate: 'activity.places.changes.figure.average_heart_rate',
+  average_power: 'activity.places.changes.figure.average_power',
+};
+
+/** Why a change was made, by the engine's token. */
+const CAUSE_WORDS: Record<string, CauseKey> = {
+  source_sent: 'activity.places.changes.cause.source_sent',
+  source_withdrew: 'activity.places.changes.cause.source_withdrew',
+  measured_again: 'activity.places.changes.cause.measured_again',
+  fuller_file: 'activity.places.changes.cause.fuller_file',
+  section_drawn_from: 'activity.places.changes.cause.section_drawn_from',
+  held_by_another_source: 'activity.places.changes.cause.held_by_another_source',
+  athletes_own_words: 'activity.places.changes.cause.athletes_own_words',
+};
+
+/** A figure's value as the app shows it, in the athlete's units. */
+function figureValue(field: string, raw: string, isMetric: boolean): string {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return raw;
+  switch (field) {
+    case 'distance':
+      return formatDistance(value, isMetric);
+    case 'moving_time':
+      return formatDuration(value);
+    case 'climb':
+      return formatElevation(value, isMetric);
+    case 'load':
+      return formatLoad(value);
+    case 'average_heart_rate':
+      return formatHeartRate(value);
+    case 'average_power':
+      return formatPower(value);
+    default:
+      return raw;
+  }
+}
+
+/** One change as a sentence, or null for an event this build has no words for. */
+export function changeWords(
+  t: TFunction,
+  change: FfiActivityChange,
+  isMetric: boolean
+): string | null {
+  const causeKey =
+    change.cause && Object.hasOwn(CAUSE_WORDS, change.cause)
+      ? CAUSE_WORDS[change.cause]
+      : undefined;
+  const why = causeKey ? t(causeKey) : null;
+  const named = change.source != null ? t(PLACE_NAME[change.source]) : '';
+  let line: string | null = null;
+  switch (change.event) {
+    case 'figure_changed': {
+      const field = change.field ?? '';
+      const figureKey = Object.hasOwn(FIGURE_NAME, field) ? FIGURE_NAME[field] : undefined;
+      if (!figureKey || change.before == null) return null;
+      line =
+        change.after == null
+          ? t('activity.places.changes.figureBlank', {
+              figure: t(figureKey),
+              before: figureValue(field, change.before, isMetric),
+            })
+          : t('activity.places.changes.figureNow', {
+              figure: t(figureKey),
+              before: figureValue(field, change.before, isMetric),
+              after: figureValue(field, change.after, isMetric),
+            });
+      break;
+    }
+    case 'left_source':
+      line = t('activity.places.changes.left', { source: named });
+      break;
+    case 'returned':
+      line = t('activity.places.changes.returned', { source: named });
+      break;
+    case 'joined':
+      line = t('activity.places.changes.joined');
+      break;
+    case 'separated':
+      line = t('activity.places.changes.separated');
+      break;
+    default:
+      return null;
+  }
+  return why ? `${line} ${why}` : line;
+}
+
+function ChangesGroup({ changes }: { changes: readonly FfiActivityChange[] }) {
+  const { t } = useTranslation();
+  const isMetric = useMetricSystem();
+  const lines = changes
+    .map((change) => ({ change, words: changeWords(t, change, isMetric) }))
+    .filter((line): line is { change: FfiActivityChange; words: string } => line.words != null);
+  return (
+    <Stack gap="xs" testID="activity-changes">
+      <Txt role="sectionTitle">{t('activity.places.changes.title')}</Txt>
+      {lines.length === 0 ? (
+        <MetaLine testID="activity-changes-none">{t('activity.places.changes.none')}</MetaLine>
+      ) : (
+        lines.map(({ change, words }) => (
+          <Row key={`${change.day}-${words}`} value={day(change.day)}>
+            <Txt role="body">{words}</Txt>
+          </Row>
+        ))
+      )}
+    </Stack>
+  );
+}
 
 interface SheetProps {
   activityId: string;
@@ -344,6 +473,7 @@ export function ActivityPlacesList({ activityId, onUnpaired }: SheetProps) {
           onUploaded={reload}
         />
       ))}
+      <ChangesGroup changes={read.changes} />
     </Stack>
   );
 }

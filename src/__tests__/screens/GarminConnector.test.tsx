@@ -366,6 +366,28 @@ describe('GarminConnector', () => {
 
     /** Presses Disconnect and answers its dialog with the confirm, as the athlete does. */
 
+    describe('the Garmin connector more options', () => {
+      beforeEach(() => {
+        mockKeychain.clear();
+        mockSettings.clear();
+        jest.clearAllMocks();
+        useAuthStore.setState({ authMethod: 'oauth' });
+        useDebugStore.setState({ experimentalFeatures: {} });
+      });
+
+      afterEach(() => {
+        useAuthStore.setState({ authMethod: null });
+      });
+
+      it('draws neither the intro nor More options for a connected key beside intervals.icu', async () => {
+        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+        const screen = await render(<GarminConnector />);
+        await waitFor(() => expect(screen.getByTestId('garmin-feed-switch')).toBeTruthy());
+        expect(screen.queryByTestId('garmin-read-more')).toBeNull();
+        expect(screen.queryByTestId('garmin-more-options')).toBeNull();
+      });
+    });
+
     describe('the Garmin connector duplicate warning', () => {
       beforeEach(() => {
         mockKeychain.clear();

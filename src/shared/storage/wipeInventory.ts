@@ -89,6 +89,8 @@ export const WIPE_TABLE_OWNERS = {
   heatmap_hidden_activities: 'heatmapHidden',
   saved_views: 'savedViews',
   week_plan_lines: 'weekPlan',
+  plan_workouts: 'weekPlan',
+  plan_pairs: 'weekPlan',
   strength_equipment_bars: 'strengthEquipment',
   strength_equipment_plates: 'strengthEquipment',
   strength_equipment_fixed: 'strengthEquipment',

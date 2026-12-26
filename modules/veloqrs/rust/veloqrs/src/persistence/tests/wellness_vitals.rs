@@ -489,6 +489,43 @@ fn platform_day(
     }
 }
 
+/// A reader that files a day under a wrong year must not move the newest
+/// stored date or leave a row the charts would place.
+#[test]
+fn a_platform_day_past_tomorrow_or_before_1970_is_not_stored() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    let (_dir, mut engine) = engine();
+    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).to_string();
+    let after_tomorrow =
+        (chrono::Local::now().date_naive() + chrono::Duration::days(2)).to_string();
+    let days = [
+        platform_day("2569-03-04", None, None, Some(1.0)),
+        platform_day("0008-03-04", None, None, Some(2.0)),
+        platform_day("1969-12-31", None, None, Some(3.0)),
+        platform_day(&after_tomorrow, None, None, Some(4.0)),
+        platform_day("not a day", None, None, Some(5.0)),
+        platform_day("1970-01-01", None, None, Some(6.0)),
+        platform_day(&tomorrow, None, None, Some(7.0)),
+        platform_day("2025-03-04", None, None, Some(8.0)),
+    ];
+    let changed = engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &days)
+        .unwrap();
+    let held: Vec<String> = engine
+        .db
+        .prepare("SELECT date FROM wellness ORDER BY date")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        held,
+        vec!["1970-01-01".to_string(), "2025-03-04".to_string(), tomorrow]
+    );
+    assert_eq!(changed.len(), 3);
+}
+
 fn covering(
     from: &str,
     to: &str,

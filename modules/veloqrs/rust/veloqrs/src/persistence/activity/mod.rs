@@ -25,6 +25,7 @@ pub(crate) use feed::*;
 pub use removal::*;
 pub use upstream_link::*;
 
+use crate::persistence::job_runs::RunKey;
 use crate::persistence::schema_info;
 use crate::persistence::sql::{
     FailedChunk, IN_LIST_CHUNK, TrackChunkEvent, question_marks, read_track_chunks,
@@ -343,7 +344,6 @@ impl PersistentEngine {
 
         Ok(())
     }
-
 
     // ========================================================================
     // Database Storage
@@ -975,6 +975,35 @@ impl PersistentEngine {
         // The cache is not consulted, so the stored row and the length rule in
         // the pooled form are the whole answer.
         pooled::activities_missing_time_streams(&self.db, activity_ids)
+    }
+
+    /// Correct the Garmin rows stored as Other before their sport was read,
+    /// which no listing reaches again once its month is walked. Each row is
+    /// settled as a listing would settle it, from the type key the row holds.
+    /// Rerunnable: a corrected row stops matching. Returns the rows corrected.
+    pub(crate) fn repair_other_garmin_rows(&mut self) -> SqlResult<usize> {
+        let held: Vec<(String, String)> = {
+            // An edited row may hold the athlete's sport over a source sport of Other.
+            let mut stmt = self.db.prepare(
+                "SELECT b.activity_id, json_extract(b.raw, '$.garmin_type_key')
+                 FROM activity_bodies b
+                 LEFT JOIN activity_edits e ON e.activity_id = b.activity_id
+                 WHERE json_extract(b.raw, '$.garmin_type_key') IS NOT NULL
+                   AND (json_extract(b.raw, '$.type') = 'Other' OR e.source_sport = 'Other')",
+            )?;
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<SqlResult<_>>()?
+        };
+        let mut corrected = 0;
+        for (id, type_key) in held {
+            if crate::sport::from_type_key(&type_key) == crate::sport::UNKNOWN {
+                continue;
+            }
+            if self.follow_listed_fields(&id, None, Some(&type_key))? {
+                corrected += 1;
+            }
+        }
+        Ok(corrected)
     }
 }
 
@@ -2558,6 +2587,9 @@ mod tests {
         // it: a removal is itself one of its rows. Sign-out empties it.
         // `activity_sports` is the copy of each metrics row's sport, and the
         // trigger on the metrics delete removes its row.
+        // `plan_pairs` is the athlete's word on which entry the activity
+        // answered: `plan_pairs::forget` takes it on a removal that does not
+        // keep the athlete's rows, and one that does keeps it for the return.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -2582,6 +2614,7 @@ mod tests {
             "removed_rides",
             "activity_history",
             "activity_sports",
+            "plan_pairs",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

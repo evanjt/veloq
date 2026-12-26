@@ -935,7 +935,7 @@ describe('ActivityMapView', () => {
         const onStyleChange = jest.fn();
         await renderActivityMap({ onStyleChange });
 
-        await pressLayerRow(screen, 'activity-map-style-toggle');
+        await pressLayerRow(screen, 'activity-map-style-toggle-dark');
 
         expect(onStyleChange).toHaveBeenCalled();
       });

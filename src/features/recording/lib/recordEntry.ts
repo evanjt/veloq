@@ -189,16 +189,17 @@ export function startableWorkouts(events: readonly FfiPlannedEvent[]): FfiPlanne
 
 /** Where a strength session started from a line takes its sets from. */
 interface LineStrengthStart {
-  kind: 'Workout' | 'Activity';
+  kind: 'Entry' | 'Activity';
   id: string;
 }
 
 /**
- * A saved workout starts from its sets and a copied session from the one it was
- * copied from. A line of text alone starts a plain recording of its sport.
+ * A line holding a workout starts from its own copy, named by the line, and never from the
+ * saved workout it was copied from. A copied session starts from the one it was copied from.
+ * A line of text alone starts a plain recording of its sport.
  */
 export function lineStrengthStart(line: FfiWeekPlanLine): LineStrengthStart | null {
-  if (line.savedWorkoutId) return { kind: 'Workout', id: line.savedWorkoutId };
+  if (line.workoutId) return { kind: 'Entry', id: line.id };
   if (line.copiedFromActivityId) return { kind: 'Activity', id: line.copiedFromActivityId };
   return null;
 }

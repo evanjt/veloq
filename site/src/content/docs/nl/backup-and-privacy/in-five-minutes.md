@@ -15,6 +15,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 Open **{{label backup.title}}** in Instellingen.
@@ -34,6 +36,10 @@ Een verse installatie toont **{{label backup.pausedForKeyAction}}** en zegt dat 
 Een back-up gaat alleen waarheen jij hem wijst: dit apparaat, een map, een WebDAV- of Nextcloud-server of Google Drive. Op een iPhone is iCloud Drive er ook, alleen voor namen, secties en instellingen, omdat Apple geen gezondheids- en fitnessgegevens in iCloud toestaat.
 
 De kopie op het apparaat is die om te onthouden. Op een iPhone wordt hij in de app bewaard, dus Veloq verwijderen wist hem, en de eigen back-up van de iPhone brengt hem naar een nieuwe iPhone. Op Android is de standaardplek Documents/Veloq, die een verwijdering overleeft maar geen verloren telefoon, en niets op een Android-telefoon verhuist naar een nieuwe. Een map, een server of Drive is wat het verlies van de telefoon overleeft, dus voeg er een toe. Drive bestaat alleen op Android en zijn back-ups kunnen niet op een iPhone worden hersteld, dus kies een map of een server als je van platform kunt wisselen.
+
+## Bijwerken
+
+Vanaf versie 0.5 bewaart Veloq het originele bestand van elke activiteit op je telefoon, zodat je bibliotheek van jou is en je er een back-up van kunt maken. Zolang er bestanden open staan, zegt **{{label backup.catchUpTitle}}** dat en geeft het tempo. Ze komen een paar tegelijk binnen op de achtergrond, en er wacht niets anders op.
 
 ## Twee dingen om als eerste te doen
 

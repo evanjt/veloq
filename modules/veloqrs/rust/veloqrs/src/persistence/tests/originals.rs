@@ -8,7 +8,7 @@
 use super::{
     OriginalState, drop_original, extra_originals_of, hrv_beat_intervals_of, keep_fuller,
     keep_original, lost_originals, original_lost_since, original_of, reencode_deflate_originals,
-    settle_lost_originals, settle_original, stored_original_of,
+    reencode_walk, settle_lost_originals, settle_original, stored_original_of,
 };
 use crate::persistence::PersistentEngine;
 
@@ -380,6 +380,33 @@ fn a_deflate_original_is_re_encoded_as_columns_once() {
     let second = reencode_deflate_originals(&engine.db, "", 10).unwrap();
     assert_eq!(second.converted, 0);
     assert_eq!(codec_of(&engine, "ride_originals", "old"), "fit-columns");
+}
+
+/// Scenario: a deflate FIT original whose columns do not shrink, so the walk
+/// tries it and keeps it as deflate.
+///
+/// Expected behaviour: the first full walk compresses it once, and a second full
+/// walk compresses and verifies nothing, because the first stamped the codec
+/// version it finished at.
+#[test]
+fn a_fit_that_does_not_shrink_is_encoded_once_over_two_full_walks() {
+    let engine = engine();
+    let fit = fit_of_messages(&[(0, &[(0, 1, 0x02)], &[&[7]])]);
+    keep_as_deflate(&engine, "flat", &fit);
+    let mut hold = |f: &mut dyn FnMut(&rusqlite::Connection)| {
+        f(&engine.db);
+        true
+    };
+
+    reset_work();
+    assert!(reencode_walk(&mut hold, 10, &|| false));
+    assert!(work().0 > 0, "the first walk tries the file");
+    assert_eq!(codec_of(&engine, "ride_originals", "flat"), "deflate");
+
+    reset_work();
+    assert!(reencode_walk(&mut hold, 10, &|| false));
+    assert_eq!(work(), (0, 0), "the second walk finds nothing to do");
+    assert_eq!(original_of(&engine.db, "flat").unwrap(), Some(fit));
 }
 
 #[test]

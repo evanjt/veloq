@@ -33,6 +33,12 @@ internal enum class LinkHold {
 
   /** Sections going to the watch, which no screen holds and a JavaScript reload does not end. */
   SYNC,
+
+  /**
+   * Sections going to the watch from the background job with Veloq closed, which gives way to a
+   * lift and to the open sync. Its own hold, so its release never ends the open sync's.
+   */
+  BACKGROUND,
 }
 
 /** Only a lift keeps the process in the foreground and posts the recording notification. */
@@ -165,9 +171,14 @@ internal class GarminLink(
   @Volatile
   var sections: ((message: Map<String, Any?>) -> Unit)? = null
 
-  /** The holds open now. */
-  val held: Set<LinkHold>
-    get() = holds.toSet()
+  /** The holds open now, readable from any thread. */
+  @Volatile
+  var held: Set<LinkHold> = emptySet()
+    private set
+
+  /** The id of the watch messages go to, readable from any thread. Null unless connected. */
+  val watchId: String?
+    get() = watch?.id?.toString()?.takeIf { state == WatchState.CONNECTED }
 
   @Volatile
   var state = WatchState.STOPPED
@@ -190,6 +201,7 @@ internal class GarminLink(
 
   // The id exactly as the caller gave it, so a start for the same app compares equal.
   private var app: String? = null
+  @Volatile
   private var watch: WatchDevice? = null
 
   /** The device the lift was last followed on with its lift screen, taken back when it returns. */
@@ -228,6 +240,7 @@ internal class GarminLink(
   fun hold(hold: LinkHold, appId: String) {
     val joins = holds.any { it != hold } && hold != LinkHold.LIFT
     holds += hold
+    held = holds.toSet()
     val wantedApp = app
     if (joins && wantedApp != null) start(wantedApp) else start(appId)
   }
@@ -235,6 +248,7 @@ internal class GarminLink(
   /** Release [hold]. The last hold released closes the link, and a hold not held changes nothing. */
   fun release(hold: LinkHold) {
     if (!holds.remove(hold)) return
+    held = holds.toSet()
     if (holds.isEmpty()) {
       stop()
       return

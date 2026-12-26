@@ -49,6 +49,8 @@ export interface Script {
   protocol?: number;
   /** The rows the browser's own `getStats()` report holds for the open connection. */
   stats: Record<string, unknown>[];
+  /** The instant the page's clock reads on opening, which then runs on; the real clock when absent. */
+  now?: number;
 }
 
 /** One activity the feed can list: its card, the preview of its track, and what a search and a chip read. */
@@ -456,6 +458,28 @@ export function answerAsk(
 }
 
 /**
+ * A `Date` that reads `now` when the page opens and runs on from there, so a library with fixed
+ * dates is never older than its recency windows allow.
+ */
+function clockOf(now: number): string {
+  return `
+  (function() {
+    var RealDate = Date;
+    var shift = ${now} - RealDate.now();
+    function ShiftedDate() {
+      if (!new.target) return new ShiftedDate().toString();
+      if (arguments.length === 0) return new RealDate(RealDate.now() + shift);
+      return new (Function.prototype.bind.apply(RealDate, [null].concat(Array.prototype.slice.call(arguments))))();
+    }
+    ShiftedDate.prototype = RealDate.prototype;
+    ShiftedDate.now = function() { return RealDate.now() + shift; };
+    ShiftedDate.parse = RealDate.parse;
+    ShiftedDate.UTC = RealDate.UTC;
+    window.Date = ShiftedDate;
+  })();`;
+}
+
+/**
  * Installed before the page's first script. It replaces `WebSocket` with a
  * relay that plays the script, `RTCPeerConnection` with a connection whose
  * channel answers from the script, and the page's random bytes with fixed
@@ -468,7 +492,7 @@ export function instrument(script: Script): string {
   const hello = helloOf(script);
   const served: Script = { ...script, results: { ...script.results, 'link.hello': hello } };
   const framed = hello.protocol >= FRAMED_FROM;
-  return `
+  return `${script.now === undefined ? '' : clockOf(script.now)}
 (function() {
   var script = ${JSON.stringify(served)};
   var framed = ${framed};
@@ -599,6 +623,44 @@ export function instrument(script: Script): string {
   FakePeer.prototype.close = function() { this.connectionState = 'closed'; };
   window.RTCPeerConnection = FakePeer;
 
+  var setupEncoder = new TextEncoder();
+
+  function lengthPrefixed(parts) {
+    var out = [];
+    parts.forEach(function(part) {
+      var bytes = setupEncoder.encode(part);
+      out.push(bytes.length >>> 24, bytes.length >>> 16, bytes.length >>> 8, bytes.length);
+      for (var at = 0; at < bytes.length; at++) out.push(bytes[at]);
+    });
+    return new Uint8Array(out);
+  }
+
+  // The key names the fingerprint the link was made with, so a swapped phone still seals under it.
+  function sealedAnswer(answer) {
+    var label = setupEncoder.encode('veloq link setup phone');
+    var parts = lengthPrefixed([script.browserFingerprint, script.linked.fingerprint]);
+    var message = new Uint8Array(label.length + parts.length);
+    message.set(label);
+    message.set(parts, label.length);
+    var subtle = crypto.subtle;
+    return subtle.importKey('raw', new Uint8Array(32).fill(2), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+      .then(function(key) { return subtle.sign('HMAC', key, message); })
+      .then(function(mac) { return subtle.importKey('raw', mac, { name: 'AES-GCM' }, false, ['encrypt']); })
+      .then(function(key) {
+        var nonce = getRandomValues(new Uint8Array(12));
+        var body = JSON.stringify({ at: Math.floor(Date.now() / 1000), body: JSON.stringify(answer) });
+        return subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: setupEncoder.encode('answer') }, key, setupEncoder.encode(body))
+          .then(function(sealed) {
+            var bytes = new Uint8Array(nonce.length + sealed.byteLength);
+            bytes.set(nonce);
+            bytes.set(new Uint8Array(sealed), nonce.length);
+            var text = '';
+            for (var at = 0; at < bytes.length; at++) text += String.fromCharCode(bytes[at]);
+            return btoa(text).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+          });
+      });
+  }
+
   function FakeSocket(url) {
     this.url = url;
     this.readyState = 0;
@@ -623,12 +685,16 @@ export function instrument(script: Script): string {
     this.sent.push(message);
     var socket = this;
     if (message.type === 'offer' && this.phone) {
-      setTimeout(function() {
-        socket.receive({
-          type: 'answer',
-          sdp: 'v=0\\r\\na=fingerprint:' + socket.phone.fingerprint + '\\r\\n'
-        });
-      }, 0);
+      var answer = {
+        type: 'answer',
+        sdp: 'v=0\\r\\na=fingerprint:' + socket.phone.fingerprint + '\\r\\n'
+      };
+      // An offer sealed under the pairing secret is answered sealed, as the phone does.
+      if (message.sealed === undefined) {
+        setTimeout(function() { socket.receive(answer); }, 0);
+      } else {
+        sealedAnswer(answer).then(function(sealed) { socket.receive({ type: 'answer', sealed: sealed }); });
+      }
     }
   };
   FakeSocket.prototype.close = function() {

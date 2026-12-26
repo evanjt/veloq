@@ -219,6 +219,9 @@ let heard: WatchHeard = NOT_HEARD;
 let heldForPage = false;
 let pageHolds = 0;
 let testResult: WatchTestResult | null = null;
+/** The lift screen opened on the watch with no lift live, so the phone offers to follow it. */
+let liftOffered = false;
+let liftOfferDismissed = false;
 let nearbyGranted: boolean | null = null;
 let view: StrengthWatchView = NOTHING;
 let history: readonly WatchLinkEntry[] = [];
@@ -569,6 +572,19 @@ function onMessage(message: WatchMessage): void {
     void readWatch();
     noteHello(message);
   }
+  // A hello with no field and no lift named is the lift screen opening: a run or the old sets
+  // screen is not it, and nor is a screen that says its role is sections or none.
+  if (
+    kind === 'hello' &&
+    message.field == null &&
+    message.id == null &&
+    message.role !== 'sections' &&
+    message.role !== 'none' &&
+    liveSessionId() == null
+  ) {
+    liftOffered = true;
+    notify();
+  }
   let answer: ReturnType<typeof strength.watchMessage>;
   try {
     answer = strength.watchMessage(JSON.stringify(message));
@@ -586,6 +602,7 @@ function onMessage(message: WatchMessage): void {
     const outcome = answer.outcome;
     // A lift begun here is the lift's link now, so the page leaving must not stop it, and the lift
     // takes its own hold, with the service that keeps it heard with the phone locked.
+    clearLiftOffer();
     if (heldForPage) {
       heldForPage = false;
       heldLocked = holdForLift().heldLocked;
@@ -609,6 +626,7 @@ function onMessage(message: WatchMessage): void {
 // channel. While following, the watch is sent what it is then owed, whichever screen is open.
 function onEngineChange(): void {
   if (!following) return;
+  if (liftOffered && liveSessionId() != null) clearLiftOffer();
   readUndo();
   joinNewSession();
   wantFlush();
@@ -635,6 +653,7 @@ function resetSender(): void {
 function onState(next: WatchState, detail?: WatchStateDetail): void {
   const was = state;
   state = next;
+  if (next !== 'connected') clearLiftOffer();
   unavailableReason = next === 'unavailable' ? (detail?.reason ?? 'failed') : null;
   knownWatches = detail?.knownWatches ?? [];
   if (next !== was) remember({ at: Date.now(), kind: 'state', state: next });
@@ -757,6 +776,39 @@ export function holdWatchLink(): {
   };
 }
 
+function clearLiftOffer(): void {
+  if (!liftOffered && !liftOfferDismissed) return;
+  liftOffered = false;
+  liftOfferDismissed = false;
+  notify();
+}
+
+/**
+ * Hold the link while the app is in front, for a watch that is set up: one connected or one Garmin
+ * Connect knows. It starts no service, so the link is for hearing the lift screen open and no more.
+ * The release lets it go.
+ */
+export function holdLiftOffer(): () => void {
+  const held = holdWatchLink();
+  if (held.unavailable || (state !== 'connected' && knownWatches.length === 0)) {
+    held.release();
+    return () => {};
+  }
+  return held.release;
+}
+
+/** The watch has its lift screen open and no lift is live, and the athlete has not put it away. */
+export function getLiftOffer(): boolean {
+  return liftOffered && !liftOfferDismissed;
+}
+
+/** Put the offer away until the watch leaves or a lift starts. */
+export function dismissLiftOffer(): void {
+  if (!liftOffered || liftOfferDismissed) return;
+  liftOfferDismissed = true;
+  notify();
+}
+
 /** The last test's answer, kept past the page that ran it. */
 export function getWatchTest(): WatchTestResult | null {
   return testResult;
@@ -810,6 +862,7 @@ export function stopStrengthWatch(): void {
   if (helloTimer != null) clearTimeout(helloTimer);
   helloTimer = null;
   stopWatchLink();
+  clearLiftOffer();
   state = 'stopped';
   remember({ at: Date.now(), kind: 'state', state });
   resetSender();

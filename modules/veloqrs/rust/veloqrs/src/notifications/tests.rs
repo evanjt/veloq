@@ -1160,6 +1160,7 @@ mod findings_over_plain_performances {
     /// One outing: its laps as `(direction, time)`, dated by `day`.
     fn outing(activity: &str, day: i64, laps: &[(&str, f64)]) -> SectionPerformanceRecord {
         let lap_of = |(direction, time): &(&str, f64)| SectionLap {
+            pace_text: None,
             id: format!("{activity}-{direction}-{time}"),
             activity_id: activity.to_string(),
             time: *time,

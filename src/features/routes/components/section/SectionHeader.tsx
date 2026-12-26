@@ -56,8 +56,6 @@ interface SectionHeaderProps {
   onUnflagLift?: (() => void) | undefined;
   /** Called with the typed name, untrimmed, when the rename is saved. */
   onSaveName: (name: string) => Promise<NameSaveOutcome>;
-  /** Keeps an offered section. Absent when the section is not offered. */
-  onAccept?: (() => void) | undefined;
 }
 
 /** The name a section's card shows and its screen is titled with: the rename, its own, its id. */
@@ -83,7 +81,6 @@ export function SectionHeader({
   customName,
   onUnflagLift,
   onSaveName,
-  onAccept,
 }: SectionHeaderProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
@@ -114,23 +111,7 @@ export function SectionHeader({
         iconName={iconName}
         activityColor={activityColor}
         onSaveName={onSaveName}
-        accessory={
-          onAccept ? (
-            <Stack row gap="xs">
-              <Button
-                testID="section-accept-button"
-                variant="secondary"
-                size="sm"
-                label={t('sections.acceptSection')}
-                onPress={onAccept}
-                icon="check-circle-outline"
-              />
-              <MapSheetCardCloseSpace />
-            </Stack>
-          ) : (
-            <MapSheetCardCloseSpace />
-          )
-        }
+        accessory={<MapSheetCardCloseSpace />}
       />
       <View style={styles.metaRow}>
         <HeroStatsRow

@@ -706,4 +706,47 @@ mod tests {
             ]
         );
     }
+
+    /// Scenario: a watch's monitoring file counts 9,000 steps at 23:59, 9,100
+    /// at local midnight and 40 at 00:15 the next morning.
+    /// Expected behaviour: the count stamped at midnight is the finished day's
+    /// total, so that day reads 9,100 and the new day starts from 40.
+    #[test]
+    fn a_step_count_at_local_midnight_belongs_to_the_day_it_ends() {
+        use crate::testkit::{FitField as F, FitMessage as M, fit_of};
+        let at = |d: u32, h: u32, m: u32| {
+            NaiveDate::from_ymd_opt(2026, 3, d)
+                .unwrap()
+                .and_hms_opt(h, m, 0)
+                .unwrap()
+                .and_utc()
+                .timestamp()
+        };
+        let walking = |unix: i64, steps: u64| {
+            M::new(55, vec![F::timestamp(unix), F::u8(5, 6), F::u32(3, steps)])
+        };
+        let monitoring = fit_of(
+            32,
+            &[
+                walking(at(2, 23, 59), 9_000),
+                walking(at(3, 0, 0), 9_100),
+                walking(at(3, 0, 15), 40),
+            ],
+        );
+        let mut wellness = Wellness::default();
+        assert!(wellness.add_fit(&monitoring), "a monitoring FIT is read");
+        assert_eq!(
+            wellness.into_days(),
+            vec![
+                WellnessDay {
+                    steps: Some(9_100),
+                    ..day("2026-03-02")
+                },
+                WellnessDay {
+                    steps: Some(40),
+                    ..day("2026-03-03")
+                },
+            ]
+        );
+    }
 }

@@ -10,7 +10,6 @@ import { objectFailureId, type BackupFailure } from '@/features/settings/lib/aut
 import { formatFullDate } from '@/shared/format/format';
 import { SOURCE_NAME_KEY, sourceKindOfWord } from '@/shared/format/syncErrorReason';
 import { destinationNames } from '@/features/settings/lib/backup/destinationNames';
-import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { settingsStyles } from './settingsStyles';
 
 /** The fields of the engine's backup screen read that the status line prints. */
@@ -187,7 +186,7 @@ export function BackupStatusLine({
               total: status?.monthsTotal ?? 0,
             })}
           </Text>
-          {onTryAgain ? (
+          {onTryAgain && !running ? (
             <Button
               {...(testID ? { testID: `${testID}-full-${id}-retry` } : {})}
               label={t('backup.statusTryAgain')}

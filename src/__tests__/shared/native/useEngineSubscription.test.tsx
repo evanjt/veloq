@@ -150,6 +150,18 @@ describe('useEngineSubscription', () => {
       expect(screen.getByTestId('shown')).toHaveTextContent('second:a');
     });
 
+    it('does not re-run the read when identity settles, and does when the library opens', async () => {
+      const { useEngineStatus } = require('@/shared/native/engineStatus');
+      const screen = await render(<Probe events={['activities']} other="a" />);
+      value = 'second';
+
+      await act(() => useEngineStatus.getState().markEngineReady());
+      expect(screen.getByTestId('shown')).toHaveTextContent('first:a');
+
+      await act(() => useEngineStatus.getState().markEngineOpened());
+      expect(screen.getByTestId('shown')).toHaveTextContent('second:a');
+    });
+
     it('runs the read when no handle loaded, since a namespace answers its own default', async () => {
       mockGetEngine.mockReturnValue(null);
 

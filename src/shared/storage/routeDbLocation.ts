@@ -87,6 +87,8 @@ function ensurePanicLog(dbPath: string): void {
  * a rollback reopens the same handle onto a different file.
  */
 let libraryOpenings = 0;
+/** The path the engine last opened, so a repeat open of the same library can be skipped. */
+let openedPath: string | null = null;
 
 /** The device secret's hand-over for the latest opening, not awaited by the open itself. */
 let deviceSecret: Promise<boolean> = Promise.resolve(true);
@@ -118,9 +120,15 @@ export function libraryOpenCount(): number {
  * the open's result is returned regardless.
  */
 export async function openLibraryAsync(
-  engine: { openWithPath(path: string, onOffThread?: () => void): Promise<boolean> },
+  engine: {
+    openWithPath(path: string, onOffThread?: () => void): Promise<boolean>;
+    readonly ready?: boolean;
+  },
   dbPath: string
 ): Promise<boolean> {
+  // The launch opens the library before the root layout asks again; the second
+  // ask would re-mark the files and wake every reader for nothing.
+  if (engine.ready === true && openedPath === dbPath) return true;
   // Raised only once the engine says the open went to a Rust thread, so an
   // ordinary open says nothing, and cleared whichever way the open ends. Every
   // path that opens the library shares it, the login screen's read included.
@@ -134,8 +142,13 @@ export async function openLibraryAsync(
   } finally {
     if (raised) useEngineStatus.getState().setLibraryOpening(false);
   }
-  if (!opened) return false;
+  if (!opened) {
+    openedPath = null;
+    return false;
+  }
+  openedPath = dbPath;
   libraryOpenings += 1;
+  useEngineStatus.getState().markEngineOpened();
   markLibraryFiles(dbPath);
   deviceSecret = provideDeviceSecret().catch(() => false);
   return true;

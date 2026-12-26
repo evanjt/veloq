@@ -131,6 +131,11 @@ pub struct FfiRecordCheck {
     /// records carried it, by a phone that gave no name, or converted from an
     /// older database file.
     pub device_name: Option<String>,
+    /// The id of the install that wrote the record, trimmed and bounded. Only
+    /// a match with this install's id says this phone wrote it, since two
+    /// phones of one model give one name. `None` where the name would be, and
+    /// for a record written before records carried it.
+    pub install_id: Option<String>,
 }
 
 /// The checks a restore of the record would run, and what it would place.
@@ -166,6 +171,10 @@ fn check_record_payload(
             .device_name
             .as_deref()
             .and_then(crate::persistence::record_backup::bounded_device_name),
+        install_id: payload
+            .install_id
+            .as_deref()
+            .and_then(crate::persistence::record_backup::bounded_device_name),
     })
 }
 #[derive(uniffi::Object)]
@@ -182,6 +191,7 @@ impl VeloqEngine {
         // Lines owed to tracks stored before the table existed, written off
         // the engine lock.
         let _ = crate::persistence::activity_lines::start_backfill();
+        crate::persistence::sections::ledger_fill::start_judging();
 
         Arc::new(Self)
     }
@@ -387,9 +397,10 @@ impl VeloqEngine {
         route_word: String,
         section_word: String,
         heatmap_tiles_path: Option<String>,
+        held_ids: Vec<String>,
     ) -> Result<PersistentEngineStats, VeloqError> {
         self.set_name_translations(route_word, section_word);
-        with_engine(|e| e.launch_data(heatmap_tiles_path))?
+        with_engine(|e| e.launch_data(heatmap_tiles_path, &held_ids))?
     }
 
     fn sections(&self) -> Arc<super::sections::SectionManager> {
@@ -1579,6 +1590,7 @@ mod tests {
             "athlete_id": "athlete-1",
             "written_at": "2026-10-01T12:00:00.000Z",
             "device_name": "  Kestrel Tablet  ",
+            "install_id": " b2c3d4e5f6a7 ",
             "entries": []
         }))
         .unwrap();
@@ -1627,6 +1639,12 @@ mod tests {
             Some("Kestrel Tablet"),
             "the check lost the phone that wrote the zip"
         );
+        assert_eq!(
+            dated.install_id.as_deref(),
+            Some("b2c3d4e5f6a7"),
+            "the check lost the install that wrote the zip"
+        );
+        assert_eq!(own.install_id, None, "a zip naming no install named one");
         assert!(other.is_err(), "accepted another signed-in athlete's zip");
         assert!(
             newer.is_err(),

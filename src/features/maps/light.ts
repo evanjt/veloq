@@ -14,6 +14,7 @@ export {
   setCameraOverride,
   subscribeCameraOverrides,
 } from './lib/storage/terrainCameraOverrides';
+export { sweepUnstoredActivities } from './lib/storage/sweepUnstoredActivities';
 export { ENDPOINT_3D_CASING_RADIUS } from './lib/terrain3DPaint';
 export { SUBJECT_CASING_WIDTH, SUBJECT_LINE_WIDTH } from './lib/mapLineWidths';
 export { mapDataLicenceEntries } from './lib/mapSourceCredits';

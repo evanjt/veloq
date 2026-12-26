@@ -13,8 +13,9 @@
 //! place before anything the caller starts next. Detection is held from the
 //! ask until the elevation pass has claimed its slot or declined, so a launch
 //! sync cannot start a detect over tracks the pass is about to change. Each
-//! round ends with a conditioning run, which takes whatever the open found
-//! owed and any start the hold refused.
+//! round decodes a section registry the open left unread, then ends with a
+//! conditioning run, which takes whatever the open found owed and any start
+//! the hold refused.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,6 +142,11 @@ fn drain(slot: JobSlot) {
 fn round() {
     let hold = HOLD.lock_recover().take();
     crate::net::elevation_backfill::start_owed_work_then(move || drop(hold));
+    // Before the conditioning run, whose first read would restore the registry
+    // under the lock.
+    crate::persistence::sections::identity::restore_registry_off_lock(
+        crate::persistence::engine_install(),
+    );
     crate::persistence::sections::conditioning::condition_pending();
 }
 

@@ -1008,6 +1008,9 @@ fn a_track_with_no_times_exports_no_file_and_says_why() {
         exported_fit(&engine, "i100"),
         crate::persistence::export::ActivityFit::NoTimes
     ));
+    assert!(
+        crate::persistence::export::activity_export_sources(&engine.db, "i100").track_without_times
+    );
 }
 
 /// Scenario: a ride's track has no stored times and the device's own FIT file is kept. Expected

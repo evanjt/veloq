@@ -42,6 +42,9 @@ pub struct BlockSpec {
     pub anchor: bool,
     /// Hidden until the athlete shows it. A block the stored list lacks takes this.
     pub hidden_by_default: bool,
+    /// A block split out of another. When a stored list lacks this block but lists that one, this
+    /// block takes its choice, so a card the athlete hid stays hidden after the split.
+    pub split_from: Option<&'static str>,
 }
 
 const fn block(id: &'static str) -> BlockSpec {
@@ -49,6 +52,17 @@ const fn block(id: &'static str) -> BlockSpec {
         id,
         anchor: false,
         hidden_by_default: false,
+        split_from: None,
+    }
+}
+
+/// A block that began as part of `parent`, and starts shown or hidden as `parent` was.
+const fn split(id: &'static str, parent: &'static str) -> BlockSpec {
+    BlockSpec {
+        id,
+        anchor: false,
+        hidden_by_default: false,
+        split_from: Some(parent),
     }
 }
 
@@ -59,6 +73,7 @@ const fn lane(id: &'static str) -> BlockSpec {
         id,
         anchor: false,
         hidden_by_default: true,
+        split_from: None,
     }
 }
 
@@ -67,6 +82,7 @@ const fn anchor(id: &'static str) -> BlockSpec {
         id,
         anchor: true,
         hidden_by_default: false,
+        split_from: None,
     }
 }
 
@@ -90,16 +106,20 @@ const SECTION_BLOCKS: &[BlockSpec] =
     &[anchor("performance"), block("efforts"), block("efficiency")];
 
 /// The fitness tab's cards. The tab draws each page's cards in this order, so an
-/// order chosen here arranges the cards within the page each belongs to.
+/// order chosen here arranges the cards within the page each belongs to. The thresholds and
+/// decoupling cards were part of `trends`, which now holds the zones alone.
 const FITNESS_BLOCKS: &[BlockSpec] = &[
     anchor("chart"),
     block("wellness"),
     block("week"),
     block("plan"),
     block("calendar"),
-    block("season"),
     block("performance"),
+    split("thresholds", "trends"),
+    split("decoupling", "trends"),
+    block("volume"),
     block("trends"),
+    block("season"),
 ];
 
 /// An activity's detail. `chart` is the card holding the lanes, `zones` the row
@@ -231,15 +251,32 @@ pub fn resolve(screen: Screen, stored: Option<&str>) -> Vec<FfiLayoutBlock> {
         if layout.iter().any(|block| block.id == spec.id) {
             continue;
         }
-        let place = layout
-            .iter()
-            .position(|block| rank(&block.id).is_some_and(|listed| listed > at))
-            .unwrap_or(layout.len());
+        // A split block sits after the card before it, so thresholds follow the curve whatever
+        // order the list gave its neighbours.
+        let after_previous = spec
+            .split_from
+            .and(at.checked_sub(1))
+            .and_then(|previous| {
+                layout
+                    .iter()
+                    .position(|block| block.id == registry[previous].id)
+            })
+            .map(|found| found + 1);
+        let place = after_previous.unwrap_or_else(|| {
+            layout
+                .iter()
+                .position(|block| rank(&block.id).is_some_and(|listed| listed > at))
+                .unwrap_or(layout.len())
+        });
+        let parent_shown = spec
+            .split_from
+            .and_then(|parent| layout.iter().find(|block| block.id == parent))
+            .map(|parent| parent.shown);
         layout.insert(
             place,
             FfiLayoutBlock {
                 id: spec.id.to_string(),
-                shown: !spec.hidden_by_default,
+                shown: parent_shown.unwrap_or(!spec.hidden_by_default),
                 anchor: spec.anchor,
                 sport_families: Vec::new(),
             },
@@ -578,9 +615,12 @@ mod tests {
                 "week",
                 "plan",
                 "calendar",
-                "season",
                 "performance",
-                "trends"
+                "thresholds",
+                "decoupling",
+                "volume",
+                "trends",
+                "season"
             ]
         );
         assert!(layout.iter().all(|b| b.shown));
@@ -599,7 +639,7 @@ mod tests {
         let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
         assert!(at("trends") < at("chart") && at("chart") < at("season"));
         assert!(!ids(&layout).contains(&"nope"));
-        assert_eq!(layout.len(), 8);
+        assert_eq!(layout.len(), 11);
         assert!(layout.iter().find(|b| b.id == "chart").unwrap().shown);
         assert!(!layout.iter().find(|b| b.id == "season").unwrap().shown);
     }
@@ -627,12 +667,48 @@ mod tests {
     }
 
     #[test]
+    fn a_fitness_layout_that_hid_trends_before_the_split_keeps_its_cards_hidden() {
+        let stored = r#"[{"id":"chart","shown":true},{"id":"wellness","shown":true},{"id":"plan","shown":true},{"id":"week","shown":true},{"id":"calendar","shown":true},{"id":"season","shown":true},{"id":"performance","shown":true},{"id":"trends","shown":false}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        let find = |id: &str| layout.iter().find(|b| b.id == id).unwrap();
+        assert!(!find("trends").shown);
+        assert!(!find("thresholds").shown);
+        assert!(!find("decoupling").shown);
+        assert!(find("volume").shown);
+        assert!(find("season").shown);
+        let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
+        assert!(at("performance") < at("thresholds") && at("thresholds") < at("decoupling"));
+    }
+
+    #[test]
+    fn a_fitness_layout_that_showed_trends_before_the_split_shows_the_new_cards() {
+        let stored = r#"[{"id":"chart","shown":true},{"id":"performance","shown":true},{"id":"trends","shown":true}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        assert!(layout.iter().all(|b| b.shown));
+    }
+
+    #[test]
+    fn a_choice_stored_for_the_split_cards_wins_over_trends() {
+        let stored = r#"[{"id":"trends","shown":false},{"id":"thresholds","shown":true},{"id":"decoupling","shown":false}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        let find = |id: &str| layout.iter().find(|b| b.id == id).unwrap();
+        assert!(find("thresholds").shown);
+        assert!(!find("decoupling").shown);
+    }
+
+    #[test]
     fn a_stored_fitness_layout_naming_a_removed_block_reads_back_without_it() {
         let stored = r#"[{"id":"chart","shown":true},{"id":"wellness","shown":true},{"id":"definitions","shown":true},{"id":"week","shown":true},{"id":"season","shown":false},{"id":"trends","shown":true}]"#;
 
         let layout = resolve(Screen::Fitness, Some(stored));
 
-        assert_eq!(layout.len(), 8);
+        assert_eq!(layout.len(), 11);
         assert!(!ids(&layout).contains(&"definitions"));
         let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
         assert!(at("chart") < at("wellness") && at("wellness") < at("week"));

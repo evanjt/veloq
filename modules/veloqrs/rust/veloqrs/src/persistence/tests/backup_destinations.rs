@@ -23,7 +23,11 @@ fn failed(kind: FfiBackupFailureKind) -> FfiDestinationStep {
 }
 
 fn sent() -> FfiDestinationStep {
-    FfiDestinationStep::Sent { target: None }
+    FfiDestinationStep::Sent {
+        target: None,
+        objects: 0,
+        bytes: 0,
+    }
 }
 
 fn step(engine: &PersistentEngine, id: &str, step: FfiDestinationStep, at: i64) -> bool {
@@ -191,7 +195,7 @@ fn the_job_page_lists_each_destination_sent_or_owed_since_a_date() {
         NOW - 1_000,
     );
 
-    let listed = job_destinations_at(&engine.db).unwrap();
+    let listed = job_destinations_at(&engine.db, NOW).unwrap();
     let ids: Vec<&str> = listed.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -317,6 +321,8 @@ fn a_sent_copy_writes_the_destinations_stamp_for_its_target() {
     let engine = PersistentEngine::in_memory().unwrap();
     let to = |target: &str| FfiDestinationStep::Sent {
         target: Some(target.to_string()),
+        objects: 0,
+        bytes: 0,
     };
     step(&engine, "webdav", to("https://dav.example.net"), NOW);
     step(&engine, "folder", to("content://tree/a"), NOW + 1);
@@ -326,4 +332,30 @@ fn a_sent_copy_writes_the_destinations_stamp_for_its_target() {
     assert_eq!(stamps["webdav"]["at"], NOW);
     assert_eq!(stamps["webdav"]["to"], "https://dav.example.net");
     assert_eq!(stamps["folder"]["at"], NOW + 1);
+}
+
+#[test]
+fn a_closing_step_adds_its_objects_and_bytes_to_the_run_tally() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let sent = |objects, bytes| FfiDestinationStep::Sent {
+        target: None,
+        objects,
+        bytes,
+    };
+    step(&engine, "tally_a:objects", FfiDestinationStep::Started, NOW);
+    step(&engine, "tally_a:objects", sent(12, 3_000_000_000), NOW);
+    step(&engine, "tally_b:objects", FfiDestinationStep::Started, NOW);
+    step(&engine, "tally_b:objects", sent(5, 2_000_000_000), NOW);
+    assert_eq!(
+        super::sent_this_run(),
+        (17, 5_000_000_000),
+        "bytes past four gigabytes are kept"
+    );
+    step(&engine, "tally_a", FfiDestinationStep::Started, NOW);
+    step(&engine, "tally_a", sent(0, 0), NOW);
+    assert_eq!(
+        super::sent_this_run(),
+        (5, 2_000_000_000),
+        "a destination's record upload opening starts its tally over"
+    );
 }

@@ -731,6 +731,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt',
       'modules/veloq-watch/android/src/main/java/com/veloq/watch/VeloqWatchSectionsPackage.kt',
+      'modules/veloq-watch/android/src/main/java/com/veloq/watch/BackgroundWatchSync.kt',
       `${RUST}/persistence/library/check.rs`,
       `${RUST}/persistence/mod.rs`,
       `${RUST}/persistence/regroup.rs`,
@@ -1601,6 +1602,17 @@ const DEVICE_WRITES: DeviceWrite[] = [
     holds:
       'a Garmin token good for a day, encrypted under a keystore key, with a digest of the key it was exchanged for',
     wiped: { pushJobs: true },
+  },
+  {
+    confirm: [],
+    where: "WorkManager's database: the watch-section-sync job and its finished records",
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['modules/veloq-watch/android/src/main/java/com/veloq/watch/BackgroundWatchSync.kt'],
+    holds: 'the job and how often it has run, with no athlete id',
+    kept: 'it names no athlete, and after a wipe it finds no watch owed anything and ends without opening the link',
   },
   {
     confirm: [],

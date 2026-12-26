@@ -92,6 +92,20 @@ fn files_and_phone_recordings_offer_no_removal() {
     assert!(data.providers.remove(0).actions.contains(&Action::Remove));
 }
 
+/// Scenario: a library with nothing connected is offered every kind it can add.
+///
+/// Expected behaviour: the offers read in the order the add sheet shows them,
+/// intervals.icu first, then the phone's health store, Garmin and files, so the
+/// sheet and the first screen agree on one order.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn addable_kinds_read_in_the_order_the_sheet_shows_them() {
+    use FfiSourceKind::{Garmin, Intervals};
+    let data = account_screen_from(&[], &[Intervals, Garmin, Files, HealthConnect, AppleHealth]);
+    let order: Vec<FfiSourceKind> = data.addable.iter().map(|offer| offer.kind).collect();
+    assert_eq!(order, [Intervals, HealthConnect, AppleHealth, Garmin, Files]);
+}
+
 /// Scenario: a library holds one source kind, then a second kind joins.
 ///
 /// Expected behaviour: a lone source names no account, since there is no other

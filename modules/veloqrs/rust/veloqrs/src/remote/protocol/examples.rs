@@ -52,6 +52,7 @@ pub(super) fn example(method: &str) -> Option<&'static str> {
             r#"{"id":"g1","laps":[{"activityId":"r1","startIndex":0}],"series":["speed","heartRate"]}"#
         }
         "route.attempts" => r#"{"id":"g1"}"#,
+        "route.history" => r#"{"id":"g1"}"#,
         "route.standing" => r#"{"id":"g1","timeRangeDays":365}"#,
         "section.detail" => r#"{"id":"s1"}"#,
         "section.performance" => r#"{"id":"s1","timeRangeDays":365}"#,

@@ -9,9 +9,11 @@ const BLOCK_PAGE = {
   plan: 'calendar',
   week: 'calendar',
   calendar: 'calendar',
-  season: 'calendar',
   performance: 'performance',
+  thresholds: 'performance',
+  decoupling: 'performance',
   trends: 'trends',
+  season: 'trends',
 } as const satisfies Record<string, FitnessPlace>;
 
 type FitnessBlock = keyof typeof BLOCK_PAGE;
@@ -55,18 +57,18 @@ export function fitnessBlocksOnPage(
   return onPage;
 }
 
-/** How many cards the layout hides. */
 /**
- * The blocks the layout editor offers: the engine's list, less a card the library cannot draw,
- * which would be a switch for nothing.
+ * The blocks the layout editor offers: the engine's list, less a card the library cannot draw or
+ * the app has no card for yet, which would be a switch for nothing.
  */
 export function editableFitnessBlocks(
   blocks: readonly FfiLayoutBlock[],
   available: Availability = ALL_AVAILABLE
 ): FfiLayoutBlock[] {
-  return blocks.filter((block) => isAvailable(block.id, available));
+  return blocks.filter((block) => isFitnessBlock(block.id) && isAvailable(block.id, available));
 }
 
+/** How many cards the layout hides. */
 export function hiddenFitnessBlocks(blocks: readonly FfiLayoutBlock[]): number {
   return blocks.filter((block) => !block.shown).length;
 }

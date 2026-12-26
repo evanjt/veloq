@@ -1046,7 +1046,7 @@ fn sample_params(method: &str) -> &'static str {
         "recordings.list" => "{}",
         "recordings.get" => r#"{"id":"b1"}"#,
         "routes.screen" | "sections.retired" | "sections.names" => "{}",
-        "route.detail" | "route.attempts" => r#"{"id":"g1"}"#,
+        "route.detail" | "route.attempts" | "route.history" => r#"{"id":"g1"}"#,
         "route.performance" => r#"{"id":"g1","timeRangeDays":365}"#,
         "route.series" => {
             r#"{"id":"g1","laps":[{"activityId":"r1","startIndex":0}],"series":["speed","heartRate"]}"#

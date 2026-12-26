@@ -14,7 +14,7 @@ import { ChartKey } from '@/shared/charts';
 import { mapPalette } from '@/theme';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { MapKeyRamp, MapKeySwatch } from './MapKey';
-import type { MapLayerRow } from './MapLayersMenu';
+import { mapStyleRow, type MapLayerRow, type MapStyleChoiceRow } from './MapLayersMenu';
 import type { MapStyleType } from './mapStyles';
 import { heatmapKeyColours } from '../lib/heatmapPaint';
 import { useHeatmapGeneration } from '../lib/heatmapGeneration';
@@ -215,33 +215,22 @@ function MatchedRouteKey({
 interface DetailMapLayerRowsOptions {
   /** Prefix of the test IDs the rows carry, such as `section-map` or `route-map`. */
   testIDPrefix: string;
-  /** Glyph of the style a tap draws next. */
-  styleIcon: MapLayerRow['icon'];
-  styleLabel: string;
-  onToggleStyle: () => void;
+  /** The drawn style and the setter for a named one. */
+  style: MapStyleChoiceRow;
   /** The 3D row, absent when the map has no line to tilt over. */
   threeD?: { label: string; active: boolean; busy?: boolean; onToggle: () => void } | undefined;
   /** The heatmap, sections and routes rows. */
   context: readonly MapLayerRow[];
 }
 
-/** The rows of a detail map's layers menu: style and 3D, then the layers drawn over the map. */
+/** The rows of a detail map's layers menu: the style switch and 3D terrain, then the layers drawn over the map. */
 export function detailMapLayerRows({
   testIDPrefix,
-  styleIcon,
-  styleLabel,
-  onToggleStyle,
+  style,
   threeD,
   context,
 }: DetailMapLayerRowsOptions): MapLayerRow[] {
-  const rows: MapLayerRow[] = [
-    {
-      testID: `${testIDPrefix}-style-toggle`,
-      icon: styleIcon,
-      label: styleLabel,
-      onPress: onToggleStyle,
-    },
-  ];
+  const rows: MapLayerRow[] = [mapStyleRow(`${testIDPrefix}-style-toggle`, style)];
   if (threeD) {
     rows.push({
       testID: `${testIDPrefix}-3d-toggle`,

@@ -16,9 +16,11 @@ claims:
   - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
-    proof: src/app/sheets/plan-line.tsx
+    proof: src/features/fitness/screens/PlanLineSheet.tsx
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
+  - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_workouts.rs
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
     proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
   - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
@@ -39,7 +41,7 @@ Veloq kopiert den Plan, wenn du startest. Änderst du das Training in intervals.
 
 ## Aus einer Zeile deines Wochenplans starten
 
-Die Einheiten und Rennen deines eigenen Wochenplans für heute und die, die auf keinem Tag stehen, werden unter dem Kalendertraining mit demselben **{{label recording.startWithPlan}}** aufgelistet. Eine Notiz, eine Auszeit oder ein Ziel liest man und startet man nicht, darum steht es nie dort. Ein gespeichertes Krafttraining oder eine kopierte Einheit startet mit ihren Sätzen, und jede andere Zeile startet eine schlichte Aufzeichnung ihrer Sportart oder der Sportart aus derselben Familie, die du gewählt hast, wie oben. Wenn du speicherst, wird die Aktivität mit der Zeile verbunden, und eine Zeile, aus der schon aufgezeichnet wurde, wird nicht noch einmal angeboten. Verwirfst du die Aufzeichnung, bleibt die Zeile, wie sie war. Die Zeile wird nie an intervals.icu gesendet: Nur ein Kalendertraining wird dem Upload zugeordnet.
+Die Einheiten und Rennen deines eigenen Wochenplans für heute und die, die auf keinem Tag stehen, werden unter dem Kalendertraining mit demselben **{{label recording.startWithPlan}}** aufgelistet. Eine Notiz, eine Auszeit oder ein Ziel liest man und startet man nicht, darum steht es nie dort. Eine Zeile mit einem Krafttraining startet mit ihrer eigenen Kopie davon, die beim Einplanen entstanden ist. Änderst oder löschst du das gespeicherte Training später, bleibt eine schon geplante Zeile unberührt. Eine kopierte Einheit startet mit ihren Sätzen, und jede andere Zeile startet eine schlichte Aufzeichnung ihrer Sportart oder der Sportart aus derselben Familie, die du gewählt hast, wie oben. Wenn du speicherst, wird die Aktivität mit der Zeile verbunden, und eine Zeile, aus der schon aufgezeichnet wurde, wird nicht noch einmal angeboten. Verwirfst du die Aufzeichnung, bleibt die Zeile, wie sie war. Die Zeile wird nie an intervals.icu gesendet: Nur ein Kalendertraining wird dem Upload zugeordnet.
 
 ### Schritte in einer Zeile
 

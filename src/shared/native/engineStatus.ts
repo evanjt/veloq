@@ -45,6 +45,13 @@ interface EngineStatusState {
    */
   readyNonce: number;
   markEngineReady: () => void;
+  /**
+   * Bumped each time a library open really ran, never on a repeat open of the
+   * library already open. Readers key on it to read again; `readyNonce` stays
+   * the identity gate for what writes with the athlete's credentials.
+   */
+  openNonce: number;
+  markEngineOpened: () => void;
 }
 
 export const useEngineStatus = create<EngineStatusState>((set) => ({
@@ -60,4 +67,6 @@ export const useEngineStatus = create<EngineStatusState>((set) => ({
   requestRetry: () => set((s) => ({ retryNonce: s.retryNonce + 1 })),
   readyNonce: 0,
   markEngineReady: () => set((s) => ({ readyNonce: s.readyNonce + 1 })),
+  openNonce: 0,
+  markEngineOpened: () => set((s) => ({ openNonce: s.openNonce + 1 })),
 }));

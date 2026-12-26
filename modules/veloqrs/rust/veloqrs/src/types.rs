@@ -143,6 +143,9 @@ pub struct RoutePerformance {
     /// for that attempt. `None` for an attempt that is not counted.
     /// Unit: second.
     pub gap: Option<u32>,
+    /// `speed` as pace text for a sport read as a pace.
+    #[serde(default)]
+    pub pace_text: Option<crate::FfiPaceText>,
 }
 
 /// Route performance result for FFI.
@@ -266,6 +269,9 @@ pub struct SectionLap {
     /// Unit: watt_per_kilogram.
     #[serde(default)]
     pub vertical_w_per_kg: Option<f64>,
+    /// `pace` as pace text for a sport read as a pace.
+    #[serde(default)]
+    pub pace_text: Option<crate::FfiPaceText>,
 }
 
 impl SectionLap {

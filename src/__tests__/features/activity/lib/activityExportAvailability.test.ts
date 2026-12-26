@@ -60,4 +60,15 @@ describe('activityExportAvailability', () => {
       activityExportAvailability({ hasTrack: true, hasSamples: true, hasSets: false })
     ).toMatchObject({ json: false, csv: false });
   });
+
+  it('says the times are not downloaded for a track with none, rather than offering a file', () => {
+    expect(
+      activityExportAvailability({
+        hasTrack: true,
+        hasSamples: false,
+        hasSets: false,
+        trackWithoutTimes: true,
+      }).fit
+    ).toEqual({ available: false, reason: 'export.noTimes' });
+  });
 });

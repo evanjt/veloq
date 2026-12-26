@@ -53,7 +53,9 @@ use tracematch::{Bounds, RouteSignature};
 use tracematch::{MatchConfig, RouteGroup};
 
 use super::super::job_runs::{record_job_mark, record_keyed_job_run};
-use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups};
+#[cfg(test)]
+use super::super::regroup::recompute_and_save_groups;
+use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups_for_detection};
 #[cfg(test)]
 use super::super::regroup::{pause_next_group_write, save_groups_to_db};
 #[cfg(test)]
@@ -165,16 +167,21 @@ fn pool_digest(activity_ids: &[String]) -> u64 {
 
 /// The tracks the fold has to be given, or None to load the whole library.
 ///
-/// None is the honest answer in three cases, and each of them is the safe one:
-/// a cold cache, where every id is new and the plan is the pool anyway; a new
-/// id whose metadata carries no bounds, where nothing can be routed for it; and
-/// a plan that saves nothing, where narrowing costs a branch and buys a track.
+/// The fold reads the new ids, the clusters they route into, and every
+/// cluster that already owes a cut, as one a removal leaves. So the plan is
+/// those, and a detect with nothing new still plans when a cluster owes one.
+///
+/// None is the honest answer in four cases, and each of them is the safe one:
+/// a cold cache, where every id is new and the plan is the pool anyway; nothing
+/// new and nothing owed, where there is nothing to plan from; a new id whose
+/// metadata carries no bounds, where nothing can be routed for it; and a plan
+/// that saves nothing, where narrowing costs a branch and buys a track.
 ///
 /// The bucket key mirrors the fold's own: one pooled bucket under
 /// `pool_sports`, which is the default, and the activity's own sport otherwise.
 /// A sport the cache has never seen answers with no clusters, which is right:
 /// its first activity routes into a cluster that does not exist yet.
-fn plan_pool(
+pub(super) fn plan_pool(
     activity_ids: &[String],
     folded: &HashSet<String>,
     cache: &SectionEvidenceCache,
@@ -185,7 +192,10 @@ fn plan_pool(
         .iter()
         .filter(|id| !folded.contains(*id))
         .collect();
-    if new_ids.is_empty() || new_ids.len() == activity_ids.len() {
+    // A cluster a removal emptied owes a cut with no member to read, so the
+    // debt is counted by cluster, not by the members it names.
+    let owes_cut = cache.dirty_clusters() > 0;
+    if new_ids.len() == activity_ids.len() || (new_ids.is_empty() && !owes_cut) {
         return None;
     }
 
@@ -210,7 +220,8 @@ fn plan_pool(
         ));
     }
 
-    let mut wanted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut wanted: std::collections::BTreeSet<String> =
+        cache.dirty_member_ids().into_iter().collect();
     for (bucket, new) in &by_bucket {
         wanted.extend(tracematch::sections::pool_for_fold(
             &cache.cluster_footprints(bucket),
@@ -316,8 +327,10 @@ fn regroup_on_worker(
     match_config: &MatchConfig,
     held: &HeldCatalogue<'_>,
     apply_on: ApplyOn,
+    key: &super::super::job_runs::RunKey,
 ) -> (Vec<RouteGroup>, GroupSave) {
-    let (groups, save) = recompute_and_save_groups(conn, install, match_config, held);
+    let (groups, save) =
+        recompute_and_save_groups_for_detection(conn, install, match_config, held, key);
     if save == GroupSave::Committed && apply_on == ApplyOn::Worker {
         super::super::with_persistent_engine_for(
             install,
@@ -513,7 +526,7 @@ fn settle_on_worker(
     // writes its history row in the transaction that writes its changes; an
     // idle one writes it on its own below.
     let run = DetectionRun {
-        key: super::super::job_runs::RunKey::mint(),
+        key: super::super::job_runs::RunKey::from_stored(progress.run_key.clone()),
         handled: activity_ids.len().try_into().unwrap_or(u32::MAX),
         unreadable: progress.unreadable_ids(),
         started_at: Some(progress.started_at),
@@ -1106,11 +1119,27 @@ impl PersistentEngine {
     /// detection, or the section registry holds a view the saved catalogue
     /// does not show yet.
     pub fn detection_owed(&mut self) -> bool {
-        self.detect_pool_ids()
-            .iter()
+        let pool = self.detect_pool_ids();
+        pool.iter()
             .any(|id| !self.processed_activity_ids.contains(id))
-            || self.evidence_cache_debt() > 0
+            || self.evidence_debt_due(&pool)
             || self.section_identity_owes_apply()
+    }
+
+    /// Whether the cache's debt should start a detect now. A cluster a
+    /// replaced track was taken out of is paid by the detect that folds the
+    /// track again, so while that track is held out of `pool` for its
+    /// elevation the debt waits for it, rather than cutting the ground
+    /// without it first and again once it joins.
+    fn evidence_debt_due(&mut self, pool: &[String]) -> bool {
+        if self.evidence_cache_debt() == 0 {
+            return false;
+        }
+        let pooled: HashSet<&String> = pool.iter().collect();
+        let library = &self.activity_metadata;
+        self.cache_returns_owed
+            .retain(|id| library.contains_key(id) && !pooled.contains(id));
+        self.cache_returns_owed.is_empty()
     }
 
     /// Returns whether the row now holds `cache`.

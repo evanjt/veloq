@@ -21,6 +21,8 @@ interface SectionOverflowMenuProps {
   onOpenInMap?: (() => void) | undefined;
   /** Enters the bounds tool on the map. Absent for a section with no line to edit. */
   onEditBounds?: (() => void) | undefined;
+  /** Keeps the section as it is when detection runs again. Absent once it is kept or pinned. */
+  onKeep?: (() => void) | undefined;
   /** Opens the section's version history. */
   onOpenHistory?: (() => void) | undefined;
   /** How many entries the history holds, named beside its label when above zero. */
@@ -37,7 +39,7 @@ interface SectionOverflowMenuProps {
 
 /**
  * The section page's actions, in the native header's overflow menu: Show on map
- * first, then Open in map, then Edit bounds, then History and Export, then Edit this
+ * first, then Open in map, then Edit bounds, then Keep this section, then History and Export, then Edit this
  * screen, then rematch, then delete (custom) or remove and restore (detected). The
  * destructive row sits last, and delete asks for confirmation in its handler.
  */
@@ -52,6 +54,7 @@ export function SectionOverflowMenu({
   onShowOnMap,
   onOpenInMap,
   onEditBounds,
+  onKeep,
   onOpenHistory,
   historyCount = 0,
   onOpenExport,
@@ -86,6 +89,15 @@ export function SectionOverflowMenu({
       label: t('sections.editBounds'),
       icon: 'content-cut',
       onPress: onEditBounds,
+    });
+  }
+  if (onKeep) {
+    entries.push({
+      key: 'keep',
+      label: t('sections.keepSection'),
+      icon: 'check-circle-outline',
+      testID: 'section-keep',
+      onPress: onKeep,
     });
   }
   if (onOpenHistory) {

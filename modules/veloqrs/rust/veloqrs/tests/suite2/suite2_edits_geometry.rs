@@ -129,3 +129,53 @@ fn trim_then_reset_reference_keeps_the_section_id_and_its_exclusion_through_a_de
             .expect("reset_section_reference");
     });
 }
+
+/// A reset to automatic hands the line back to detection, not the athlete's
+/// words: the name they typed stays on the section through the reset and a
+/// detect. A red here means a reset silently erases a name.
+#[test]
+fn reset_reference_keeps_the_athletes_name_through_a_detect() {
+    let corpus = corpus();
+    let (mut engine, _dir) = fresh_engine();
+    let cold = ingest_step(&mut engine, "cold", &corpus.through_a());
+    let (id, _) = busiest_section(&cold.snapshot).expect("cold detect produced a section");
+    engine
+        .set_section_name(&id, Some("Quarry climb"))
+        .expect("set_section_name");
+
+    engine
+        .reset_section_reference(&id)
+        .expect("reset_section_reference");
+    assert_eq!(
+        engine.get_section(&id).and_then(|s| s.name),
+        Some("Quarry climb".to_string()),
+        "the reset erased the name"
+    );
+
+    ingest_step(&mut engine, "resync", &refs(&corpus.bucket_d_delta));
+    drain(&mut engine, "settle", DEBOUNCE);
+    assert_eq!(
+        engine.get_section(&id).and_then(|s| s.name),
+        Some("Quarry climb".to_string()),
+        "the detect erased the name"
+    );
+}
+
+/// A section the athlete enabled again stays enabled once a re-detection has
+/// run for `DEFAULT_K` further rides, rather than being hidden again.
+#[test]
+fn enabled_section_survives_the_detect_debounce() {
+    let corpus = corpus();
+    let (mut engine, _dir) = fresh_engine();
+    let cold = ingest_step(&mut engine, "cold", &corpus.through_a());
+    let (id, _) = busiest_section(&cold.snapshot).expect("cold detect produced a section");
+    engine.disable_section(&id).expect("disable_section");
+    engine.enable_section(&id).expect("enable_section");
+
+    ingest_step(&mut engine, "resync", &refs(&corpus.bucket_d_delta));
+    drain(&mut engine, "settle", DEBOUNCE);
+    assert!(
+        engine.get_sections().iter().any(|s| s.id == id),
+        "section {id} was hidden or replaced after being enabled"
+    );
+}

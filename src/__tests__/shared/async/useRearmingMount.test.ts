@@ -59,4 +59,26 @@ describe('useRearmingMount', () => {
     unmount();
     expect(jest.getTimerCount()).toBe(0);
   });
+
+  it('stays down while held, mounts once released, and mounts at the bound regardless', () => {
+    const { result, rerender } = renderHook(
+      ({ held }: { held: boolean }) => useRearmingMount(500, 2, { held, boundMs: 2000 }),
+      { initialProps: { held: true } }
+    );
+    act(() => {
+      jest.advanceTimersByTime(1900);
+    });
+    expect(result.current.mounted).toBe(false);
+    rerender({ held: false });
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
+    expect(result.current.mounted).toBe(true);
+
+    const bound = renderHook(() => useRearmingMount(500, 2, { held: true, boundMs: 2000 }));
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(bound.result.current.mounted).toBe(true);
+  });
 });

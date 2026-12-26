@@ -8,6 +8,8 @@ const log = debug.create('RestAlert');
 export interface RestAlertPort {
   schedule(id: string, fireAt: number, title: string): Promise<void>;
   cancel(id: string): Promise<void>;
+  /** Removes an alert already shown, which `cancel` does not reach. */
+  dismiss(id: string): Promise<void>;
   /** Shows the alert now, with the sound and vibration of the scheduled one. */
   present(id: string, title: string): Promise<void>;
 }
@@ -28,6 +30,7 @@ interface RestAlert {
 /** Keeps at most one alert pending, and touches the port only when the rest end changes. */
 export function createRestAlert(port: RestAlertPort): RestAlert {
   let pendingFor: number | null = null;
+  let shown = false;
   let pulse: ReturnType<typeof setTimeout> | null = null;
 
   function disarm(): void {
@@ -35,18 +38,30 @@ export function createRestAlert(port: RestAlertPort): RestAlert {
     pulse = null;
   }
 
-  async function cancelPending(): Promise<void> {
+  /** A suspended process may have let the scheduled alert show, and a killed one may leave it. */
+  async function retire(force: boolean): Promise<void> {
     disarm();
-    if (pendingFor === null) return;
+    const wasScheduled = pendingFor !== null;
+    const dismiss = force || wasScheduled || shown;
     pendingFor = null;
+    shown = false;
+    if (wasScheduled) {
+      try {
+        await port.cancel(REST_ALERT_ID);
+      } catch (e) {
+        log.warn('could not cancel the rest alert', e);
+      }
+    }
+    if (!dismiss) return;
     try {
-      await port.cancel(REST_ALERT_ID);
+      await port.dismiss(REST_ALERT_ID);
     } catch (e) {
-      log.warn('could not cancel the rest alert', e);
+      log.warn('could not dismiss the rest alert', e);
     }
   }
 
   async function present(title: string): Promise<void> {
+    shown = true;
     try {
       await port.cancel(REST_ALERT_ID);
       await port.present(REST_ALERT_ID, title);
@@ -58,7 +73,7 @@ export function createRestAlert(port: RestAlertPort): RestAlert {
   return {
     async sync(restEndsAt, now, title) {
       if (restEndsAt === null || restEndsAt <= now) {
-        await cancelPending();
+        await retire(false);
         return;
       }
       if (pendingFor === restEndsAt) return;
@@ -81,7 +96,7 @@ export function createRestAlert(port: RestAlertPort): RestAlert {
         log.warn('could not schedule the rest alert', e);
       }
     },
-    clear: cancelPending,
+    clear: () => retire(true),
   };
 }
 
@@ -99,6 +114,9 @@ export const notificationRestAlertPort: RestAlertPort = {
   },
   async cancel(id) {
     await Notifications.cancelScheduledNotificationAsync(id);
+  },
+  async dismiss(id) {
+    await Notifications.dismissNotificationAsync(id);
   },
   async present(id, title) {
     await Notifications.scheduleNotificationAsync({

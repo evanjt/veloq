@@ -147,7 +147,7 @@ describe('the app notice', () => {
       const tree = (sheet: boolean) => (
         <>
           <NoticeHost />
-          {sheet && <SheetPortalHost>{null}</SheetPortalHost>}
+          {sheet ? <SheetPortalHost>{null}</SheetPortalHost> : null}
         </>
       );
       const view = await render(tree(true));

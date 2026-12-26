@@ -98,6 +98,8 @@ pub struct Pass {
     /// Parts a storage error or an unreachable source left owed, which the
     /// next pass meets again.
     pub failed: u32,
+    /// The athlete cancelled the pass, so what it left is owed again.
+    pub stopped: bool,
 }
 
 impl Pass {
@@ -130,6 +132,7 @@ impl Pass {
         self.redownloaded += other.redownloaded;
         self.lost += other.lost;
         self.failed += other.failed;
+        self.stopped |= other.stopped;
     }
 
     /// The run row: what was rebuilt or restored is changed, what was let go to its source
@@ -138,7 +141,9 @@ impl Pass {
         JobRun {
             job: BackgroundJob::PartRepair,
             finished_at: crate::WholeNumber(finished_at),
-            outcome: if self.failed == 0 {
+            outcome: if self.stopped {
+                RunOutcome::Stopped
+            } else if self.failed == 0 {
                 RunOutcome::Complete
             } else {
                 RunOutcome::Partial
@@ -148,7 +153,9 @@ impl Pass {
             changed: self.from_original + self.from_pack + self.redownloaded,
             retired: 0,
             failed: self.lost + self.failed,
-            ended_because: Some(if self.failed > 0 {
+            ended_because: Some(if self.stopped {
+                FfiRunEnd::Stopped
+            } else if self.failed > 0 {
                 FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
             } else if self.lost > 0 {
                 FfiRunEnd::OutOfReach
@@ -610,7 +617,7 @@ impl Walk {
 
 /// Record the run, when it looked at anything.
 pub(crate) fn finish(conn: &Connection, pass: &Pass, items: &[RunItem], started_at: i64) {
-    if pass.handled > 0 {
+    if pass.handled > 0 || pass.stopped {
         record_job_run_items(
             conn,
             &pass.run(crate::persistence::attempts::now_ms()),
@@ -658,6 +665,23 @@ pub(crate) fn running() -> bool {
     RUNNING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The athlete asked the running pass to stop at its next batch.
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ask the running pass to stop after the batch in hand. Answers whether one
+/// was running; a pass that starts later is not stopped by it.
+pub(crate) fn cancel() -> bool {
+    let running = running();
+    if running {
+        CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    running
+}
+
+fn cancelled() -> bool {
+    CANCEL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The install the app has started its owed work on, `u64::MAX` before it
 /// has. A reader's note starts the pass only on that install, so a library
 /// opened for anything short of the app's own start, a test's or a scratch
@@ -692,6 +716,7 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
     let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
     };
+    CANCEL.store(false, std::sync::atomic::Ordering::SeqCst);
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-repair", move || {
         let _mark = crate::persistence::job_now::begin(
@@ -704,7 +729,7 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
                 crate::persistence::body_check::fill_unchecked(&engine.db, FILL_BATCH)
             })
         {
-            if filled < FILL_BATCH {
+            if filled < FILL_BATCH || cancelled() {
                 break;
             }
             crate::persistence::yield_to_waiters();
@@ -713,6 +738,10 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
             repair_batch(engine, walk.after.as_ref(), BATCH, &Live)
         }) {
             if !walk.next(batch) {
+                break;
+            }
+            if cancelled() {
+                walk.total.stopped = true;
                 break;
             }
             crate::persistence::yield_to_waiters();
@@ -730,7 +759,10 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
         let noted = crate::error::with_reader(|conn| {
             Ok::<_, rusqlite::Error>(part_repairs::has_notes(conn))
         });
-        if matches!(noted, Ok(Ok(true))) && crate::persistence::engine_install() == install {
+        if matches!(noted, Ok(Ok(true)))
+            && !walk.total.stopped
+            && crate::persistence::engine_install() == install
+        {
             spawn_pass();
         }
     });

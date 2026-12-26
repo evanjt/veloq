@@ -725,7 +725,7 @@ impl ActivityManager {
         };
         // The announcement runs on its own thread, which nothing waits for.
         let (stored, _announcing) = store_read_session(source, &session)?;
-        Ok(match stored {
+        let outcome = match stored {
             Stored::Row {
                 key,
                 tracked,
@@ -739,7 +739,10 @@ impl ActivityManager {
             }
             Stored::AlreadyHeld => crate::FfiHealthSessionOutcome::AlreadyHeld,
             Stored::Linked { to } => crate::FfiHealthSessionOutcome::Linked { to },
-        })
+        };
+        crate::persistence::library_sources::PLATFORM_READS
+            .note_outcomes(source, std::slice::from_ref(&outcome));
+        Ok(outcome)
     }
 
     /// Store a page of exercise sessions a health platform handed over, each
@@ -772,7 +775,7 @@ impl ActivityManager {
             run_provisional_worker(move || store_read_page(source, &sessions)).await?
         };
         let mut stored = stored.into_iter();
-        refusals
+        let outcomes: Vec<crate::FfiHealthSessionOutcome> = refusals
             .into_iter()
             .map(|refusal| match refusal {
                 Some(reason) => Ok(refused_session(reason)),
@@ -780,7 +783,9 @@ impl ActivityManager {
                     VeloqError::database("the page stored fewer sessions than it was given")
                 }),
             })
-            .collect()
+            .collect::<Result<_, VeloqError>>()?;
+        crate::persistence::library_sources::PLATFORM_READS.note_outcomes(source, &outcomes);
+        Ok(outcomes)
     }
 
     /// The record ids of the health store's sessions stored within the last two
@@ -813,6 +818,11 @@ impl ActivityManager {
             Ok(removed == Removed::Row)
         })
         .await
+        .inspect(|removed| {
+            if *removed {
+                crate::persistence::library_sources::PLATFORM_READS.note_removed(source, 1);
+            }
+        })
     }
 
     /// Settle the source's held sessions that a full read of `from_unix` to
@@ -839,6 +849,9 @@ impl ActivityManager {
             .map_err(|e| VeloqError::database(e.to_string()))
         })
         .await
+        .inspect(|removed| {
+            crate::persistence::library_sources::PLATFORM_READS.note_removed(source, *removed);
+        })
     }
 
     fn debug_clone(&self, source_id: String, count: u32) -> Result<u32, VeloqError> {

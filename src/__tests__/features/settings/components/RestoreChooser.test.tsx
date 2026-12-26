@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { RestoreChooser } from '@/features/settings/components/RestoreChooser';
+import { webdavBackend } from '@/features/settings/lib/autobackup/backends';
 import { BackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
 import { formatDateTime } from '@/shared/format/format';
 import { initialiseI18n } from '@/i18n';
@@ -215,5 +216,32 @@ describe('restoring from iCloud Drive', () => {
     await waitFor(() => expect(inform).toHaveBeenCalledTimes(1));
     expect(jest.mocked(inform).mock.calls[0][0].message).toMatch(/iCloud/);
     expect(screen.queryByTestId('restore-chooser-icloud-none')).toBeNull();
+  });
+});
+
+/**
+ * Scenario: the athlete types a WebDAV address and password on the sign-in screen, and the server
+ * refuses the password when the backups are listed.
+ *
+ * Expected behaviour: the notice says the password was refused in the athlete's language, not the
+ * transfer's own English line with its status code.
+ */
+describe('listing WebDAV backups on the sign-in screen', () => {
+  it('says the server rejected the password, translated, when the listing is refused', async () => {
+    jest.spyOn(webdavBackend, 'isAvailable').mockResolvedValue(true);
+    jest
+      .spyOn(webdavBackend, 'listBackups')
+      .mockRejectedValue(
+        new BackupTransferError('List backups', 'auth', 'List backups failed (401)', 401)
+      );
+
+    await render(<RestoreChooser />);
+    await fireEvent.press(screen.getByTestId('restore-chooser-webdav'));
+    await fireEvent.press(screen.getByTestId('restore-chooser-list'));
+
+    await waitFor(() => expect(inform).toHaveBeenCalledTimes(1));
+    expect(jest.mocked(inform).mock.calls[0][0].message).toBe(
+      'The server rejected your username or password.'
+    );
   });
 });

@@ -152,11 +152,13 @@ interface RecordingState {
   // measures nothing from the fix before the pause
   _anchorNextFix: boolean;
   // Actions
+  /** `startTime` is when a manual entry began, when it is not the moment of the call. */
   startRecording: (
     type: ActivityType,
     mode: RecordingMode,
     pairedEventId?: number,
-    lineId?: string
+    lineId?: string,
+    startTime?: number
   ) => void;
   /**
    * Follow a planned workout from here. Called once, as the recording starts,
@@ -327,7 +329,7 @@ function idleState() {
 export const useRecordingStore = create<RecordingState>((set, get) => ({
   ...idleState(),
 
-  startRecording: (type, mode, pairedEventId, lineId) => {
+  startRecording: (type, mode, pairedEventId, lineId, startTime) => {
     lastClockLook = null;
     const now = Date.now();
     set({
@@ -336,8 +338,9 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       athleteId: recordingOwnerId(),
       activityType: type,
       mode,
+      // The session keeps the moment of the call, so a manual entry stays one session.
       sessionId: now,
-      startTime: now,
+      startTime: startTime ?? now,
       fixClock: unsetFixClock,
       pairedEventId: pairedEventId ?? null,
       lineId: lineId ?? null,

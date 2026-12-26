@@ -38,7 +38,8 @@ use crate::persistence::codec;
 use crate::persistence::derivation;
 use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
 use crate::persistence::job_runs::{
-    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunKey, RunOutcome,
+    record_keyed_job_run_items,
 };
 use crate::persistence::ride_parts::{self, Part, Stamped};
 use crate::persistence::{Origin, PersistentEngine};
@@ -89,6 +90,87 @@ struct Looked {
     server_series: u32,
 }
 
+/// What names the kept original a decode was made from: its digest, source and
+/// format.
+type Stamp = (Vec<u8>, String, String);
+
+fn stamp_of(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Stamp>> {
+    conn.prepare_cached("SELECT sha256, source, format FROM ride_originals WHERE activity_id = ?1")?
+        .query_row([key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()
+}
+
+/// Originals decoded on a reader before the library lock is taken, each with
+/// the stamp of the row it came from.
+#[derive(Default)]
+pub(crate) struct Ahead(std::collections::HashMap<String, (Stamp, Prepared)>);
+
+#[cfg(test)]
+thread_local! {
+    /// Decodes made at the write, where the lock is held.
+    pub(crate) static DECODED_AT_WRITE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+impl Ahead {
+    /// The decode made ahead when the original is the one it came from, else
+    /// a decode now.
+    fn take_or_decode(
+        &mut self,
+        conn: &rusqlite::Connection,
+        key: &str,
+    ) -> rusqlite::Result<Option<Prepared>> {
+        if let Some((stamp, prepared)) = self.0.remove(key)
+            && stamp_of(conn, key)?.as_ref() == Some(&stamp)
+        {
+            return Ok(Some(prepared));
+        }
+        #[cfg(test)]
+        DECODED_AT_WRITE.with(|n| n.set(n.get() + 1));
+        super::prepared_original(conn, key)
+    }
+}
+
+/// Whether the walk of `key` will decode its kept original.
+fn decodes(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<bool> {
+    let owed = owed_parts(conn, key)?;
+    if !has_original(conn, key)? {
+        return Ok(false);
+    }
+    if parts_from_original(conn, key)? {
+        let source = Origin::from(super::source_of(conn, key));
+        return Ok([Part::Track, Part::Series, Part::Laps]
+            .into_iter()
+            .any(|part| owes(&owed, part, source)));
+    }
+    if !owes(&owed, Part::Series, Origin::INTERVALS) {
+        return Ok(false);
+    }
+    let mut kinds =
+        conn.prepare_cached("SELECT data FROM activity_streams WHERE activity_id = ?1")?;
+    let mut rows = kinds.query_map([key], |r| r.get::<_, Vec<u8>>(0))?;
+    rows.try_fold(false, |any, blob| {
+        Ok(any || !codec::series_blob_is_exact(&blob?))
+    })
+}
+
+/// Decode, on `conn`, the kept originals of `keys` that the walk will decode.
+/// An original that does not decode is left to the walk, which notes it.
+pub(crate) fn decode_ahead(conn: &rusqlite::Connection, keys: &[String]) -> Ahead {
+    let mut ahead = Ahead::default();
+    for key in keys {
+        let Ok(true) = decodes(conn, key) else {
+            continue;
+        };
+        let Ok(Some(stamp)) = stamp_of(conn, key) else {
+            continue;
+        };
+        if let Ok(Some(prepared)) = super::prepared_original(conn, key) {
+            ahead.0.insert(key.clone(), (stamp, prepared));
+        }
+    }
+    ahead
+}
+
 /// The parts of `key` below their current version.
 fn owed_parts(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Vec<Stamped>> {
     Ok(ride_parts::origins_of(conn, key)?
@@ -121,19 +203,26 @@ fn rederive_ride(
     engine: &mut PersistentEngine,
     key: &str,
     decoded: &mut u32,
+    ahead: &mut Ahead,
+    run_key: &RunKey,
 ) -> rusqlite::Result<Looked> {
     let owed = owed_parts(&engine.db, key)?;
     let mut looked = Looked::default();
     if parts_from_original(&engine.db, key)? && has_original(&engine.db, key)? {
         let source = Origin::from(super::source_of(&engine.db, key));
-        if [Part::Track, Part::Series, Part::Laps]
-            .into_iter()
-            .any(|part| owes(&owed, part, source))
+        let zones_owed = owes(&owed, Part::Zones, Origin::Veloq);
+        if zones_owed
+            || [Part::Track, Part::Series, Part::Laps]
+                .into_iter()
+                .any(|part| owes(&owed, part, source))
         {
             *decoded += 1;
-            if let Some(prepared) = super::prepared_original(&engine.db, key)? {
+            if let Some(prepared) = ahead.take_or_decode(&engine.db, key)? {
                 looked.wrote |= from_original(engine, key, &prepared, source, &owed)?;
-                looked.wrote |= remeasure(engine, key, &prepared)?;
+                looked.wrote |= remeasure(engine, key, &prepared, run_key)?;
+                if zones_owed {
+                    keep_thresholds(engine, key, &prepared);
+                }
             }
         }
     }
@@ -144,12 +233,41 @@ fn rederive_ride(
         if served_series(engine, key)? {
             looked.wrote = true;
         } else if has_original(&engine.db, key)? && !parts_from_original(&engine.db, key)? {
-            let wrote = served_from_file(engine, key, decoded, &mut looked)?;
+            let wrote = served_from_file(engine, key, decoded, &mut looked, ahead)?;
             looked.wrote |= wrote;
         }
     }
     looked.settle = looked.wrote || owes(&owed, Part::Zones, Origin::Veloq);
     Ok(looked)
+}
+
+/// Keep the thresholds the original states for its own day, as its first
+/// import did, so a library pulled in an order that dropped some of them reads
+/// each past ride against the figure its file gave. The settle that follows
+/// bins the zones against them.
+fn keep_thresholds(engine: &PersistentEngine, key: &str, prepared: &Prepared) {
+    use crate::persistence::fitness::sport_settings::{file_figure_source, record_file_thresholds};
+    let Some(found) = &prepared.thresholds else {
+        return;
+    };
+    let holder = super::source_of(&engine.db, key);
+    if holder.is_health_store() {
+        return;
+    }
+    // A removed source's figures were forgotten on purpose.
+    let figures = file_figure_source(holder);
+    if crate::persistence::library_sources::is_removed(&engine.db, figures).unwrap_or(false) {
+        return;
+    }
+    if let Err(e) = record_file_thresholds(
+        &engine.db,
+        holder,
+        &prepared.sport,
+        prepared.start_wall,
+        found,
+    ) {
+        log::warn!("veloqrs: [rederive] thresholds of {key} not kept: {e}");
+    }
 }
 
 /// Write the parts the original's `source` gave from the decoded original.
@@ -195,14 +313,20 @@ const MEASURED_FORMATS: [&str; 3] = ["gpx", "tcx", "health"];
 /// it.
 const MEASURED_KEYS: [&str; 3] = ["moving_time", "average_speed", "total_elevation_gain"];
 
-/// Give a ride read from a format with no timer the moving time and average
-/// speed the current decoder measures from its original, or none when the
-/// samples hold nothing to measure from. A body intervals.icu served is not
-/// written. False when nothing changed.
+/// The formats whose distance the decoder measures from the file's points.
+/// A file that gives none leaves the stored one, which an index may have
+/// given.
+const DISTANCE_FORMATS: [&str; 2] = ["gpx", "tcx"];
+
+/// Give a ride read from a format with no timer the moving time, average
+/// speed and distance the current decoder measures from its original, or none
+/// when the samples hold nothing to measure from. A body intervals.icu served
+/// is not written. False when nothing changed.
 fn remeasure(
     engine: &mut PersistentEngine,
     key: &str,
     prepared: &Prepared,
+    run_key: &RunKey,
 ) -> rusqlite::Result<bool> {
     if !MEASURED_FORMATS.contains(&prepared.format) {
         return Ok(false);
@@ -216,7 +340,11 @@ fn remeasure(
     let Ok(serde_json::Value::Object(measured)) = serde_json::from_str(&prepared.body.raw) else {
         return Ok(false);
     };
-    engine.rewrite_measured_figures(key, &measured, &MEASURED_KEYS)
+    let mut keys = MEASURED_KEYS.to_vec();
+    if DISTANCE_FORMATS.contains(&prepared.format) && measured.contains_key("distance") {
+        keys.push("distance");
+    }
+    engine.rewrite_measured_figures(key, &measured, &keys, run_key)
 }
 
 /// Name in the body's `stream_types` every kind of `streams` it does not name
@@ -394,6 +522,7 @@ fn served_from_file(
     key: &str,
     decoded: &mut u32,
     looked: &mut Looked,
+    ahead: &mut Ahead,
 ) -> rusqlite::Result<bool> {
     let rounded: Vec<(String, Vec<u8>)> = engine
         .db
@@ -407,7 +536,7 @@ fn served_from_file(
         return Ok(false);
     }
     *decoded += 1;
-    let Some(prepared) = super::prepared_original(&engine.db, key)? else {
+    let Some(prepared) = ahead.take_or_decode(&engine.db, key)? else {
         return Ok(false);
     };
     // A ride whose track a file supplied earlier keeps that mark.
@@ -467,17 +596,40 @@ fn served_from_file(
     Ok(wrote)
 }
 
-/// Look at the next batch of rides after `after`.
-pub(crate) fn rederive_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -> Batch {
-    let mut out = Batch::default();
-    let keys = ride_parts::below_current(&engine.db, after, limit).unwrap_or_else(|e| {
+/// The next batch of rides after `after`.
+pub(crate) fn batch_keys(conn: &rusqlite::Connection, after: &str, limit: usize) -> Vec<String> {
+    ride_parts::below_current(conn, after, limit).unwrap_or_else(|e| {
         log::warn!("veloqrs: [rederive] the rides were not listed: {e}");
         Vec::new()
-    });
+    })
+}
+
+/// Look at the next batch of rides after `after`.
+#[cfg(test)]
+pub(crate) fn rederive_batch(
+    engine: &mut PersistentEngine,
+    after: &str,
+    limit: usize,
+    run_key: &RunKey,
+) -> Batch {
+    let keys = batch_keys(&engine.db, after, limit);
+    let ahead = decode_ahead(&engine.db, &keys);
+    rederive_keys(engine, keys, ahead, run_key)
+}
+
+/// Write what is owed to `keys`, from the originals decoded `ahead`. The
+/// figures it re-measures name `run_key`.
+pub(crate) fn rederive_keys(
+    engine: &mut PersistentEngine,
+    keys: Vec<String>,
+    mut ahead: Ahead,
+    run_key: &RunKey,
+) -> Batch {
+    let mut out = Batch::default();
     let mut settle = Vec::new();
     for key in keys {
         out.last = Some(key.clone());
-        match rederive_ride(engine, &key, &mut out.decoded) {
+        match rederive_ride(engine, &key, &mut out.decoded, &mut ahead, run_key) {
             Ok(looked) => {
                 out.counts_differ += u32::from(looked.counts_differ);
                 out.server_series += looked.server_series;
@@ -513,8 +665,9 @@ pub(crate) fn rederive_batch(engine: &mut PersistentEngine, after: &str, limit: 
 pub(crate) fn rederive_all(engine: &mut PersistentEngine, limit: usize) -> Batch {
     let mut total = Batch::default();
     let mut after = String::new();
+    let run_key = RunKey::mint();
     loop {
-        let batch = rederive_batch(engine, &after, limit);
+        let batch = rederive_batch(engine, &after, limit, &run_key);
         let Some(last) = batch.last.clone() else {
             break;
         };
@@ -643,6 +796,8 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     };
     TOTAL.store(u32::try_from(owed).unwrap_or(u32::MAX), Ordering::SeqCst);
     let install = crate::persistence::engine_install();
+    // Minted now, so every figure the pass writes names the run it records.
+    let run_key = RunKey::mint();
     crate::threads::spawn_named("veloq-rederive", move || {
         let _slot = slot;
         let _mark = crate::persistence::job_now::begin(
@@ -657,8 +812,18 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
                 paused = true;
                 break;
             }
+            // Decode on a reader; the lock only rechecks each original and writes.
+            let keys = match crate::error::with_reader(|conn| {
+                let keys = batch_keys(conn, &after, BATCH);
+                let ahead = decode_ahead(conn, &keys);
+                (keys, ahead)
+            }) {
+                Ok(read) => read,
+                Err(_) => break,
+            };
+            let (keys, ahead) = keys;
             let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
-                rederive_batch(engine, &after, BATCH)
+                rederive_keys(engine, keys, ahead, &run_key)
             }) else {
                 break;
             };
@@ -679,6 +844,7 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
         crate::persistence::with_persistent_engine_for(install, |engine| {
             record_run(
                 &engine.db,
+                &run_key,
                 paused,
                 &total.changed,
                 &total.left,
@@ -698,6 +864,7 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
 /// paused, with each activity it named.
 pub(crate) fn record_run(
     conn: &rusqlite::Connection,
+    key: &RunKey,
     paused: bool,
     changed: &[String],
     left: &[String],
@@ -720,7 +887,7 @@ pub(crate) fn record_run(
         .collect();
     let count = |keys: &[String]| u32::try_from(keys.len()).unwrap_or(u32::MAX);
     let (changed, left, failed) = (count(changed), count(left), count(failed));
-    record_job_run_items(
+    record_keyed_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::PartRederive,
@@ -751,6 +918,7 @@ pub(crate) fn record_run(
             left: Some(failed),
         },
         Some(started_at),
+        key,
         &items,
     );
 }

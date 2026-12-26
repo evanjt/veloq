@@ -15,6 +15,9 @@ function fakePort() {
       calls.push(`cancel ${id}`);
       scheduled.delete(id);
     },
+    dismiss: async (id) => {
+      calls.push(`dismiss ${id}`);
+    },
     present: async (id, title) => {
       calls.push(`present ${id} ${title}`);
     },
@@ -83,6 +86,7 @@ describe('rest alert', () => {
         throw new Error('denied');
       },
       cancel: async () => undefined,
+      dismiss: async () => undefined,
       present: async () => undefined,
     });
     await expect(alert.sync(100_000, 1_000, 'Next')).resolves.toBeUndefined();
@@ -128,6 +132,17 @@ describe('rest alert', () => {
       await jest.advanceTimersByTimeAsync(60_000);
       expect(calls).toContain('present strength-rest-end Second');
       expect(calls.filter((c) => c.startsWith('present'))).toHaveLength(1);
+    });
+
+    it('dismisses the alert shown at the rest end when the lift is cleared', async () => {
+      const { port, calls } = fakePort();
+      const alert = createRestAlert(port);
+      const now = Date.now();
+      await alert.sync(now + 5_000, now, 'Next');
+      await jest.advanceTimersByTimeAsync(6_000);
+      calls.length = 0;
+      await alert.clear();
+      expect(calls).toContain('dismiss strength-rest-end');
     });
 
     it('presents once, and a later clear cancels nothing', async () => {

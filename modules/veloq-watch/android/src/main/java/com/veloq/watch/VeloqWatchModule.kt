@@ -115,6 +115,10 @@ class VeloqWatchModule : Module() {
 
     Function("releaseSync") { WatchLink.release(LinkHold.SYNC) }
 
+    // Asks for the section sync that runs with Veloq closed, after a detection run or an edit and
+    // when Veloq comes to the front.
+    Function("askBackgroundSync") { BackgroundWatchSync.ask(context) }
+
     // A section batch, in the sync lane: behind every lift message and never while a lift holds
     // the link.
     AsyncFunction("sendSync") { message: Map<String, Any?>, promise: Promise ->

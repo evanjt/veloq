@@ -5,6 +5,7 @@
 
 /** A library that has taken no backup, as `status.backup` answers it. */
 export const NEVER_BACKUP = {
+  exportTrim: { around: 'ends', radiusM: 250, chosen: false },
   homeLat: null,
   homeLng: null,
   radiusM: null,

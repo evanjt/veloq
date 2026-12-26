@@ -7,6 +7,7 @@ pub(super) fn lap_record(age_days: i64, time: f64) -> crate::SectionPerformanceR
         activity_name: String::new(),
         activity_date: crate::WholeNumber(date),
         laps: vec![crate::SectionLap {
+            pace_text: None,
             id: format!("lap{age_days}"),
             activity_id: format!("act{age_days}"),
             time,
@@ -471,7 +472,7 @@ struct PlacesExpect {
 /// is not uploaded and says so on the row. The Garmin route is never called
 /// "in Garmin" and offers to connect it. The lift is two linked sources and
 /// names no heart rate source. The import is read and not uploaded with no
-/// alarm. The departed copy is no longer there from the day it was noticed,
+/// alarm, and its kept file can be uploaded. The departed copy is no longer there from the day it was noticed,
 /// and the other account's claims nothing about now.
 #[test]
 fn every_activity_lists_each_place_and_what_it_can_claim() {
@@ -563,7 +564,7 @@ fn every_activity_lists_each_place_and_what_it_can_claim() {
                 ],
                 recorded_here: false,
                 linked: 1,
-                can_upload: false,
+                can_upload: true,
                 can_connect: false,
             },
         ),
@@ -714,6 +715,100 @@ fn every_activity_lists_each_place_and_what_it_can_claim() {
     let lift = super::places::activity_places(&engine.db, "l3").unwrap();
     assert_eq!(lift.here.gave, ["strength"]);
     assert_eq!(lift.places[0].gave, ["laps"]);
+}
+
+/// Scenario: an activity held by a file lost its intervals.icu copy, and
+/// intervals.icu sent a new moving time twice on one day and a quiet row.
+///
+/// Expected behaviour: the places read lists the departure and the figure
+/// change, newest first, a day's repeats of one figure folded into the
+/// first value and the last, and a quiet row left out. An activity with no
+/// rows reads an empty list.
+#[test]
+fn the_places_read_lists_what_changed_folded_by_day_and_leaves_quiet_rows_out() {
+    use crate::persistence::activity::history::{Change, note_left_source, write_on};
+    let (_dir, engine) = days_engine();
+    let figure = |before: &str, after: &str, at: &str| {
+        write_on(
+            &engine.db,
+            None,
+            &Change {
+                activity_id: "c1".into(),
+                event: "figure_changed".into(),
+                field: Some("moving_time".into()),
+                before_value: Some(before.into()),
+                after_value: Some(after.into()),
+                source: Some("intervals".into()),
+                actor: Some("sync".into()),
+                details: Some(serde_json::json!({"cause": "source_sent", "unit": "s"})),
+                ..Change::default()
+            },
+        )
+        .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE activity_history SET at = ?1 WHERE id = last_insert_rowid()",
+                [at],
+            )
+            .unwrap();
+    };
+    figure("2520", "2400", "2026-04-20 08:00:00");
+    figure("2400", "2280", "2026-04-20 17:30:00");
+    write_on(
+        &engine.db,
+        None,
+        &Change {
+            activity_id: "c1".into(),
+            event: "returned".into(),
+            quiet: true,
+            ..Change::default()
+        },
+    )
+    .unwrap();
+    note_left_source(&engine.db, "c1", "intervals", "section_drawn_from").unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activity_history SET at = '2026-05-03 09:00:00' WHERE event IN ('left_source', 'returned')",
+            [],
+        )
+        .unwrap();
+
+    let read = super::places::activity_places(&engine.db, "c1").unwrap();
+    let rows: Vec<_> = read
+        .changes
+        .iter()
+        .map(|c| {
+            (
+                c.event.as_str(),
+                c.field.as_deref(),
+                c.before.as_deref(),
+                c.after.as_deref(),
+                c.cause.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("left_source", None, None, None, Some("section_drawn_from")),
+            (
+                "figure_changed",
+                Some("moving_time"),
+                Some("2520"),
+                Some("2280"),
+                Some("source_sent")
+            ),
+        ]
+    );
+    assert!(read.changes[0].day > read.changes[1].day);
+    assert!(
+        super::places::activity_places(&engine.db, "none")
+            .unwrap()
+            .changes
+            .is_empty()
+    );
 }
 
 use super::*;
@@ -1277,6 +1372,35 @@ fn test_insights_recent_section_record_reaches_the_screen() {
     assert_eq!(bundle.recent_prs[0].percentile_faster, None);
     assert_eq!(bundle.recent_prs[0].previous_best_time, Some(200.0));
     assert_eq!(bundle.recent_prs[0].delta_seconds, Some(20.0));
+}
+
+/// Scenario: a library with a recent section record, read with route matching on
+/// and then off.
+/// Expected behaviour: on, the record is a card the list shows; off, the engine
+/// ranks no section or route card at all, so none takes a slot the app has no
+/// rows to word it from.
+#[test]
+fn test_insights_rank_no_section_card_with_route_matching_off() {
+    let _serial = crate::test_globals::serial_global_state();
+    crate::persistence::read_cache::clear();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let path = dir.path().join("route_matching_off.db");
+    let engine = engine_with_a_recent_section_record(path.to_str().unwrap());
+    let mut params = coverage_params();
+    let on = pooled_insights_data(&engine, &params);
+    assert!(on.candidates.iter().any(|c| c.category == "section_pr"));
+
+    params.include_sections = false;
+    crate::persistence::read_cache::clear();
+    let off = pooled_insights_data(&engine, &params);
+    let section_card = |c: &crate::FfiInsightCandidate| {
+        matches!(
+            c.category.as_str(),
+            "section_pr" | "section_trend" | "section_changed" | "efficiency_trend" | "route"
+        )
+    };
+    assert!(!off.candidates.iter().any(section_card));
+    assert!(!off.dropped.iter().any(|d| section_card(&d.candidate)));
 }
 
 /// Scenario: a section whose every lap in the record's direction was projected
@@ -4736,4 +4860,20 @@ fn route_history_pages_over_equal_times_drop_and_repeat_nothing() {
         Some("2026-01-01 00:00:00")
     );
     assert_eq!(pooled::route_detail_data(conn, "r_1").history_count, 7);
+}
+
+/// Scenario: the app was closed while a census removed activities, so the
+/// pictures and saved cameras kept for them were never told.
+///
+/// Expected behaviour: launch, given the ids those stores hold, answers the ones
+/// no stored activity has, and only those.
+#[test]
+fn launch_names_the_held_ids_no_stored_activity_has() {
+    let (_dir, mut engine) = days_engine();
+    hold_intervals_icu_ride(&engine.db);
+    let held: Vec<String> = ["i1", "gone", "also-gone"].map(String::from).to_vec();
+    let stats = engine.launch_data(None, &held).unwrap();
+    assert_eq!(stats.unstored_candidate_ids, vec!["gone", "also-gone"]);
+    let none = engine.launch_data(None, &[]).unwrap();
+    assert!(none.unstored_candidate_ids.is_empty());
 }

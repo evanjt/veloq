@@ -1,3 +1,4 @@
+use super::file_figures::{FILE_FIGURES_KEY, carry_file_figures};
 use super::*;
 use crate::fit::synthetic::{indoor_ride, outdoor_ride};
 use crate::persistence::origin::{ActivityOrigin, origin_of};
@@ -2339,6 +2340,66 @@ fn a_listing_corrects_a_row_stored_as_other_to_the_sport_it_names() {
     assert_eq!(metrics.sport_type, "HighIntensityIntervalTraining");
     assert_eq!(body_of_row(&engine, &race_key)["type"], "Other");
     assert_eq!(follow_listed_into(&mut engine, &[&circuit]), 0, "settled");
+}
+
+/// Scenario: Garmin rows stored as Other hold the type key Garmin gave, and no
+/// listing carries them again. One is a multisport race and one has the
+/// athlete's own sport over it.
+///
+/// Expected behaviour: the repair types the plain row as its key names, with
+/// its metrics, leaves the race Other and the athlete's sport over the other,
+/// and a second run changes nothing.
+#[test]
+fn the_repair_types_stored_other_rows_without_a_listing() {
+    let (_dir, mut engine) = engine();
+    let plain = garmin_source_key(GARMIN_ID);
+    let race = garmin_source_key(GARMIN_ID + 1);
+    let edited = garmin_source_key(GARMIN_ID + 2);
+    for (offset, day) in [(0, 14), (1, 15), (2, 16)] {
+        let mut listed = typed(GARMIN_ID + offset, "Circuit", "hiit");
+        listed.start_time_local = Some(format!("2026-03-{day} 18:30:00"));
+        listed.start_time_gmt = Some(format!("2026-03-{day} 17:30:00"));
+        ingest_typed_into(&mut engine, &listed).unwrap();
+    }
+    for id in [&plain, &race, &edited] {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_bodies SET raw = json_set(raw, '$.type', 'Other')
+                 WHERE activity_id = ?1",
+                [id.as_str()],
+            )
+            .unwrap();
+        crate::persistence::body_check::stamp(&engine.db, id).unwrap();
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE ride_identity SET multisport = 1 WHERE activity_id = ?1",
+            [race.as_str()],
+        )
+        .unwrap();
+    engine
+        .set_activity_edit(
+            &edited,
+            &crate::persistence::activity_edits::ActivityEdit {
+                sport: Some("Ride".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(engine.repair_other_garmin_rows().unwrap(), 2);
+
+    assert_eq!(
+        body_of_row(&engine, &plain)["type"],
+        "HighIntensityIntervalTraining"
+    );
+    let metrics = crate::persistence::activities::pooled::metrics_of(&engine.db, &plain).unwrap();
+    assert_eq!(metrics.sport_type, "HighIntensityIntervalTraining");
+    assert_eq!(body_of_row(&engine, &race)["type"], "Other");
+    assert_eq!(body_of_row(&engine, &edited)["type"], "Ride");
+    assert_eq!(engine.repair_other_garmin_rows().unwrap(), 0, "settled");
 }
 
 /// Scenario: a row stored as Other is corrected from its Garmin list, and the

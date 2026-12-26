@@ -12,12 +12,24 @@ claims:
     proof: src/features/auth/hooks/useApiKeyLogin.ts
   - says: Push notifications are available with an OAuth sign-in and not with an API key.
     proof: src/shared/app/source/index.ts#remotePush
-  - says: A signed-in intervals.icu source shows a button to use an API key instead, or OAuth instead, from its own page.
+  - says: A signed-in intervals.icu source shows a button to use an API key, or to sign in with intervals.icu instead, from its own page.
     proof: src/features/settings/components/SourcesList.tsx#useIntervalsKeySwitch
   - says: Fitness, fatigue, form and eFTP come from intervals.icu alone and stay blank without it.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
   - says: Removing an OAuth intervals.icu source also ends Veloq's access at intervals.icu, for every phone using the account.
     proof: src/features/settings/components/SourcesList.tsx#endRemoteAccess
+  - says: The temperature, feels-like and wind on an activity are the weather intervals.icu holds for it, and its activity streams carry them.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/endpoints.rs#DEFAULT_STREAM_TYPES
+  - says: intervals.icu sends them with the activity, and the activity list says whether it holds weather for each one.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/wire.rs#ACTIVITY_FIELDS
+  - says: Veloq asks no weather service and sends no position or time to get any.
+    proof: modules/veloqrs/rust/veloqrs/src/net/intervals/mod.rs#BASE_URL
+  - says: An activity intervals.icu holds no weather for shows none, and a temperature from the device's sensor names the device.
+    proof: src/features/activity/components/stats/useActivityStats.ts#fromWeather
+  - says: The Conditions card's context reads Weather from intervals.icu when the temperature is intervals.icu's.
+    proof: src/features/activity/components/stats/useActivityStats.ts#conditionParts
+  - says: The background jobs page says the sync and the downloads bring the weather intervals.icu holds for each activity.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#Source
 ---
 
 intervals.icu is the source with the most in it. Veloq has no account of its own and no server that holds your training: the sign-in connects the library on your phone to your intervals.icu account, and the activities are copied down to the phone.
@@ -25,6 +37,14 @@ intervals.icu is the source with the most in it. Veloq has no account of its own
 ## What it brings
 
 Activities, wellness, fitness and form, the training calendar, and your profile and zones. Fitness, fatigue, form and eFTP are figures intervals.icu works out, so they stay blank without it. New activities arrive when intervals.icu pushes them, which needs the OAuth sign-in.
+
+## Weather
+
+The temperature, feels-like and wind on an activity are the weather intervals.icu holds for it. intervals.icu sends them with the activity, and Veloq copies them down with the rest. Veloq asks no weather service and sends no position or time to get any. An activity intervals.icu holds no weather for shows none.
+
+On an activity, the Conditions card reads **{{label activity.stats.weatherFromIntervals}}** when the temperature is intervals.icu's. A temperature marked as your device's is the recording's own sensor, and the card names it that way.
+
+The background jobs page gives the same answer for the sync and the downloads: **{{label backgroundJobs.page.source.weather}}**. See [background jobs](../data/background-jobs/).
 
 ## Two ways to sign in
 

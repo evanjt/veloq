@@ -10,6 +10,7 @@ import {
   type FfiPlanStep,
   type FfiStrengthStartGroup,
   type FfiStrengthStartData,
+  type FfiStrengthUntickedLift,
 } from 'veloqrs';
 
 import { useAthlete, useTheme } from '@/shared/app';
@@ -17,6 +18,7 @@ import { pickStrengthImport } from '@/shared/app/openStrengthImport';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { StrengthCardBodies } from '@/features/strength';
 import { BODY_BOX } from '@/features/strength/light';
+import { formatClockAt } from '@/shared/format/format';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { shareFile, shareFileBytes } from '@/shared/native/shareFile';
 import { Button } from '@/shared/ui/Button';
@@ -33,6 +35,7 @@ import { informShareFailed } from '@/shared/ui/shareFailure';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { useLargeText } from '@/shared/ui/useLargeText';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
+import type { ManualPrefill } from './ManualEntryForm';
 import { colors, darkColors, iconSize, sizes, spacing, typography } from '@/theme';
 
 /** The front and back figures share one square thumbnail, so a row is 72 dp with its padding. */
@@ -44,6 +47,8 @@ interface StrengthStartProps {
   refused: boolean;
   /** Opens the form that logs a past session without recording it. */
   onLogPast?: () => void;
+  /** Opens that form for a lift that ended with no set ticked, prefilled with its length. */
+  onLogUnticked?: (prefill: ManualPrefill) => void;
   /** Today's planned workout for this recording, when it has lines to start from. */
   plan?: { name: string; lines: FfiPlanStep[]; start: (lines: FfiPlanStep[]) => unknown } | null;
   /** The engine's read of the library to draw first, in place of reading it on mount. */
@@ -219,9 +224,10 @@ export function StrengthStart({
   refused,
   plan,
   onLogPast,
+  onLogUnticked,
   data: initial,
 }: StrengthStartProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const bottomClearance = useBottomClearance();
@@ -237,6 +243,19 @@ export function StrengthStart({
       if (result?.kind === 'selected') setData(readStart());
     } catch {
       showNotice({ message: t('strengthImport.failed'), duration: NOTICE_LONG_MS });
+    }
+  };
+
+  // The engine removes the row, so the screen never holds a lift it has let go of.
+  const clearUnticked = (lift: FfiStrengthUntickedLift, log: boolean) => {
+    strength.discardUntickedStrengthLift(lift.id);
+    setData(readStart());
+    if (log) {
+      onLogUnticked?.({
+        name: t('strength.recorder.reviewName'),
+        durationMinutes: String(Math.max(1, Math.round((lift.endedAt - lift.startedAt) / 60))),
+        notes: '',
+      });
     }
   };
 
@@ -263,6 +282,41 @@ export function StrengthStart({
         label={t('strength.recorder.startEmpty')}
         onPress={() => start({ kind: 'Blank' })}
       />
+      {data.unticked.length > 0 ? (
+        <Card variant="flat" padding="none">
+          <RowGroup>
+            {data.unticked.map((lift, index) => (
+              <Row key={lift.id} testID={`strength-start-unticked-${index}`}>
+                <View style={styles.cardText}>
+                  <Text style={[styles.names, { color: palette.textPrimary }]}>
+                    {t('strength.recorder.untickedLift', {
+                      time: formatClockAt(new Date(lift.startedAt * 1000), i18n.language),
+                    })}
+                  </Text>
+                  <View style={styles.untickedActions}>
+                    {onLogUnticked ? (
+                      <Button
+                        testID={`strength-start-unticked-log-${index}`}
+                        size="sm"
+                        variant="secondary"
+                        label={t('strength.recorder.untickedLog')}
+                        onPress={() => clearUnticked(lift, true)}
+                      />
+                    ) : null}
+                    <Button
+                      testID={`strength-start-unticked-discard-${index}`}
+                      size="sm"
+                      variant="ghost"
+                      label={t('strength.recorder.untickedDiscard')}
+                      onPress={() => clearUnticked(lift, false)}
+                    />
+                  </View>
+                </View>
+              </Row>
+            ))}
+          </RowGroup>
+        </Card>
+      ) : null}
       {refused ? (
         <Text style={[styles.caption, { color: palette.textSecondary }]}>
           {t('strength.recorder.refused')}
@@ -404,6 +458,7 @@ const styles = StyleSheet.create({
   // Past the dense text size the heading takes the row, so its words stay whole and the links wrap below.
   previousTitleFull: { flexBasis: '100%', marginTop: 0, marginBottom: 0 },
   cardText: { flex: 1, gap: spacing.xs },
+  untickedActions: { flexDirection: 'row', gap: spacing.sm },
   names: { ...typography.bodyCompactBold },
   caption: { ...typography.caption },
 });

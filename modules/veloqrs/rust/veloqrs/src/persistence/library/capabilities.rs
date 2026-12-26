@@ -169,7 +169,7 @@ pub const fn declared(kind: FfiSourceKind) -> Declaration {
             pull: Pull::Engine,
         },
         FfiSourceKind::Files => Declaration {
-            supplies: &[K::Activities, K::Streams, K::Originals],
+            supplies: &[K::Activities, K::Streams, K::Originals, K::Wellness],
             refills_cleared_ride: false,
             pull: Pull::None,
         },

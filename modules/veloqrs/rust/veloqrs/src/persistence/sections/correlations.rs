@@ -364,6 +364,7 @@ mod tests {
 
     fn lap(id: &str, pace: f64, direction: &str, coverage: Option<f64>) -> SectionLap {
         SectionLap {
+            pace_text: None,
             id: id.into(),
             activity_id: String::new(),
             time: 800.0 / pace,

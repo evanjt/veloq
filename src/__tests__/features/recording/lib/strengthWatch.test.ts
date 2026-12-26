@@ -8,8 +8,11 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { strength } from 'veloqrs';
 
 import {
+  dismissLiftOffer,
   endStrengthWatch,
   followStrengthWatch,
+  getLiftOffer,
+  holdLiftOffer,
   getStrengthWatchView,
   holdWatchLink,
   onStrengthWatchOutcome,
@@ -24,6 +27,7 @@ import {
   sendToWatch,
   startWatchLink,
   stopWatchLink,
+  watchStateDetail,
 } from '@/shared/native/garminWatch';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides({}));
@@ -335,5 +339,58 @@ describe('the lift screen install', () => {
     const last = () => (strength.watchStatus as jest.Mock).mock.calls.at(-1)?.[0];
     expect(last().liftFieldInstalled).toBe(true);
     expect(getStrengthWatchView().fields?.unknown).toEqual([LIFT_FIELD_APP_ID]);
+  });
+});
+
+describe('the lift screen opening on the watch with no lift live', () => {
+  const connect = () => {
+    (strength.getLiveStrengthSession as jest.Mock).mockReset();
+    (strength.watchMessage as jest.Mock).mockReset();
+    (watchStateDetail as jest.Mock).mockReturnValue({ reason: null, knownWatches: ['Fenix 7'] });
+    (holdWatchPage as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    const release = holdLiftOffer();
+    const hear: (message: Record<string, unknown>) => void = (
+      addWatchMessageListener as jest.Mock
+    ).mock.calls.at(-1)?.[0];
+    return { release, hear };
+  };
+
+  afterEach(() => {
+    (watchStateDetail as jest.Mock).mockReturnValue({ reason: null, knownWatches: [] });
+    (strength.getLiveStrengthSession as jest.Mock).mockReturnValue(null);
+  });
+
+  it('offers once for a lift hello, not for a run hello, and can be put away', () => {
+    const { release, hear } = connect();
+    hear({ k: 'hello', v: 1, field: 'run' });
+    expect(getLiftOffer()).toBe(false);
+
+    hear({ k: 'hello', v: 1, app: '1.1.1' });
+    expect(getLiftOffer()).toBe(true);
+    dismissLiftOffer();
+    expect(getLiftOffer()).toBe(false);
+    hear({ k: 'hello', v: 1, app: '1.1.1' });
+    expect(getLiftOffer()).toBe(false);
+    release();
+  });
+
+  it('does not offer while a lift is live', () => {
+    const { release, hear } = connect();
+    (strength.getLiveStrengthSession as jest.Mock).mockReturnValue({ id: 'lift-1' });
+    hear({ k: 'hello', v: 1, app: '1.1.1' });
+    expect(getLiftOffer()).toBe(false);
+    release();
+  });
+
+  it('holds the link only for a watch that is set up, and releasing lets it go', () => {
+    (holdWatchPage as jest.Mock).mockReturnValueOnce({ state: 'noWatch', heldLocked: false });
+    holdLiftOffer()();
+    expect(stopWatchLink).toHaveBeenCalledTimes(1);
+
+    const { release } = connect();
+    (stopWatchLink as jest.Mock).mockClear();
+    release();
+    expect(stopWatchLink).toHaveBeenCalledTimes(1);
+    expect(getLiftOffer()).toBe(false);
   });
 });

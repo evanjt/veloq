@@ -16,7 +16,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { heatmap } from 'veloqrs';
+import { heatmap, settings } from 'veloqrs';
 import { router } from 'expo-router';
 import type { RouteGroup as NativeRouteGroup, Section as NativeSection } from 'veloqrs';
 
@@ -78,12 +78,15 @@ import {
   type ActivityTab,
 } from '../lib/activityCardState';
 import { activityExportAvailability } from '../lib/activityExportAvailability';
+import { ACTIVITY_LAYOUT_SCREEN, editableActivityBlocks } from '../lib/activityLayout';
+import { CHART_CONFIGS, chartConfigsFor } from '../lib/chartConfig';
 import type { SectionsSummaryCounts } from '../lib/sectionsSummaryParts';
 import { isActivityEdited, openActivityEditSheet } from '../lib/activityEdit';
 import { openActivityLabelsSheet } from '../lib/activityLabels';
 import { ActivityLabelRow } from './ActivityLabelRow';
 import { ActivityChartsSection } from './ActivityChartsSection';
 import { ActivityOverflowMenu } from './ActivityOverflowMenu';
+import { useActivityLayoutEditor } from '../hooks/useActivityLayoutEditor';
 import { ActivityDetailReadFailed } from './ActivityDetailReadFailed';
 import { ActivityRoutesSection } from './ActivityRoutesSection';
 import { ActivitySectionsSection } from './ActivitySectionsSection';
@@ -407,11 +410,14 @@ export function ActivityDetailCard({
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
   const fitSource = detail?.fitSource ?? null;
+  // A kept original carries its own times, so it still stands in for the file.
+  const trackWithoutTimes = (detail?.trackWithoutTimes ?? false) && fitSource === null;
   const fitKeptFrom = detail?.fitKeptFrom ?? null;
   const exportAvailability = activityExportAvailability({
     hasTrack,
     hasSamples,
     hasSets: hasExercises,
+    trackWithoutTimes,
   });
   const canExport =
     exportAvailability.gpx.available ||
@@ -426,10 +432,11 @@ export function ActivityDetailCard({
         hasTrack,
         hasSamples,
         hasSets: hasExercises,
+        trackWithoutTimes,
         fitSource,
         fitKeptFrom,
       }),
-    [id, hasTrack, hasSamples, hasExercises, fitSource, fitKeptFrom]
+    [id, hasTrack, hasSamples, hasExercises, trackWithoutTimes, fitSource, fitKeptFrom]
   );
 
   const openOnIntervals = useOpenOnIntervals(detail?.intervalsId);
@@ -446,6 +453,24 @@ export function ActivityDetailCard({
       ? (activity?.name ??
         (isLoading || streamsLoading ? undefined : t('layout.screenTitle.activity')))
       : undefined;
+  const layoutConfigs = useMemo(
+    () =>
+      activity
+        ? chartConfigsFor(toActivityType(activity.sportType), detail?.summary?.cadenceUnit)
+        : CHART_CONFIGS,
+    [activity, detail?.summary?.cadenceUnit]
+  );
+  const openLayoutEditor = useActivityLayoutEditor({
+    configs: layoutConfigs,
+    onChanged: refreshDetail,
+  });
+  // The lanes the charts toggle are stored as they change, not in this read, so the editor is
+  // handed the layout the engine holds now.
+  const editLayoutFromMenu = useCallback(
+    () => void openLayoutEditor(settings.screenLayout(ACTIVITY_LAYOUT_SCREEN)),
+    [openLayoutEditor]
+  );
+  const hasLayoutBlocks = editableActivityBlocks(detail?.blocks ?? []).length > 0;
   const headerOptions = useMemo(() => {
     const ground = overDiagrams && !inSheet && !isLoading && !streamsLoading ? 'diagrams' : 'map';
     const options =
@@ -464,6 +489,7 @@ export function ActivityDetailCard({
           canExport={canExport}
           heatmapHidden={heatmapHidden}
           onExport={handleExport}
+          onEditLayout={hasLayoutBlocks ? editLayoutFromMenu : undefined}
           onEdit={handleEdit}
           onLabels={handleLabels}
           onCreateSection={enterTool}
@@ -489,6 +515,8 @@ export function ActivityDetailCard({
     handleExport,
     handleEdit,
     handleLabels,
+    hasLayoutBlocks,
+    editLayoutFromMenu,
     enterTool,
     handleToggleHeatmapHidden,
     openOnIntervals,

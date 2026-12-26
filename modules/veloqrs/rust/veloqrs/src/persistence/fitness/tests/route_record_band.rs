@@ -738,3 +738,14 @@ fn a_route_record_dated_after_now_does_not_shine() {
     let marks = marks_at(&attempts, 1_700_000_000);
     assert_eq!(marks["c"], (true, false));
 }
+
+#[test]
+fn a_route_attempt_carries_pace_text_for_a_swim_and_none_for_a_ride() {
+    let text = |sport: &'static str, distance: f64| {
+        page(&[attempt("x", sport, distance, 1200)], &[], "x").performances[0]
+            .pace_text
+            .clone()
+    };
+    assert_eq!(text("Swim", 1000.0).unwrap().metric_text, "2:00");
+    assert_eq!(text("Ride", 10000.0), None);
+}

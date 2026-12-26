@@ -403,6 +403,11 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isAutoBackupEnabled: () => mockAutoEnabled,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
+      isBackupRunning: () => mockRunningElsewhere,
+      subscribeBackupRunning: (listener: (running: boolean) => void) => {
+        mockRunningListeners.add(listener);
+        return () => mockRunningListeners.delete(listener);
+      },
       setAutoBackupEnabled: (value: boolean) => mockSetAutoEnabled(value),
       turnOnAutoBackup: jest.fn(async () => {
         mockSetAutoEnabled(true);
@@ -462,6 +467,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         download: (id: string, path: string) => mockDownload(id, path),
       },
       performBackup: jest.fn(async () => ({ wroteZip: true, carriers: {} })),
+      getRidePackProgress: () => null,
+      subscribeRidePackProgress: () => () => {},
       localBackend: {
         id: 'local',
         name: 'Local',
@@ -499,6 +506,11 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
+      isBackupRunning: () => mockRunningElsewhere,
+      subscribeBackupRunning: (listener: (running: boolean) => void) => {
+        mockRunningListeners.add(listener);
+        return () => mockRunningListeners.delete(listener);
+      },
       setAutoBackupEnabled: jest.fn(),
       getLastBackupTimestamp: () => null,
       pruneStaleDestinationStamps: jest.fn(),
@@ -537,6 +549,11 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isAutoBackupEnabled: () => mockAutoBackupOn(),
       isBackupPausedForRecoveryKey: () => mockPausedForKey(),
       subscribeBackupPausedForKey: () => () => {},
+      isBackupRunning: () => mockRunningElsewhere,
+      subscribeBackupRunning: (listener: (running: boolean) => void) => {
+        mockRunningListeners.add(listener);
+        return () => mockRunningListeners.delete(listener);
+      },
       setAutoBackupEnabled: jest.fn(),
       getLastBackupTimestamp: () => null,
       pruneStaleDestinationStamps: jest.fn(),
@@ -575,6 +592,11 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
+      isBackupRunning: () => mockRunningElsewhere,
+      subscribeBackupRunning: (listener: (running: boolean) => void) => {
+        mockRunningListeners.add(listener);
+        return () => mockRunningListeners.delete(listener);
+      },
       setAutoBackupEnabled: jest.fn(),
       turnOnAutoBackup: jest.fn(),
       pruneStaleDestinationStamps: jest.fn(),
@@ -808,8 +830,10 @@ const ICLOUD_BACKUPS = [
 // A focus effect runs on mount, and again each time a test fires focus, as a screen does when the
 // screen above it is popped.
 const mockFocusEffects = new Set<() => void | (() => void)>();
+// The `mock` prefix lets a `jest.mock` factory reach it, so the hook is called through an alias.
+const mockEffect = React.useEffect;
 function mockUseFocusEffect(effect: () => void | (() => void)) {
-  React.useEffect(() => {
+  mockEffect(() => {
     mockFocusEffects.add(effect);
     const cleanup = effect();
     return () => {
@@ -878,6 +902,14 @@ function discardWaitingButtons(alert: jest.SpyInstance): AlertButtons {
 }
 
 const mockPerformBackup = jest.fn();
+
+// A run another trigger started, as the auto-backup publishes it.
+let mockRunningElsewhere = false;
+const mockRunningListeners = new Set<(running: boolean) => void>();
+function mockPublishRunning(running: boolean) {
+  mockRunningElsewhere = running;
+  for (const listener of mockRunningListeners) listener(running);
+}
 
 const mockCancelRun = jest.fn();
 
@@ -1109,6 +1141,9 @@ describe('BackupSection', () => {
         );
         expect(screen.getByTestId('backup-catch-up-days')).toHaveTextContent(
           'backup.catchUpDays:{"count":3}'
+        );
+        expect(screen.getByTestId('backup-catch-up-purpose')).toHaveTextContent(
+          'backgroundJobs.page.purpose.originalFiles'
         );
       });
 
@@ -2428,6 +2463,21 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-last-run-text-full-webdav-retry')).toBeTruthy();
       });
 
+      it('hides Try again while the run it started is going, so a second press cannot cancel it', async () => {
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockFailures = { 'webdav:objects': { kind: 'quota', status: 507, at: Date.now() } };
+        showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
+        (performBackup as jest.Mock).mockImplementationOnce(() => new Promise(() => {}));
+        await render(<BackupSection part="summary" />);
+        await act(async () => {});
+
+        void fireEvent.press(screen.getByTestId('backup-last-run-text-full-webdav-retry'));
+        await act(async () => {});
+
+        expect(screen.queryByTestId('backup-last-run-text-full-webdav-retry')).toBeNull();
+        expect(performBackup).toHaveBeenCalledTimes(1);
+      });
+
       it('names no full destination for a failure that passes on its own', async () => {
         mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
         mockFailures = { 'webdav:objects': { kind: 'network', status: null, at: Date.now() } };
@@ -3279,6 +3329,8 @@ describe('BackupSection', () => {
       mockCancelRun.mockReset().mockReturnValue(true);
       mockPerformBackup.mockReset();
       mockRecordRun = undefined;
+      mockRunningElsewhere = false;
+      mockRunningListeners.clear();
     });
 
     afterEach(() => {
@@ -3315,6 +3367,16 @@ describe('BackupSection', () => {
       expect(mockCancelRun).toHaveBeenCalledWith(33);
       expect(screen.getByTestId('backup-cancelled')).toHaveTextContent('common.cancelled');
       expect(screen.queryByTestId('backup-error-message')).toBeNull();
+      expect(screen.getByTestId('backup-now-button')).toHaveTextContent('backup.backupNow');
+    });
+
+    it('shows Cancel on opening mid-run for a backup another trigger started, then Back Up Now when it ends', async () => {
+      mockRunningElsewhere = true;
+      await render(<BackupSection part="all" />);
+      expect(screen.getByTestId('backup-now-button')).toHaveTextContent('common.cancel');
+      expect(mockPerformBackup).not.toHaveBeenCalled();
+
+      act(() => mockPublishRunning(false));
       expect(screen.getByTestId('backup-now-button')).toHaveTextContent('backup.backupNow');
     });
   });

@@ -70,6 +70,8 @@ export interface ActivityDetailBundle {
   /** The angle chosen for a tall window with the side panel, null until it is chosen. */
   terrainPosePanel: FfiTerrainPose | null;
   hasSamples: boolean;
+  /** The track has no stored times, so the FIT export waits for them to download. */
+  trackWithoutTimes: boolean;
   /** Where the FIT file comes from, null when the export hands out none. */
   fitSource: FitSource | null;
   /** The source the kept original came from, null unless the FIT file is the kept original. */
@@ -209,6 +211,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       terrainPose: result.terrainPose ?? null,
       terrainPosePanel: result.terrainPosePanel ?? null,
       hasSamples: result.hasSamples,
+      trackWithoutTimes: result.trackWithoutTimes,
       fitSource: result.fitSource ?? null,
       fitKeptFrom: result.fitKeptFrom ?? null,
       sectionCount: result.sectionCount,

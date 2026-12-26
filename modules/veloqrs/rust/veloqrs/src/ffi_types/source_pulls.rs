@@ -22,6 +22,8 @@ pub enum FfiGarminHalt {
     KeyRejected,
     Unreachable,
     Unstorable,
+    /// Garmin took the key but refused the activity list.
+    NoActivityAccess,
 }
 
 /// The Garmin pull's count, month and terminal state, for the settings screen.

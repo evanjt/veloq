@@ -5,7 +5,7 @@
         <string id="SetOf">Set $1$ of $2$</string>
         <string id="LastTime">Last time $1$</string>
         <string id="NextSet">Next: $1$</string>
-        <string id="AllDone">All sets done</string>
+        <string id="AllDone">Veloq workout complete</string>
         <string id="NoSets">Add a set in Veloq</string>
         <string id="Left">Left</string>
         <string id="Right">Right</string>
@@ -23,7 +23,10 @@
         <string id="Starting">Starting the lift</string>
         <string id="NoAnswer">Veloq did not answer</string>
         <string id="NoAnswerHint">Open the strength screen on the phone</string>
-        <string id="Over">Lift ended on the phone</string>
+        <string id="Over">Ended on phone</string>
+        <string id="DoneOf">$1$ of $2$ done</string>
+        <string id="LapStarts">LAP starts the next set</string>
+        <string id="SaveHint">Stop the watch to save</string>
         <string id="Sets">Sets</string>
         <string id="AvgHr">Avg HR</string>
         <string id="Now">Now</string>

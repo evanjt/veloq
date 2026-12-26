@@ -335,6 +335,8 @@ enum SummaryWidgetModel {
     _ snapshot: WidgetSnapshot, _ hero: WidgetSummaryEntry, _ period: String?,
     heroZones: FormZoneChart?
   ) -> SummaryChartKind {
+    // The week's time has no plot of its own.
+    if hero.id == "weekHours" { return .none }
     if hero.id == "hrv" {
       return hrvLine(snapshot, period).count >= 2 ? .hrv : .none
     }

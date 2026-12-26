@@ -590,7 +590,20 @@ pub(crate) fn recompute_and_save_groups(
     match_config: &MatchConfig,
     held: &HeldCatalogue<'_>,
 ) -> (Vec<RouteGroup>, GroupSave) {
-    recompute_and_save_groups_of(conn, install, match_config, held, None)
+    recompute_and_save_groups_of(conn, install, match_config, held, None, None)
+}
+
+/// [`recompute_and_save_groups`] inside a detection run, whose own row the
+/// apply files: the save writes its route history under `key` and no regroup
+/// row of its own.
+pub(crate) fn recompute_and_save_groups_for_detection(
+    conn: &Connection,
+    install: u64,
+    match_config: &MatchConfig,
+    held: &HeldCatalogue<'_>,
+    key: &RunKey,
+) -> (Vec<RouteGroup>, GroupSave) {
+    recompute_and_save_groups_of(conn, install, match_config, held, None, Some(key))
 }
 
 /// [`recompute_and_save_groups`] for a pass of `run`, whose history row the
@@ -601,6 +614,7 @@ fn recompute_and_save_groups_of(
     match_config: &MatchConfig,
     held: &HeldCatalogue<'_>,
     run: Option<&GroupRun>,
+    detection_key: Option<&RunKey>,
 ) -> (Vec<RouteGroup>, GroupSave) {
     let HeldCatalogue {
         groups: existing_groups,
@@ -743,7 +757,7 @@ fn recompute_and_save_groups_of(
         identity: &identity,
         matches: &matches,
     };
-    let save = match save_groups_to_db(
+    let save = match save_groups_under(
         conn,
         install,
         &written,
@@ -751,6 +765,7 @@ fn recompute_and_save_groups_of(
         generation,
         bounded.then_some(&stored),
         run,
+        detection_key,
     ) {
         Ok(GroupSave::Superseded) => {
             log::info!(
@@ -1018,6 +1033,32 @@ pub(crate) fn save_groups_to_db(
     stored: Option<&super::routes::StoredCatalogue<'_>>,
     run: Option<&GroupRun>,
 ) -> SqlResult<GroupSave> {
+    save_groups_under(
+        conn,
+        install,
+        written,
+        match_config,
+        generation,
+        stored,
+        run,
+        None,
+    )
+}
+
+/// [`save_groups_to_db`] that also holds `detection_key` for the route history
+/// rows the save writes, for a pass inside a detection run that files its own
+/// row.
+#[allow(clippy::too_many_arguments)]
+fn save_groups_under(
+    conn: &Connection,
+    install: u64,
+    written: &GroupWrite<'_>,
+    match_config: &MatchConfig,
+    generation: u64,
+    stored: Option<&super::routes::StoredCatalogue<'_>>,
+    run: Option<&GroupRun>,
+    detection_key: Option<&RunKey>,
+) -> SqlResult<GroupSave> {
     let GroupWrite {
         groups,
         identity,
@@ -1038,8 +1079,8 @@ pub(crate) fn save_groups_to_db(
             (Some(_), Some(stored)) => members_of(stored.groups),
             (Some(_), None) => members_of(&load_groups_from_db(conn)),
         };
-        if let Some(run) = run {
-            super::job_runs::hold_run_key(conn, &run.key)?;
+        if let Some(key) = run.map(|run| &run.key).or(detection_key) {
+            super::job_runs::hold_run_key(conn, key)?;
         }
         super::routes::write_group_catalogue(
             conn,
@@ -1049,7 +1090,7 @@ pub(crate) fn save_groups_to_db(
             match_config,
             stored,
         )?;
-        if run.is_some() {
+        if run.is_some() || detection_key.is_some() {
             super::job_runs::release_run_key(conn)?;
         }
         advance_group_generation(conn)?;
@@ -1309,6 +1350,7 @@ impl RegroupSnapshot {
                         reach: &self.reach,
                     },
                     run,
+                    None,
                 )
             }
             None => {

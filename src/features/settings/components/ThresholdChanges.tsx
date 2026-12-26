@@ -75,7 +75,11 @@ export function ThresholdChanges() {
     <View testID="threshold-changes">
       {data.activityCoverage === RangeCoverage.NotFetched ? (
         <Text style={[styles.note, note]} testID="threshold-changes-incomplete">
-          {t('thresholds.changes.incomplete')}
+          {data.completeFrom
+            ? t('thresholds.changes.incompleteFrom', {
+                day: formatEpochDayUtcWithYear(Date.parse(`${data.completeFrom}T00:00:00Z`) / 1000),
+              })
+            : t('thresholds.changes.incomplete')}
         </Text>
       ) : null}
       {groups.length === 0 ? (

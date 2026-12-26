@@ -27,7 +27,7 @@ use veloq_import::fit_raw::{Definition, DeveloperFieldDef, FieldDef, Message, Ra
 use super::codec::{read_varint, unzigzag, write_varint, zigzag};
 
 /// The container layout version, the first byte.
-const VERSION: u8 = 1;
+pub(super) const VERSION: u8 = 1;
 /// The frame codec byte: one raw deflate stream.
 const CODEC_DEFLATE: u8 = 1;
 /// Version, codec, inflated length and CRC-32 of the inflated bytes.

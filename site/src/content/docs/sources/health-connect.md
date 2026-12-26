@@ -30,6 +30,10 @@ Add Health Connect from the **{{label sources.title}}** list on your account pag
 
 By default Health Connect shares the last 30 days. The source's page says so while that is the limit. Allow past data in the phone's settings and return to Veloq, which reads the grant again, and the older history comes in.
 
+## Each read is a job
+
+While Health Connect is connected, the jobs list under Sync and downloads has a row called Reading your health data. Each read is one run in its history, with how many activities it added, changed or removed. If the wellness part of a read fails after the workouts came in, the run ends as partly done with its reason, and the source's page shows the same reason.
+
 ## Deleting a workout
 
 If you delete a workout in the health app it disappears from Veloq too, unless you have added to it. Removing the source is different: every workout stays.

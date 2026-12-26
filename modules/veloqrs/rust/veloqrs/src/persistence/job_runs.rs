@@ -19,6 +19,8 @@
 
 use rusqlite::{Connection, Result as SqlResult, params};
 
+use super::cutover;
+
 /// A job that records its last run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundJob {
@@ -68,10 +70,15 @@ pub enum BackgroundJob {
     /// The pass that stores again, from the originals the phone kept, the
     /// activities whose rows are gone.
     KeptFileRestore,
+    /// The app's read of a phone health store, counted by the engine.
+    HealthRead,
+    /// The swap of Garmin's file onto intervals.icu's, whether the athlete
+    /// asked for one ride or the automatic pass took the new ones.
+    GarminSwap,
 }
 
 impl BackgroundJob {
-    pub(crate) const ALL: [Self; 25] = [
+    pub(crate) const ALL: [Self; 27] = [
         Self::Detection,
         Self::ElevationBackfill,
         Self::StreamBackfill,
@@ -97,6 +104,8 @@ impl BackgroundJob {
         Self::ActivityFigures,
         Self::LibraryCopy,
         Self::KeptFileRestore,
+        Self::HealthRead,
+        Self::GarminSwap,
     ];
 
     /// The stored token, which is also the id the app names the job by.
@@ -127,6 +136,8 @@ impl BackgroundJob {
             Self::ActivityFigures => "activityFigures",
             Self::LibraryCopy => "libraryCopy",
             Self::KeptFileRestore => "restoreFromFiles",
+            Self::HealthRead => "healthRead",
+            Self::GarminSwap => "garminSwap",
         }
     }
 
@@ -383,7 +394,8 @@ pub struct JobRun {
     /// libraryCheck, partRepair, temperatureBackfill, rederive, sync,
     /// originalFiles, garminPull, collectionImport, backup, trackDownload,
     /// activityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,
-    /// routeGrouping, gpxExport, activityFigures, libraryCopy or restoreFromFiles.
+    /// routeGrouping, gpxExport, activityFigures, libraryCopy, restoreFromFiles,
+    /// healthRead or garminSwap.
     pub job: BackgroundJob,
     /// When the run finished, in epoch milliseconds, from
     /// [`super::attempts::now_ms`].
@@ -439,6 +451,13 @@ pub struct JobRunEntry {
     /// Items the run left owed for a later one. `None` when not known.
     /// Unit: count.
     pub left: Option<u32>,
+    /// Whether the run recorded its counts. A route grouping run written
+    /// before arrivals were kept holds zeros that mean nothing, so a screen
+    /// must not read them as "no change". Every other job always counts.
+    pub counts_recorded: bool,
+    /// The counts are still owed to elevation, so the counts read as none
+    /// until the run settles them.
+    pub counts_owed: bool,
 }
 
 /// A run's durable name: 16 hex characters minted when the run starts.
@@ -653,6 +672,18 @@ pub fn record_job_run_items(
     items: &[RunItem],
 ) {
     record_run(conn, run, started_at, None, None, Some(items));
+}
+
+/// [`record_job_run_items`] under `key`, which the run minted when it started,
+/// so the rows it wrote while running name the row this records.
+pub(crate) fn record_keyed_job_run_items(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+    items: &[RunItem],
+) {
+    record_run(conn, run, started_at, None, Some(key), Some(items));
 }
 
 /// Store `run` as its job's last run and add no row to the history: a run
@@ -900,12 +931,13 @@ pub fn job_run_history(conn: &Connection, limit: u32) -> SqlResult<Vec<JobRunEnt
 /// The newest `limit` runs that added, changed or removed something, newest
 /// first, with the treatment of unknown rows [`job_run_history`] has.
 pub fn job_run_history_that_changed(conn: &Connection, limit: u32) -> SqlResult<Vec<JobRunEntry>> {
+    let owed = cutover::counts_owed_run_key(conn)?;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {ENTRY_COLUMNS}
          FROM job_run_log WHERE added + changed + retired > 0
          ORDER BY finished_at DESC, id DESC LIMIT ?1"
     ))?;
-    let rows = stmt.query_map(params![limit], entry_of)?;
+    let rows = stmt.query_map(params![limit], |row| entry_of(row, owed.as_deref()))?;
     rows.filter_map(Result::transpose).collect()
 }
 
@@ -924,12 +956,15 @@ fn history_of(
     job: Option<BackgroundJob>,
     limit: u32,
 ) -> SqlResult<Vec<JobRunEntry>> {
+    let owed = cutover::counts_owed_run_key(conn)?;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {ENTRY_COLUMNS}
          FROM job_run_log WHERE ?1 IS NULL OR job = ?1
          ORDER BY finished_at DESC, id DESC LIMIT ?2"
     ))?;
-    let rows = stmt.query_map(params![job.map(BackgroundJob::token), limit], entry_of)?;
+    let rows = stmt.query_map(params![job.map(BackgroundJob::token), limit], |row| {
+        entry_of(row, owed.as_deref())
+    })?;
     rows.filter_map(Result::transpose).collect()
 }
 
@@ -941,6 +976,7 @@ pub fn job_run_history_before(
     before: &crate::FfiRunCursor,
     limit: u32,
 ) -> SqlResult<Vec<JobRunEntry>> {
+    let owed = cutover::counts_owed_run_key(conn)?;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {ENTRY_COLUMNS}
          FROM job_run_log WHERE job = ?1 AND (finished_at, id) < (?2, ?3)
@@ -948,7 +984,7 @@ pub fn job_run_history_before(
     ))?;
     let rows = stmt.query_map(
         params![job.token(), before.finished_at, before.id, limit],
-        entry_of,
+        |row| entry_of(row, owed.as_deref()),
     )?;
     rows.filter_map(Result::transpose).collect()
 }
@@ -956,20 +992,30 @@ pub fn job_run_history_before(
 /// One run of the history by its id, `None` when the history no longer holds
 /// it or this build does not know its job or outcome.
 pub fn job_run_entry(conn: &Connection, id: i64) -> SqlResult<Option<JobRunEntry>> {
+    let owed = cutover::counts_owed_run_key(conn)?;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT {ENTRY_COLUMNS} FROM job_run_log WHERE id = ?1"
     ))?;
-    let mut rows = stmt.query_map([id], entry_of)?;
+    let mut rows = stmt.query_map([id], |row| entry_of(row, owed.as_deref()))?;
     Ok(rows.next().transpose()?.flatten())
 }
 
 /// The columns [`entry_of`] reads, in its order.
 const ENTRY_COLUMNS: &str = "id, job, started_at, finished_at, outcome, handled, added, changed, \
-                             retired, failed, cause, ended_because, items_left";
+                             retired, failed, cause, ended_because, items_left, arrived IS NOT NULL, \
+                             run_key";
 
 /// A history row, `None` when this build does not know its job, outcome or
-/// cause, written by a newer one.
-pub(crate) fn entry_of(row: &rusqlite::Row<'_>) -> SqlResult<Option<JobRunEntry>> {
+/// cause, written by a newer one. `owed` is the key of the run whose counts
+/// wait on elevation, if any; the row's run key is read only then.
+pub(crate) fn entry_of(
+    row: &rusqlite::Row<'_>,
+    owed: Option<&str>,
+) -> SqlResult<Option<JobRunEntry>> {
+    let counts_owed = match owed {
+        Some(key) => row.get::<_, Option<String>>(14)?.as_deref() == Some(key),
+        None => false,
+    };
     let job: String = row.get(1)?;
     let outcome: String = row.get(4)?;
     let cause: Option<String> = row.get(10)?;
@@ -996,6 +1042,8 @@ pub(crate) fn entry_of(row: &rusqlite::Row<'_>) -> SqlResult<Option<JobRunEntry>
         cause: known_cause.flatten(),
         ended_because: run_end_of(row.get(11)?),
         left: row.get(12)?,
+        counts_recorded: row.get::<_, bool>(13)? || job != BackgroundJob::RouteGrouping,
+        counts_owed,
     }))
 }
 

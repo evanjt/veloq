@@ -324,6 +324,11 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261225_225322_route_usual_time_counted.sql"),
     include_str!("../migrations/m20261226_012413_library_events.sql"),
     include_str!("../migrations/m20261225_234514_library_rebuilds_unrefillable_unread.sql"),
+    include_str!("../migrations/m20261225_234500_health_platform_wrong_year_days.sql"),
+    include_str!("../migrations/m20261225_235921_ride_source_checked_at.sql"),
+    include_str!("../migrations/m20261225_224251_plan_workouts.sql"),
+    include_str!("../migrations/m20261225_235609_ride_upload_paired.sql"),
+    include_str!("../migrations/m20261225_223959_plan_pairs.sql"),
 ];
 }
 
@@ -380,6 +385,10 @@ const SECTION_CHANGE_FILL_VERSION: i32 = step_of("m20261224_182841_section_chang
 /// The schema version that added the typed columns of the received calendar
 /// events. A library from before it holds rows no reader filled.
 const CALENDAR_COLUMNS_VERSION: i32 = step_of("m20261225_032656_calendar_event_columns.sql");
+
+/// The schema version that gave each plan entry its own workout. A library
+/// from before it holds lines that point at a saved lift.
+const PLAN_WORKOUTS_VERSION: i32 = step_of("m20261225_224251_plan_workouts.sql");
 
 /// The schema version a file reaches once the migration named `name` has run:
 /// its place in the list, counted from one. Found by name, so a migration
@@ -449,6 +458,11 @@ pub const VERSIONED_HOOKS: &[VersionedHook] = &[
         name: "fill_calendar_columns",
         before: CALENDAR_COLUMNS_VERSION,
         run: super::calendar_store::fill_calendar_columns,
+    },
+    VersionedHook {
+        name: "copy_saved_lifts_to_entries",
+        before: PLAN_WORKOUTS_VERSION,
+        run: super::plan_workouts::copy_saved_lifts_to_entries,
     },
 ];
 
@@ -868,7 +882,7 @@ impl PersistentEngine {
         Self::ensure_catalogue_write_bounds(conn)?;
         Self::ensure_shown_names_stamp(conn)?;
         Self::ensure_route_list_counts(conn)?;
-        sections::history::pooled::ensure_retired_section_counts(conn)?;
+        sections::history::pooled::ensure_retired_section_counts(conn, migration_pending)?;
         // After every rebuild of `sections`, which drops the trigger, and
         // before the fill, so a start stored from here on follows its line.
         sections::geometry::ensure_start_follows_line(conn)?;

@@ -32,7 +32,7 @@ tags:
 
 # Next becomes Done on the last release slide, so the walk stops there.
 - repeat:
-    times: 20
+    times: 40
     commands:
       - runFlow:
           when:
@@ -47,8 +47,9 @@ tags:
       id: "whats-new-done"
     timeout: 10000
 
+# Each release's changes slide has its own id, so match any of them.
 - assertVisible:
-    id: "tour-changes-picture"
+    id: "tour-changes-.*picture"
 - assertNotVisible:
     id: "sections-changed-card"
 

@@ -52,8 +52,7 @@ function renderControls(handlers: Partial<React.ComponentProps<typeof ActivityMa
     <SafeAreaProvider initialMetrics={METRICS}>
       <HeaderHeightContext.Provider value={HEADER_BOTTOM}>
         <ActivityMapControls
-          nextStyle="satellite"
-          onToggleStyle={jest.fn()}
+          style={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
           hasGradientData={true}
           gradientActive={false}
           onToggleGradient={jest.fn()}
@@ -108,8 +107,7 @@ describe('the activity map control column', () => {
           <SafeAreaProvider initialMetrics={METRICS}>
             <HeaderHeightContext.Provider value={HEADER_BOTTOM}>
               <ActivityMapControls
-                nextStyle="satellite"
-                onToggleStyle={jest.fn()}
+                style={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
                 hasGradientData={false}
                 gradientActive={false}
                 onToggleGradient={jest.fn()}
@@ -178,7 +176,6 @@ describe('the activity map control column', () => {
   });
 
   it.each([
-    ['activity-map-style-toggle', 'onToggleStyle'],
     ['activity-map-3d-toggle', 'onToggle3D'],
   ] as const)('activates the %s menu row', async (control, handlerName) => {
     const handler = jest.fn();

@@ -104,16 +104,17 @@ export async function getStartupData(
   );
 }
 
+/** Zone time over the chosen sport families, none meaning every sport. */
 export function getZoneDistribution(
   host: DelegateHost,
-  sportType: string,
+  families: string[],
   zoneType: string,
   startTs: number,
   endTs: number
 ): FfiZoneDistribution {
   if (!host.ready) return { seconds: [], shares: [], names: [] };
   return host.timed('getZoneDistribution', () =>
-    host.engine.fitness().getZoneDistribution(sportType, zoneType, startTs, endTs)
+    host.engine.fitness().getZoneDistribution(families, zoneType, startTs, endTs)
   );
 }
 
@@ -149,6 +150,7 @@ export function getFitnessScreenData(
       ftpTrendCoverage: RangeCoverage.NotFetched,
       thresholdPaces: [],
       sportMix: { rides: 0, runs: 0, swims: 0 },
+      sportFamilies: [],
       // The engine never answers zero days, so zero says there is no read.
       fitnessDays: 0,
       fatigueDays: 0,
@@ -594,14 +596,14 @@ export function getWeekPlanScreen(host: DelegateHost, week: string): FfiWeekPlan
 }
 
 /**
- * One write to the athlete's own week plan. It answers the lines it touched as they were and as
- * they are, so an Undo restores the former, and a write the engine refuses throws and changes
- * nothing. An engine that is not open changes nothing and answers no lines.
+ * One write to the athlete's own week plan. It answers the lines and pairs it touched as they were
+ * and as they are, so an Undo restores the former, and a write the engine refuses throws and
+ * changes nothing. An engine that is not open changes nothing and answers no lines.
  */
 export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand): FfiWeekPlanChange {
-  if (!host.ready) return { before: [], after: [] };
+  if (!host.ready) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
   const change = host.timed('changeWeekPlan', () => host.engine.fitness().changeWeekPlan(command));
-  if (!change) return { before: [], after: [] };
+  if (!change) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
   // The plan is read by screens that are closed or open elsewhere, so a write names itself.
   host.notify('calendar');
   return change;

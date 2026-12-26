@@ -25,7 +25,7 @@ export function useEngineReady(): boolean {
  * mounted ahead of the open keys on this to read again.
  */
 export function useEngineOpenCount(): number {
-  return useEngineStatus((s) => s.readyNonce);
+  return useEngineStatus((s) => s.openNonce);
 }
 
 /**

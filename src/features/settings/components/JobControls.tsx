@@ -6,6 +6,7 @@ import {
   FfiControlReason_Tags,
   FfiJobControl,
   type FfiControlReason,
+  type FfiJobControlState,
   type FfiJobRow,
 } from 'veloqrs';
 
@@ -24,6 +25,7 @@ const CONTROL_ORDER = [
   FfiJobControl.CatchUpFaster,
   FfiJobControl.SlowerPace,
   FfiJobControl.RetryFailed,
+  FfiJobControl.DownloadMoreToday,
   FfiJobControl.OpenSource,
 ] as const;
 
@@ -35,6 +37,7 @@ const CONTROL_NAMES: Record<FfiJobControl, string> = {
   [FfiJobControl.CatchUpFaster]: 'catchUpFaster',
   [FfiJobControl.SlowerPace]: 'slowerPace',
   [FfiJobControl.RetryFailed]: 'retryFailed',
+  [FfiJobControl.DownloadMoreToday]: 'downloadMoreToday',
   [FfiJobControl.OpenSource]: 'openSource',
 };
 
@@ -52,6 +55,8 @@ function controlLabel(t: TFunction, control: FfiJobControl): string {
       return t('backgroundJobs.controls.catchUpFaster');
     case FfiJobControl.SlowerPace:
       return t('backgroundJobs.controls.slowerPace');
+    case FfiJobControl.DownloadMoreToday:
+      return t('backgroundJobs.controls.downloadMoreToday');
     case FfiJobControl.OpenSource:
       return t('backgroundJobs.controls.openSource');
     default:
@@ -59,13 +64,19 @@ function controlLabel(t: TFunction, control: FfiJobControl): string {
   }
 }
 
+/** The line under Download more today: how many more requests it uses, as the engine counted. */
+export function downloadMoreLine(t: TFunction, count: number): string {
+  return t('backgroundJobs.controls.effect.downloadMoreToday', { count });
+}
+
 /** One line saying what the control does to this job, where the job differs from the rest. */
 function effectLine(
   t: TFunction,
   job: string,
-  control: FfiJobControl,
+  state: FfiJobControlState,
   perDay: number | undefined
 ): string {
+  const control = state.control;
   switch (control) {
     case FfiJobControl.Pause:
       return job === 'elevationBackfill'
@@ -87,6 +98,8 @@ function effectLine(
         : t('backgroundJobs.controls.effect.catchUpPace', { count: perDay });
     case FfiJobControl.SlowerPace:
       return t('backgroundJobs.controls.effect.slowerPace');
+    case FfiJobControl.DownloadMoreToday:
+      return downloadMoreLine(t, state.count ?? 0);
     case FfiJobControl.OpenSource:
       return t('backgroundJobs.controls.effect.openSource');
     default:
@@ -95,7 +108,7 @@ function effectLine(
 }
 
 /** Why a control cannot be taken, or was refused, in the athlete's words. */
-function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): string {
+export function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): string {
   switch (reason?.tag) {
     case FfiControlReason_Tags.HeldUntil:
       return t('backgroundJobs.controls.reason.heldUntil', {
@@ -181,7 +194,7 @@ export function JobControls({
               const label = controlLabel(t, state.control);
               // A disabled control says why it cannot be taken, never what it would do.
               const line = state.enabled
-                ? effectLine(t, row.job, state.control, perDay)
+                ? effectLine(t, row.job, state, perDay)
                 : controlReasonLine(t, state.reason);
               return (
                 <Row

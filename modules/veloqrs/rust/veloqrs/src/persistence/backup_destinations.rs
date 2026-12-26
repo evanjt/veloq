@@ -96,7 +96,15 @@ pub enum FfiDestinationStep {
     /// The destination took what it was sent, so its failure is forgotten and
     /// it is owed nothing. With a target, the server, folder or account it
     /// took the copy at, the destination's stamp is written.
-    Sent { target: Option<String> },
+    Sent {
+        target: Option<String>,
+        /// The objects this step sent, none for the record copy.
+        /// Unit: count.
+        objects: u32,
+        /// The bytes this step sent.
+        /// Unit: byte.
+        bytes: u64,
+    },
     /// The destination did not take it. With no kind the upload ended on an
     /// error no kind names, and the failure on record is left as it was. The
     /// copy stays owed unless the kind is one the athlete must act on, and a
@@ -152,6 +160,9 @@ pub struct FfiBackupJobDestination {
     /// it failed nothing. Nothing when it is not owed or neither is known.
     /// Unit: epoch_millisecond.
     pub owed_since_ms: Option<crate::WholeNumber>,
+    /// The failure on record for it, with its kind and whether the athlete
+    /// is told of it. `None` when it has none.
+    pub failure: Option<FfiDestinationFailure>,
 }
 
 /// A failure as the row keeps it.
@@ -250,9 +261,12 @@ pub(crate) fn owed_destinations(conn: &rusqlite::Connection) -> rusqlite::Result
 }
 
 /// Every destination that took a copy, is owed one or has a failure on
-/// record, each once, in id order: the backup job page's list.
+/// record, each once, in id order: the backup job page's list. Each carries
+/// its failure as it reads at `now_ms`, the record slot ahead of its objects
+/// slot, with whether the athlete is told of it.
 pub fn job_destinations_at(
     conn: &rusqlite::Connection,
+    now_ms: i64,
 ) -> rusqlite::Result<Vec<FfiBackupJobDestination>> {
     let stamps: BTreeMap<String, serde_json::Value> = crate::persistence::settings::setting_from(
         conn,
@@ -264,11 +278,14 @@ pub fn job_destinations_at(
     for id in owed_destinations(conn)? {
         owed_since.entry(id).or_insert(None);
     }
-    for (slot, failure) in failures(conn)? {
-        let entry = owed_since
-            .entry(destination_of(&slot).to_string())
-            .or_insert(None);
-        *entry = Some(entry.map_or(failure.since_ms, |since| since.min(failure.since_ms)));
+    let mut failed: BTreeMap<String, FfiDestinationFailure> = BTreeMap::new();
+    for failure in failures_at(conn, now_ms)? {
+        let id = destination_of(&failure.id).to_string();
+        let entry = owed_since.entry(id.clone()).or_insert(None);
+        *entry = Some(entry.map_or(failure.since_ms.0, |since| since.min(failure.since_ms.0)));
+        if failure.id == id || !failed.contains_key(&id) {
+            failed.insert(id, failure);
+        }
     }
     let sent = |id: &str| {
         stamps
@@ -292,6 +309,7 @@ pub fn job_destinations_at(
                 sent_at_ms: sent_at.map(crate::WholeNumber),
                 owed,
                 owed_since_ms: since.map(crate::WholeNumber),
+                failure: failed.remove(&id),
                 id,
             }
         })
@@ -305,6 +323,22 @@ static UPLOADING: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTr
 /// Set when the athlete stopped the backup while an upload was in flight, and
 /// answered at the end of that upload, so the loop sends nothing more.
 static STOP_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What each destination has been sent since its record upload last opened,
+/// as objects and bytes, so a destination's objects slot adds to the tally its
+/// record slot began. Kept in this process only.
+static SENT: std::sync::Mutex<BTreeMap<String, (u32, u64)>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// The objects and bytes every destination has been sent this run, for the
+/// jobs row.
+pub(crate) fn sent_this_run() -> (u32, u64) {
+    SENT.lock_recover()
+        .values()
+        .fold((0, 0), |all, (objects, bytes)| {
+            (all.0.saturating_add(*objects), all.1.saturating_add(*bytes))
+        })
+}
 
 /// Whether an upload to some destination is in flight now.
 pub(crate) fn uploading() -> bool {
@@ -336,12 +370,21 @@ pub fn destination_step_at(
 ) -> rusqlite::Result<bool> {
     let go_on = match step {
         FfiDestinationStep::Started => {
+            if destination_of(id) == id {
+                SENT.lock_recover().remove(id);
+            }
             UPLOADING.lock_recover().insert(id.to_string());
             return Ok(!STOP_ASKED.load(std::sync::atomic::Ordering::SeqCst));
         }
         FfiDestinationStep::Sent { .. }
         | FfiDestinationStep::Failed { .. }
         | FfiDestinationStep::Skipped { .. } => {
+            if let FfiDestinationStep::Sent { objects, bytes, .. } = step {
+                let mut sent = SENT.lock_recover();
+                let tally = sent.entry(destination_of(id).to_string()).or_default();
+                tally.0 = tally.0.saturating_add(*objects);
+                tally.1 = tally.1.saturating_add(*bytes);
+            }
             let mut uploads = UPLOADING.lock_recover();
             uploads.remove(id);
             !(uploads.is_empty() && STOP_ASKED.swap(false, std::sync::atomic::Ordering::SeqCst))
@@ -352,6 +395,7 @@ pub fn destination_step_at(
     write_owed(conn, id, step)?;
     if let FfiDestinationStep::Sent {
         target: Some(target),
+        ..
     } = step
         && destination_of(id) == id
     {

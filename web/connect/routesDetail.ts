@@ -35,6 +35,7 @@ export function routePageAsks(id: string, period: Period, today: Date) {
     detail: { id },
     performance: performanceAsk(id, period, today),
     attempts: attemptsAsk(id),
+    history: { id },
   };
 }
 
@@ -53,6 +54,7 @@ export function routeReads(
     { method: 'route.detail', args: asks.detail },
     { method: 'route.performance', args: asks.performance },
     { method: 'route.attempts', args: asks.attempts },
+    { method: 'route.history', args: asks.history },
   ];
 }
 
@@ -63,6 +65,10 @@ export type Attempt = {
   date: number;
   /** Metres per second. */
   speed: number;
+  /** The engine's pace text for a sport read as a pace; null for any other. */
+  paceText: { metricText: string; imperialText: string } | null;
+  /** The attempt's sport, which says whether a pace is over a kilometre or 100 m. */
+  sportType: string | null;
   /** Seconds. */
   movingTime: number;
   isBest: boolean;
@@ -186,8 +192,8 @@ export type HistoryRow = {
   kind: string;
   version: number | null;
   pinned: boolean;
-  /** Names of the activities the entry's chips draw; an id with no name is kept as it is. */
-  activities: string[];
+  /** The activities the entry's chips draw; an id with no name is named by the id. */
+  activities: { id: string; name: string }[];
 };
 
 /**
@@ -204,7 +210,7 @@ export function historyRowsOf(history: History): HistoryRow[] {
       kind: event.kind,
       version: event.geometryVersion,
       pinned: event.geometryVersion !== null && event.geometryVersion === history.pinnedVersion,
-      activities: (event.details?.around ?? []).map((id) => names.get(id) ?? id),
+      activities: (event.details?.around ?? []).map((id) => ({ id, name: names.get(id) ?? id })),
     }));
 }
 

@@ -53,10 +53,12 @@ export function summariseBackgroundJobs(
 ): BackgroundJobsSummary {
   if (context.offline) return { kind: 'offline' };
 
-  const running = rows.filter((row) => row.state === FfiJobState.Running);
+  const failed = rows.filter((row) => row.needs !== undefined);
+  // A quiet job stays off the mark unless it needs the athlete.
+  const loud = rows.filter((row) => !row.quiet);
+  const running = loud.filter((row) => row.state === FfiJobState.Running);
   if (running.length > 0) return { kind: 'running', count: running.length };
 
-  const failed = rows.filter((row) => row.needs !== undefined);
   if (failed.length > 0) return { kind: 'failed', count: failed.length };
 
   if (context.paused !== null) {
@@ -64,7 +66,7 @@ export function summariseBackgroundJobs(
   }
 
   if (context.refreshing) return { kind: 'refreshing' };
-  return { kind: 'idle', waiting: rows.filter(leavesWork).length };
+  return { kind: 'idle', waiting: loud.filter(leavesWork).length };
 }
 
 /** What the ring on the jobs mark says: work going on, a warning, or an error. */

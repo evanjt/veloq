@@ -1,5 +1,6 @@
 import {
   FfiWeekPlanCommand,
+  FfiWeekPlanField,
   type FfiWeekPlanDraft,
   type FfiWeekPlanFill,
   type FfiWeekPlanLine,
@@ -159,9 +160,12 @@ export function saveCommands(
     draft.text === line.text &&
     draft.savedWorkoutId === line.savedWorkoutId &&
     draft.follow === undefined;
+  // No workout id keeps the line's own copy, so taking it off is asked for.
+  const clear =
+    line.workoutId != null && form.savedWorkoutId == null ? [FfiWeekPlanField.WorkoutId] : [];
   const commands: FfiWeekPlanCommand[] = [];
   if (!unchanged)
-    commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft, clear: [] }) as never);
+    commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft, clear }) as never);
   if (later) {
     commands.push(
       FfiWeekPlanCommand.Move.new({

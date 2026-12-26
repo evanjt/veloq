@@ -1078,6 +1078,14 @@ pub(crate) fn release_withheld_originals(conn: &Connection) -> SqlResult<u64> {
     Ok(conn.execute("DELETE FROM original_backfill", [])? as u64)
 }
 
+/// [`release_withheld_originals`] for one activity's file.
+pub(crate) fn release_withheld_original_of(conn: &Connection, activity_id: &str) -> SqlResult<u64> {
+    Ok(conn.execute(
+        "DELETE FROM original_backfill WHERE activity_id = ?1",
+        [activity_id],
+    )? as u64)
+}
+
 /// How many files were refused or counted out, which Retry failed asks for again.
 pub(crate) fn given_up_originals_count(conn: &Connection) -> SqlResult<u64> {
     let count: i64 = conn.query_row(
@@ -1283,18 +1291,50 @@ pub struct ReencodePass {
     pub next: Option<String>,
 }
 
-/// Re-encode the deflate bodies of up to `limit` activities whose key sorts
-/// after `after`, in `ride_originals` and in `ride_original_extras`, as the
-/// columnar form. A body is replaced only when it matches its length and
-/// digest and its columns decode to the same bytes, so the digest, length and
-/// bytes read back are unchanged. A body that fails its check, or does not
-/// shrink as columns, is left as it is. Resumable: pass `""` first, then the
-/// returned `next` until it is `None`.
-pub fn reencode_deflate_originals(
+/// The setting that records the codec version the re-encode walk last finished
+/// at. Once a walk has reached the end, a deflate FIT body that did not shrink
+/// as columns is what the same codec keeps, so the next walk has nothing to do.
+/// A restore or import clears it, since it can bring a body kept under an older
+/// codec.
+pub(crate) const REENCODE_STAMP_KEY: &str = "__reencode_codec_version";
+
+fn reencode_version() -> String {
+    super::fit_columns::VERSION.to_string()
+}
+
+/// A deflate FIT body the walk may convert, read under the engine's lock.
+pub(crate) struct DeflateRow {
+    table: &'static str,
+    key: String,
+    digest: Vec<u8>,
+    raw_len: i64,
+    body: Vec<u8>,
+}
+
+/// A body the walk stored as columns, encoded off the engine's lock and ready to
+/// write.
+pub(crate) struct Converted {
+    table: &'static str,
+    key: String,
+    digest: Vec<u8>,
+    codec: &'static str,
+    packed: Vec<u8>,
+}
+
+/// One batch of the walk: the rows it read and the key to continue from.
+pub(crate) struct ReencodeBatch {
+    rows: Vec<DeflateRow>,
+    next: Option<String>,
+}
+
+/// Read the deflate FIT bodies of up to `limit` activities whose key sorts after
+/// `after`, in both original tables. Reads only: the encode happens after the
+/// lock is released.
+pub(crate) fn read_reencode_batch(
     conn: &Connection,
     after: &str,
     limit: usize,
-) -> SqlResult<ReencodePass> {
+) -> SqlResult<ReencodeBatch> {
     let keys = conn
         .prepare_cached(
             "SELECT activity_id FROM (
@@ -1307,51 +1347,178 @@ pub fn reencode_deflate_originals(
         )?
         .query_map(params![after, limit as i64], |r| r.get::<_, String>(0))?
         .collect::<SqlResult<Vec<_>>>()?;
-    let mut converted = 0;
+    let mut rows = Vec::new();
     for key in &keys {
-        converted += reencode_rows(conn, "ride_originals", key)?;
-        converted += reencode_rows(conn, "ride_original_extras", key)?;
+        rows.extend(read_reencode_rows(conn, "ride_originals", key)?);
+        rows.extend(read_reencode_rows(conn, "ride_original_extras", key)?);
     }
     let next = if keys.len() == limit {
         keys.last().cloned()
     } else {
         None
     };
-    Ok(ReencodePass { converted, next })
+    Ok(ReencodeBatch { rows, next })
 }
 
-fn reencode_rows(conn: &Connection, table: &str, key: &str) -> SqlResult<usize> {
-    let rows = conn
-        .prepare_cached(&format!(
-            "SELECT sha256, raw_len, body FROM {table}
-              WHERE activity_id = ?1 AND body_codec = 'deflate' AND format = 'fit'"
-        ))?
-        .query_map(params![key], |r| {
-            Ok((
-                r.get::<_, Vec<u8>>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Vec<u8>>(2)?,
-            ))
-        })?
-        .collect::<SqlResult<Vec<_>>>()?;
-    let mut converted = 0;
-    for (digest, raw_len, body) in rows {
-        let Some(bytes) = verified(key, raw_len, &digest, &body, CODEC_DEFLATE) else {
-            continue;
-        };
-        let (codec, packed) = encode_body("fit", &bytes).map_err(io_err)?;
-        if codec != CODEC_COLUMNS {
-            continue;
-        }
-        converted += conn.execute(
+fn read_reencode_rows(
+    conn: &Connection,
+    table: &'static str,
+    key: &str,
+) -> SqlResult<Vec<DeflateRow>> {
+    conn.prepare_cached(&format!(
+        "SELECT sha256, raw_len, body FROM {table}
+          WHERE activity_id = ?1 AND body_codec = 'deflate' AND format = 'fit'"
+    ))?
+    .query_map(params![key], |r| {
+        Ok(DeflateRow {
+            table,
+            key: key.to_owned(),
+            digest: r.get(0)?,
+            raw_len: r.get(1)?,
+            body: r.get(2)?,
+        })
+    })?
+    .collect()
+}
+
+/// Verify a row against its digest and encode its file as columns. `None` when
+/// the row fails its check or does not shrink as columns, so it stays as it is.
+/// Takes no connection, so it runs off the engine's lock.
+pub(crate) fn encode_reencode_row(row: DeflateRow) -> Option<Converted> {
+    let bytes = verified(&row.key, row.raw_len, &row.digest, &row.body, CODEC_DEFLATE)?;
+    let (codec, packed) = encode_body("fit", &bytes).ok()?;
+    (codec == CODEC_COLUMNS).then_some(Converted {
+        table: row.table,
+        key: row.key,
+        digest: row.digest,
+        codec,
+        packed,
+    })
+}
+
+/// Write the converted bodies, each only where its row is still the deflate
+/// body that was encoded. Answers how many rows were replaced.
+pub(crate) fn store_reencoded(conn: &Connection, converted: &[Converted]) -> SqlResult<usize> {
+    let mut stored = 0;
+    for item in converted {
+        stored += conn.execute(
             &format!(
-                "UPDATE {table} SET body = ?1, body_codec = ?2
-                  WHERE activity_id = ?3 AND sha256 = ?4 AND body_codec = 'deflate'"
+                "UPDATE {} SET body = ?1, body_codec = ?2
+                  WHERE activity_id = ?3 AND sha256 = ?4 AND body_codec = 'deflate'",
+                item.table
             ),
-            params![packed, codec, key, digest],
+            params![item.packed, item.codec, item.key, item.digest],
         )?;
     }
-    Ok(converted)
+    Ok(stored)
+}
+
+/// Whether the walk has already finished at the current codec version.
+pub(crate) fn reencode_stamped(conn: &Connection) -> SqlResult<bool> {
+    Ok(
+        crate::persistence::settings::setting_from(conn, REENCODE_STAMP_KEY)?
+            .is_some_and(|stamp| stamp == reencode_version()),
+    )
+}
+
+/// Record that the walk finished at the current codec version.
+pub(crate) fn stamp_reencode(conn: &Connection) -> SqlResult<()> {
+    crate::persistence::settings::set_settings_on(
+        conn,
+        &[(REENCODE_STAMP_KEY.to_owned(), reencode_version())],
+    )
+    .map(drop)
+}
+
+/// Forget the walk's finish, so the next walk looks at every deflate body again.
+pub(crate) fn clear_reencode_stamp(conn: &Connection) -> SqlResult<()> {
+    crate::persistence::settings::delete_setting_on(conn, REENCODE_STAMP_KEY)
+}
+
+/// Holds the engine for one call: runs the closure on its connection, and answers
+/// `false` when the engine is closed or the work was superseded.
+pub type ReencodeHold<'a> = dyn FnMut(&mut dyn FnMut(&Connection)) -> bool + 'a;
+
+/// Re-encode the deflate FIT bodies as columns, in batches of `limit`. Each read
+/// and each write takes the engine through `hold`; the encode between them holds
+/// nothing, so the engine serves other callers meanwhile. A body is replaced only
+/// when it matches its length and digest and its columns decode to the same bytes.
+/// A body that fails its check, or does not shrink as columns, is left as it is.
+///
+/// The walk stamps the codec version when it reaches the end, and a walk that
+/// finds the stamp does nothing. `stop` is read between batches. Answers whether
+/// the walk reached the end.
+pub fn reencode_walk(hold: &mut ReencodeHold<'_>, limit: usize, stop: &dyn Fn() -> bool) -> bool {
+    let mut stamped = false;
+    if !hold(&mut |conn| stamped = reencode_stamped(conn).unwrap_or(false)) {
+        return false;
+    }
+    if stamped {
+        return true;
+    }
+    let mut after = String::new();
+    loop {
+        let mut batch = None;
+        if !hold(&mut |conn| batch = Some(read_reencode_batch(conn, &after, limit))) {
+            return false;
+        }
+        let Some(Ok(batch)) = batch else {
+            return false;
+        };
+        let converted: Vec<Converted> = batch
+            .rows
+            .into_iter()
+            .filter_map(encode_reencode_row)
+            .collect();
+        let mut failed = false;
+        if !hold(&mut |conn| {
+            if let Err(e) = store_reencoded(conn, &converted) {
+                log::warn!("[Originals] storing re-encoded bodies failed: {e}");
+                failed = true;
+            }
+        }) {
+            return false;
+        }
+        if failed {
+            return false;
+        }
+        match batch.next {
+            Some(next) => after = next,
+            None => {
+                let mut stamp_failed = false;
+                if !hold(&mut |conn| {
+                    stamp_failed = stamp_reencode(conn).is_err();
+                }) {
+                    return false;
+                }
+                return !stamp_failed;
+            }
+        }
+        if stop() {
+            return false;
+        }
+    }
+}
+
+/// One batch of the walk over one connection, for the tests: reads, encodes and
+/// writes under the connection the caller holds.
+#[cfg(test)]
+pub fn reencode_deflate_originals(
+    conn: &Connection,
+    after: &str,
+    limit: usize,
+) -> SqlResult<ReencodePass> {
+    let batch = read_reencode_batch(conn, after, limit)?;
+    let converted: Vec<Converted> = batch
+        .rows
+        .into_iter()
+        .filter_map(encode_reencode_row)
+        .collect();
+    let converted = store_reencoded(conn, &converted)?;
+    Ok(ReencodePass {
+        converted,
+        next: batch.next,
+    })
 }
 
 /// What a file's own bytes say it is: `fit`, `gpx` or `tcx`, and `bin` for

@@ -453,6 +453,9 @@ pub struct StoredBudget {
     /// Whether the athlete asked for an upgrade's catch-up at the install's
     /// own daily share rather than [`UPGRADE_CATCH_UP_PER_DAY`].
     pub catch_up_faster: bool,
+    /// The budget day the athlete asked original files to use what is left of
+    /// the day's requests. It holds for that day alone.
+    pub originals_more_day: Option<NaiveDate>,
 }
 
 /// Where the budget's state outlives the process. Read before every
@@ -618,6 +621,11 @@ pub fn originals_daily_limit() -> Option<FfiDailyLimit> {
             resets_at_ms: seen.next_reset.timestamp_millis() as f64,
         }
     })
+}
+
+/// What original files have left today, from the process governor.
+pub fn originals_day() -> Option<OriginalsDay> {
+    GOVERNOR.originals_day(GOVERNOR.now())
 }
 
 /// Whether the process governor holds an upgrade's catch-up at the slower pace.
@@ -1282,6 +1290,50 @@ mod tests {
         ));
     }
 
+    /// Scenario: 80 originals and 300 other requests drawn, then the athlete
+    /// asks for more today.
+    ///
+    /// Expected behaviour: the 81st original is admitted, originals stop once
+    /// the day's total reaches 720, a track still goes, a second process keeps
+    /// the ask for that day, and the next day returns the tenth.
+    #[test]
+    fn asking_for_more_originals_today_draws_to_720_and_returns_the_tenth_at_the_reset() {
+        let now = at("2026-03-04T10:00:00Z");
+        let mut budget = Budget::new(0);
+        admit_n(&mut budget, Intent::OriginalFile, 80, now);
+        admit_n(&mut budget, Intent::Backfill, 300, now);
+        assert!(matches!(
+            budget.admit(Intent::OriginalFile, now),
+            Admission::Deferred { .. }
+        ));
+        assert_eq!(budget.originals_day(now).room, 340);
+
+        budget.ask_originals_more(now);
+        let mut second = Budget::new(0);
+        second.adopt(&budget.stored(now), now);
+        for b in [&mut budget, &mut second] {
+            assert_eq!(b.admit(Intent::OriginalFile, now), Admission::Admitted);
+        }
+        admit_n(&mut budget, Intent::OriginalFile, 339, now);
+        assert_eq!(budget.day_total(), 720);
+        assert!(matches!(
+            budget.admit(Intent::OriginalFile, now),
+            Admission::Deferred { .. }
+        ));
+        assert_eq!(budget.admit(Intent::Track, now), Admission::Admitted);
+        assert_eq!(budget.originals_day(now).room, 0);
+
+        let next = at("2026-03-05T10:00:00Z");
+        assert_eq!(budget.stored(next).originals_more_day, None);
+        let mut after = Budget::new(0);
+        after.adopt(&budget.stored(now), next);
+        admit_n(&mut after, Intent::OriginalFile, 80, next);
+        assert!(matches!(
+            after.admit(Intent::OriginalFile, next),
+            Admission::Deferred { .. }
+        ));
+    }
+
     /// Expected behaviour: with the cap lifted on a key session and the
     /// waiver set, original files draw past their tenth; the waiver does
     /// nothing without a lifted cap, and putting the cap back clears it.
@@ -1435,6 +1487,7 @@ mod tests {
             upgrade_day: None,
             backfill_cap_lifted: true,
             catch_up_faster: true,
+            originals_more_day: None,
         };
         let mut budget = Budget::new(0);
         budget.adopt(&stored, now);

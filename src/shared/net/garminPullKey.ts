@@ -8,7 +8,7 @@
 type GarminPullPhaseName = 'idle' | 'running' | 'paused' | 'done' | 'stopped';
 
 /** Why a pass stopped, by the name the link uses. */
-type GarminHaltName = 'keyRejected' | 'unreachable' | 'unstorable';
+type GarminHaltName = 'keyRejected' | 'noActivityAccess' | 'unreachable' | 'unstorable';
 
 /** The catalogue key of a pull's status line. */
 type GarminPullKey =
@@ -17,11 +17,14 @@ type GarminPullKey =
   | 'garmin.pullDone'
   | 'garmin.pullIdle'
   | 'garmin.pullStoppedKey'
+  | 'garmin.statusNoActivityAccess'
   | 'garmin.pullStoppedUnreachable'
   | 'garmin.pullStoppedStorage';
 
 const STOPPED_KEY: Record<GarminHaltName, GarminPullKey> = {
   keyRejected: 'garmin.pullStoppedKey',
+  // The connect screen's wording, so the one fact reads alike in both places.
+  noActivityAccess: 'garmin.statusNoActivityAccess',
   unreachable: 'garmin.pullStoppedUnreachable',
   unstorable: 'garmin.pullStoppedStorage',
 };

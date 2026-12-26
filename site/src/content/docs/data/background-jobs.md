@@ -40,6 +40,8 @@ claims:
     proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
+  - says: A rebuild whose counts wait on elevation says so in place of its counts.
+    proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run recorded before the end was kept says the end was not recorded.
     proof: src/features/settings/lib/runEnd.ts#runEndLine
   - says: Working out activity figures works out each activity's best efforts, zone times, curve figures and map line from what is stored, and counts the activities still missing any of them.
@@ -54,6 +56,8 @@ claims:
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
   - says: The full log says when it begins, and a restored backup starts it again.
     proof: src/features/settings/components/LibraryLog.tsx#LibraryLog
+  - says: The original files job says why it downloads and says a wait once, under the title, with the share it spent shown under Limits.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#pageWaitLine
 ---
 
 You rarely need to do anything. Veloq does some work without being asked: it fetches new activities, downloads the readings they are missing, finds your sections, and writes backups. The background jobs screen says whether any of it needs you, then what runs and what waits.
@@ -94,11 +98,15 @@ Two jobs in **{{label backgroundJobs.group.libraryUpkeep}}** only have work when
 
 Pressing a row opens that job's page. It says what the job is for, then shows:
 
-- **{{label backgroundJobs.page.source.intervalsIcu}}**: the Source section names the service the job gets its data from: intervals.icu, Garmin, the map tile server or the places you chose for backups. A job that asks no service reads "{{label backgroundJobs.page.source.thisDevice}}". The sync, the readings and elevation downloads and the refetch also read "{{label backgroundJobs.page.source.weather}}" The weather arrives inside the activity data intervals.icu already sends. No job looks it up.
+- **{{label backgroundJobs.page.source.intervalsIcu}}**: the Source section names the service the job gets its data from: intervals.icu, Garmin, the map tile server or the places you chose for backups. A job that asks no service reads "{{label backgroundJobs.page.source.thisDevice}}". The sync, the readings and elevation downloads and the refetch also read "{{label backgroundJobs.page.source.weather}}". The weather arrives inside the activity data intervals.icu already sends. No job looks it up.
 - **{{label backgroundJobs.page.progress}}**: how many activities are done of the total, and, while it runs, the rate and the time left.
 - **{{label backgroundJobs.page.limits}}**: the share of the day's requests to intervals.icu the job has used and when it resets, a hold when the server or the request limit has stopped it, and the job it waits behind.
 - **{{label backgroundJobs.errors.title}}**: what went wrong, grouped by reason with a count. Pressing a reason opens the activities that failed for it.
 - **{{label backgroundJobs.page.runs}}**: the most recent runs, each with when it ran, what it did, how it ended and how long it took. **{{label backgroundJobs.page.olderRuns}}** brings in the ones before them.
+
+A wait is said once, under the title, such as "Today's downloads are used up by other activity data, resumes 11:18". **{{label backgroundJobs.page.limits}}** keeps the share used and when it resets, and a control that cannot be taken gives its own reason.
+
+**{{label backgroundJobs.jobTitle.originalFiles}}** says why it exists: from version 0.5, Veloq keeps the original file of every activity on your phone, so your library is yours to back up. The files arrive a few at a time in the background, and nothing else waits for them.
 
 The Garmin pull offers Pause and Cancel run while it runs. A pause lasts until you resume, and Resume carries on from the month the pull reached. Cancel run ends the pass and holds nothing. When Garmin refuses the key, the page offers a link to the Garmin page, where the key is replaced.
 
@@ -109,6 +117,7 @@ What each control does:
 - **{{label backgroundJobs.controls.runNow}}** starts the job now rather than waiting for its turn.
 - **{{label backgroundJobs.controls.cancelRun}}** ends the run at its next safe point. What a cancel loses depends on the job. A cancelled section search discards its work so far, a cancelled backup discards the file being written, a cancelled rebuild runs again at the next launch, and a cancelled import keeps what is already stored.
 - **{{label backgroundJobs.controls.retryFailed}}** asks again for the activities the job gave up on.
+- **{{label backgroundJobs.controls.downloadMoreToday}}** lets the original files job draw on what is left of today's requests, past its usual daily amount, and starts a pass at once. The line under it says how many more it uses. When today has no room it is greyed out with the time the day resets. It is on the original files page and under Catching up in Backup & restore.
 
 A control that cannot be taken says why: the job waits behind another, route matching is off, there is nothing to do, you are offline or signed out, or a hold lasts until a time it names.
 
@@ -132,13 +141,15 @@ Pressing a run opens its detail:
 
 - **{{label backgroundJobs.run.why}}**: the reason the run ended, and what it left for a later run, or that it left nothing.
 - **{{label backgroundJobs.run.when}}**: when it started and finished, and how long it took.
-- **{{label backgroundJobs.run.counts}}**: what it took on, added, changed, retired and failed, each in the unit the job counts, such as activities, sections, tiles or files. A count the job does not measure is not shown.
+- **{{label backgroundJobs.run.counts}}**: what it took on, added, changed, retired and failed, each in the unit the job counts, such as activities, sections, tiles or files. A count the job does not measure is not shown. A rebuild whose counts wait on elevation shows **{{label backgroundJobs.run.countsOwed}}** in place of them, until the download is done.
 
 A sync names the activities it added and changed, counts the ones that left intervals.icu as retired, and leaves a run even when it only removed. The removed activities are named in the activity's own history.
 
 Under the counts, the run names what it touched, one group for each kind of thing and what it did to it. **{{label backgroundJobs.run.groups.trigger}}** names the activities that woke it up. The sections and routes it formed, re-cut, merged or dissolved come from their own histories, so a section you re-cut by hand in the same second stays yours and is not listed as the run's. Each group gives its full count and its first 50, and **{{label backgroundJobs.run.showMore}}** brings in the rest.
 
 Pressing a section opens that very change in the section's history, which works for a section that is gone too. A route, an activity and a recording open their own pages. An activity removed since is listed by name and opens nothing.
+
+An import's errors name the file's own reason: not an activity, a route, changed since the scan, left out, did not decode, encrypted, too large or an unsupported format. A run that touched an import opens that import's entries.
 
 What failed is the run's own list: each item with the reason it failed, still there after a later run gets it through. A run from before Veloq kept what each run touched says "{{label backgroundJobs.run.notListed}}", and shows **{{label backgroundJobs.errors.title}}** still standing from its time instead.
 

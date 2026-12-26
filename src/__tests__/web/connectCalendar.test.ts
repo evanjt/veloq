@@ -753,7 +753,7 @@ describe("the athlete's own lines beside a source's events", () => {
     savedWorkoutId: null,
     savedWorkoutName: null,
     copiedFromActivityId: null,
-    recordedActivityId: null,
+    activityIds: [],
     kind: 'session',
     endDay: day,
     startsAt: null,

@@ -101,6 +101,88 @@
         "page": "test page",
         "protocol": 3
       },
+      "fields": [
+        {
+          "name": "client",
+          "depth": 0,
+          "type": "FfiLinkClient",
+          "unit": null,
+          "required": false,
+          "doc": "What the client says it is, when it says."
+        },
+        {
+          "name": "keepsCopy",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Whether a browser keeps a copy of the library on its computer. Absent from an older page, which reads as unknown."
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "`browser` or `tool`."
+        },
+        {
+          "name": "tool",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "toolVersion",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "userAgent",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "minProtocol",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "onlyDirect",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Whether the client is set to connect only directly. The phone then never waits for it in a relay room. Absent from an older page, which leaves the link as it was."
+        },
+        {
+          "name": "page",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "protocol",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "link.hello",
@@ -114,6 +196,16 @@
       "clock": [],
       "doc": "Removes the asking browser from the phone's linked devices, with its pairing, its imports and its exports. The connection stays up long enough to carry the answer, and any later request on it is refused as not linked. A browser the phone has not linked is refused.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "link.unlink",
@@ -127,6 +219,24 @@
       "clock": [],
       "doc": "What moved in the library since a revision: the domains, and the items of each that changed or are gone. A client with no copy asks with an empty epoch and is told to reset with the current epoch and revision, as is one whose epoch is not this library's.",
       "example": {},
+      "fields": [
+        {
+          "name": "epoch",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "revision",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "The revision the copy was last settled at. A plain count."
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "sync.changes",
@@ -140,6 +250,216 @@
       "clock": [],
       "doc": "One page of the activity feed, narrowed by a search, sport families, a span of start times, size bounds and the stored-figure, sport, device and flag filters.",
       "example": {},
+      "fields": [
+        {
+          "name": "filters",
+          "depth": 0,
+          "type": "FfiFeedFilters",
+          "unit": null,
+          "required": false,
+          "doc": "Bounds on stored figures, exact sports and devices, and yes-or-no flags, all of which a row passes. Absent narrows nothing."
+        },
+        {
+          "name": "devices",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact device names; any listed one matches."
+        },
+        {
+          "name": "figures",
+          "depth": 1,
+          "type": "FfiFeedFigureRange[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "figure",
+          "depth": 2,
+          "type": "one of climb, load, averageHeartRate, maxHeartRate, averagePower, normalisedPower, intensity, averageSpeed, cadence, calories, temperature, elapsedTime, effort, feel, climbPerKm",
+          "unit": null,
+          "required": true,
+          "doc": "A stored figure a feed filter bounds. A row that lacks the figure fails a bound on it."
+        },
+        {
+          "name": "max",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "min",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "flags",
+          "depth": 1,
+          "type": "FfiFeedFlagFilter[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "flag",
+          "depth": 2,
+          "type": "one of indoor, hasPower, hasHeartRate, hasTrack, hiddenFromHeatmap, needsAttention, labelled",
+          "unit": null,
+          "required": true,
+          "doc": "A yes-or-no fact about an activity a feed filter asks for."
+        },
+        {
+          "name": "wanted",
+          "depth": 2,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "importRun",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": "Only the rides the import run with this id stored, those stored beside a candidate among them. None narrows nothing."
+        },
+        {
+          "name": "labels",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "The athlete's labels; an activity carrying any listed one matches. A label is compared on its folded key, so case and spacing do not matter."
+        },
+        {
+          "name": "sports",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact sport names as the body carries them; any listed one matches."
+        },
+        {
+          "name": "lean",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Answer `rows` in place of cards and previews."
+        },
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "None asks for the largest page the phone allows."
+        },
+        {
+          "name": "maxDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive upper bound on distance in metres; None is unbounded."
+        },
+        {
+          "name": "maxMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive upper bound on moving time in seconds; None is unbounded."
+        },
+        {
+          "name": "minDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive lower bound on distance in metres; None is unbounded."
+        },
+        {
+          "name": "minMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive lower bound on moving time in seconds; None is unbounded."
+        },
+        {
+          "name": "needle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "newestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Inclusive start time in epoch seconds; None reaches the newest."
+        },
+        {
+          "name": "offset",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "oldestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Inclusive start time in epoch seconds; None reaches the oldest."
+        },
+        {
+          "name": "sort",
+          "depth": 0,
+          "type": "FfiFeedSort",
+          "unit": null,
+          "required": false,
+          "doc": "The order of the whole match before the page is cut; None is newest first."
+        },
+        {
+          "name": "descending",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "key",
+          "depth": 1,
+          "type": "one of date, distance, movingTime, elevationGain, trainingLoad, name, averageHeartRate, maxHeartRate, averagePower, maxPower, normalisedPower, intensity, averageSpeed, maxSpeed, cadence, calories, temperature, elapsedTime, effort, feel",
+          "unit": null,
+          "required": true,
+          "doc": "The column a feed read orders by."
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "Empty matches every sport."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.page",
@@ -157,6 +477,176 @@
       "clock": [],
       "doc": "The count of a set of activities and the sum of their distance, moving time, elapsed time, climb, load and calories, each with how many rows carried it. The set is what a feed filter matches or a list of row keys.",
       "example": {},
+      "fields": [
+        {
+          "name": "filters",
+          "depth": 0,
+          "type": "FfiFeedFilters",
+          "unit": null,
+          "required": false,
+          "doc": "What a feed read narrows by beyond the window, the search, the sport families and the size bounds. Empty lists narrow nothing."
+        },
+        {
+          "name": "devices",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact device names; any listed one matches."
+        },
+        {
+          "name": "figures",
+          "depth": 1,
+          "type": "FfiFeedFigureRange[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "figure",
+          "depth": 2,
+          "type": "one of climb, load, averageHeartRate, maxHeartRate, averagePower, normalisedPower, intensity, averageSpeed, cadence, calories, temperature, elapsedTime, effort, feel, climbPerKm",
+          "unit": null,
+          "required": true,
+          "doc": "A stored figure a feed filter bounds. A row that lacks the figure fails a bound on it."
+        },
+        {
+          "name": "max",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "min",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "flags",
+          "depth": 1,
+          "type": "FfiFeedFlagFilter[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "flag",
+          "depth": 2,
+          "type": "one of indoor, hasPower, hasHeartRate, hasTrack, hiddenFromHeatmap, needsAttention, labelled",
+          "unit": null,
+          "required": true,
+          "doc": "A yes-or-no fact about an activity a feed filter asks for."
+        },
+        {
+          "name": "wanted",
+          "depth": 2,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "importRun",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": "Only the rides the import run with this id stored, those stored beside a candidate among them. None narrows nothing."
+        },
+        {
+          "name": "labels",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "The athlete's labels; an activity carrying any listed one matches. A label is compared on its folded key, so case and spacing do not matter."
+        },
+        {
+          "name": "sports",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact sport names as the body carries them; any listed one matches."
+        },
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "Row keys of the activities to total; at most [`MAX_TOTAL_IDS`]. None totals whatever the filter matches."
+        },
+        {
+          "name": "maxDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "maxMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "minDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "minMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "needle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "newestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "oldestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "Empty matches every sport."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.totals",
@@ -173,6 +663,168 @@
       "clock": [],
       "doc": "The totals of what a feed filter matches, one group per label the matches carry and one for those with none. An activity with two labels is in both groups and counted once in the whole.",
       "example": {},
+      "fields": [
+        {
+          "name": "filters",
+          "depth": 0,
+          "type": "FfiFeedFilters",
+          "unit": null,
+          "required": false,
+          "doc": "What a feed read narrows by beyond the window, the search, the sport families and the size bounds. Empty lists narrow nothing."
+        },
+        {
+          "name": "devices",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact device names; any listed one matches."
+        },
+        {
+          "name": "figures",
+          "depth": 1,
+          "type": "FfiFeedFigureRange[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "figure",
+          "depth": 2,
+          "type": "one of climb, load, averageHeartRate, maxHeartRate, averagePower, normalisedPower, intensity, averageSpeed, cadence, calories, temperature, elapsedTime, effort, feel, climbPerKm",
+          "unit": null,
+          "required": true,
+          "doc": "A stored figure a feed filter bounds. A row that lacks the figure fails a bound on it."
+        },
+        {
+          "name": "max",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "min",
+          "depth": 2,
+          "type": "number",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "flags",
+          "depth": 1,
+          "type": "FfiFeedFlagFilter[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "flag",
+          "depth": 2,
+          "type": "one of indoor, hasPower, hasHeartRate, hasTrack, hiddenFromHeatmap, needsAttention, labelled",
+          "unit": null,
+          "required": true,
+          "doc": "A yes-or-no fact about an activity a feed filter asks for."
+        },
+        {
+          "name": "wanted",
+          "depth": 2,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "importRun",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": "Only the rides the import run with this id stored, those stored beside a candidate among them. None narrows nothing."
+        },
+        {
+          "name": "labels",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "The athlete's labels; an activity carrying any listed one matches. A label is compared on its folded key, so case and spacing do not matter."
+        },
+        {
+          "name": "sports",
+          "depth": 1,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "Exact sport names as the body carries them; any listed one matches."
+        },
+        {
+          "name": "maxDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "maxMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "minDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "minMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "needle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "newestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "oldestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "Empty matches every sport."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.labelTotals",
@@ -189,6 +841,16 @@
       "clock": [],
       "doc": "Every label of the library with how many activities carry it, the most used first.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "labels.list",
@@ -208,6 +870,16 @@
       "example": {
         "nowWallSeconds": 1737050000
       },
+      "fields": [
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.summary",
@@ -227,6 +899,16 @@
       "example": {
         "days": 30
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.sparklines",
@@ -248,6 +930,16 @@
           "i1"
         ]
       },
+      "fields": [
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.highlights",
@@ -266,6 +958,16 @@
       "clock": [],
       "doc": "The span of dates, distances, durations and every other stored figure the library holds, and the sports and devices with their counts, which the feed filter bars and pickers draw.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "feed.filterBounds",
@@ -284,6 +986,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -305,6 +1017,16 @@
       "example": {
         "id": "r1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "activity.preview",
@@ -320,6 +1042,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -346,6 +1078,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -370,6 +1112,32 @@
           "watts"
         ]
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "packed",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Answer each series but the track in the store's quantised encoding, which records its sample count and scale, instead of as float runs. Protocol 4."
+        },
+        {
+          "name": "types",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -392,6 +1160,32 @@
         "id": "i1",
         "to": 10
       },
+      "fields": [
+        {
+          "name": "from",
+          "depth": 0,
+          "type": "number",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "to",
+          "depth": 0,
+          "type": "number",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "stored",
       "item": {
         "argument": "id",
@@ -412,6 +1206,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -433,6 +1237,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -454,6 +1268,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -476,6 +1300,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -525,6 +1359,152 @@
         "wellnessNewest": "2025-01-31",
         "wellnessOldest": "2025-01-01"
       },
+      "fields": [
+        {
+          "name": "activeWindowDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": "Sections last visited beyond this many days get no efficiency trend"
+        },
+        {
+          "name": "chronicStart",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "Start of the four-week chronic window, filled by the engine"
+        },
+        {
+          "name": "currentEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "Current wall-clock second; the engine derives both week windows from it"
+        },
+        {
+          "name": "currentStart",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "Start of the current week, filled by the engine from current_end"
+        },
+        {
+          "name": "historyLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": "History points a card carries at most, per section and per trend. The graphic is a strip a few dozen pixels wide, so the read is capped rather than carrying a library of laps across the bridge."
+        },
+        {
+          "name": "includeSections",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": "Whether section-derived insights are wanted at all"
+        },
+        {
+          "name": "prevEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "End of the previous elapsed week, filled by the engine"
+        },
+        {
+          "name": "prevStart",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "Start of the previous week, filled by the engine"
+        },
+        {
+          "name": "rankedLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": "Ranked sections requested per sport"
+        },
+        {
+          "name": "strengthMonth",
+          "depth": 0,
+          "type": "FfiTimestampRange",
+          "unit": null,
+          "required": true,
+          "doc": "Trailing month the strength summary covers"
+        },
+        {
+          "name": "endTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "strengthWeeks",
+          "depth": 0,
+          "type": "FfiTimestampRange[]",
+          "unit": null,
+          "required": true,
+          "doc": "Trailing weeks the strength summary covers"
+        },
+        {
+          "name": "endTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "todayStart",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "Start of today"
+        },
+        {
+          "name": "wellnessNewest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "Newest day of it, which is normally today in the athlete's own zone"
+        },
+        {
+          "name": "wellnessOldest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "Oldest day of the wellness window form is read from, `YYYY-MM-DD`"
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "insights.data",
@@ -550,6 +1530,24 @@
         "newestTs": 86400,
         "oldestTs": 0
       },
+      "fields": [
+        {
+          "name": "newestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "oldestTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "insights.plannedEvents",
@@ -573,6 +1571,40 @@
         "nowWallSeconds": 1780000000,
         "oldest": "2026-06-01"
       },
+      "fields": [
+        {
+          "name": "grain",
+          "depth": 0,
+          "type": "one of days, weeks",
+          "unit": null,
+          "required": true,
+          "doc": "How much of each day a calendar read answers."
+        },
+        {
+          "name": "newest",
+          "depth": 0,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "The last local day of the window, `YYYY-MM-DD`, inclusive."
+        },
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "The athlete's wall clock now, in the seconds an activity's date is recorded in. Decides today and which week is still running."
+        },
+        {
+          "name": "oldest",
+          "depth": 0,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "The first local day of the window, `YYYY-MM-DD`."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "calendar.screen",
@@ -595,6 +1627,24 @@
         "limit": 5,
         "sportType": "Ride"
       },
+      "fields": [
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "insights.workoutSections",
@@ -611,6 +1661,400 @@
       "clock": [],
       "doc": "The routes screen's data: the route groups and sections the phone has found, narrowed by the query.",
       "example": {},
+      "fields": [
+        {
+          "name": "groupDescending",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Whether the group order runs high to low. `None` is the order's own direction (`FfiGroupSort::descending_by_default`)."
+        },
+        {
+          "name": "groupLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "groupOffset",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "groupSearch",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "Case-insensitive substring of the group name. Empty matches everything."
+        },
+        {
+          "name": "groupSort",
+          "depth": 0,
+          "type": "one of nearby, activities, distance, name",
+          "unit": null,
+          "required": false,
+          "doc": "The order the routes list is in. `Nearby` is the engine's own distance ranking, which is why the order is an argument rather than something the list redoes after it has been paged."
+        },
+        {
+          "name": "groupSportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "Keeps the groups whose members include this sport. A group is in every sport any member was recorded in, so a mixed route shows under each."
+        },
+        {
+          "name": "minGroupActivityCount",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "routeFilters",
+          "depth": 0,
+          "type": "FfiRouteFilters",
+          "unit": null,
+          "required": false,
+          "doc": "What narrows the routes list past the search and the minimum, all optional and applied over the whole library before the page is cut. A range keeps both ends. The sport families and the months are judged on the same attempt: a route matches Run with January only when one counted attempt is a run in January. An excluded attempt and an attempt with no moving time are not counted."
+        },
+        {
+          "name": "maxAwayM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Most distance from the athlete to the route's start, inclusive. Ignored while the athlete has no position."
+        },
+        {
+          "name": "maxClimbM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Most climb of the representative activity, inclusive."
+        },
+        {
+          "name": "maxClimbPerKm",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre_per_kilometre",
+          "required": false,
+          "doc": "Most climb per kilometre of the representative, inclusive."
+        },
+        {
+          "name": "maxLengthM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Longest route kept, inclusive."
+        },
+        {
+          "name": "maxUsualTimeS",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Most usual time, inclusive."
+        },
+        {
+          "name": "minAwayM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Least distance from the athlete to the route's start, inclusive. Ignored while the athlete has no position."
+        },
+        {
+          "name": "minClimbM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Least climb of the representative activity, inclusive, by the feed's climb rule. A route with no climb fails."
+        },
+        {
+          "name": "minClimbPerKm",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre_per_kilometre",
+          "required": false,
+          "doc": "Least climb per kilometre of the representative, inclusive. A route with no climb, or under a kilometre long, fails."
+        },
+        {
+          "name": "minLengthM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Shortest route kept, by the representative's distance, inclusive."
+        },
+        {
+          "name": "minUsualTimeS",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Least usual time, inclusive. A route with no usual time is dropped."
+        },
+        {
+          "name": "months",
+          "depth": 1,
+          "type": "number[]",
+          "unit": "month",
+          "required": false,
+          "doc": "The months of the year, `1` to `12`, in any year. Empty is every month."
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 1,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "The sport families kept. Empty is every family."
+        },
+        {
+          "name": "sectionDescending",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Whether the section order runs high to low. `None` is the order's own direction (`FfiSectionSort::descending_by_default`). A section with no rank stays last in either direction, and a removed section follows every shown one."
+        },
+        {
+          "name": "sectionFilters",
+          "depth": 0,
+          "type": "FfiSectionFilters",
+          "unit": null,
+          "required": false,
+          "doc": "The four kinds the sections list can hide, and the recent-record narrowing. Each kind is true when it is hidden, which is how the screen holds them. `recent_record_days` above zero keeps only the sections that hold a record set inside that many days, judged as the insights read judges its recent records with `recent_record_min_outings`; zero keeps every section."
+        },
+        {
+          "name": "hideAuto",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "hideCustom",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "hideDisabled",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "hideUnaccepted",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of climb, descent",
+          "unit": null,
+          "required": false,
+          "doc": "Keeps only the sections of this kind. A section with no class fails."
+        },
+        {
+          "name": "markWellnessLinks",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Marks each row with what its wellness card can say, without narrowing the list."
+        },
+        {
+          "name": "maxAwayM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Most distance from the athlete to the section's start, inclusive. Ignored while the athlete has no position."
+        },
+        {
+          "name": "maxClimbM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Most climb kept, inclusive."
+        },
+        {
+          "name": "maxDaysSinceLast",
+          "depth": 1,
+          "type": "number",
+          "unit": "day",
+          "required": false,
+          "doc": "Keeps only the sections last done at most this many days ago, in the chosen sport when one is chosen. A section never done is dropped."
+        },
+        {
+          "name": "maxGradePercent",
+          "depth": 1,
+          "type": "number",
+          "unit": "percent",
+          "required": false,
+          "doc": "Most average grade kept, inclusive, signed."
+        },
+        {
+          "name": "maxLengthM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Longest section kept, inclusive."
+        },
+        {
+          "name": "minAwayM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Least distance from the athlete to the section's start, inclusive. Read as the row's distance is read, and ignored while the athlete has no position."
+        },
+        {
+          "name": "minClimbM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Least climb kept, inclusive, on the figure the row prints (`FfiSectionWithPolyline::elevation_m`). A section with none fails."
+        },
+        {
+          "name": "minGradePercent",
+          "depth": 1,
+          "type": "number",
+          "unit": "percent",
+          "required": false,
+          "doc": "Least average grade kept, inclusive, signed: below 0 is a descent. A section with no grade fails."
+        },
+        {
+          "name": "minLengthM",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Shortest section kept, inclusive."
+        },
+        {
+          "name": "onlyUnaccepted",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Keeps only the shown auto sections the athlete has not accepted, the subset the review counter counts."
+        },
+        {
+          "name": "onlyWellnessLinks",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Keeps only the sections whose wellness card can say something: a link that clears the correction, or enough attempts to tell there is none."
+        },
+        {
+          "name": "recentRecordDays",
+          "depth": 1,
+          "type": "number",
+          "unit": "day",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "recentRecordMinOutings",
+          "depth": 1,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "trendFilter",
+          "depth": 1,
+          "type": "number",
+          "unit": "code",
+          "required": false,
+          "doc": "Keeps only the sections whose arrow points one way: `1` the ones getting faster, `-1` the ones getting slower, `0` every section. The verdict is the one the row's arrow shows, so a section with no arrow matches neither."
+        },
+        {
+          "name": "sectionLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sectionOffset",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sectionSearch",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "Case-insensitive substring of the section name. Empty matches everything."
+        },
+        {
+          "name": "sectionSort",
+          "depth": 0,
+          "type": "one of nearby, signature, visits, distance, name, best, last, gain, grade",
+          "unit": null,
+          "required": false,
+          "doc": "The order the sections list is in. `Signature` is the engine's interestingness percentile, pooled or within one sport."
+        },
+        {
+          "name": "sectionSportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "Keeps the sections taken in this sport, and makes `Signature` read the within-sport percentile rather than the pooled one."
+        },
+        {
+          "name": "userLat",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "userLng",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "routes.screen",
@@ -631,6 +2075,16 @@
       "example": {
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -655,6 +2109,48 @@
         "id": "g1",
         "timeRangeDays": 365
       },
+      "fields": [
+        {
+          "name": "highlightActivityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportFilter",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Where the range ends, epoch seconds on the activity dates' wall clock, inclusive. Absent, the range ends now. A float so TypeScript reads a number, and whole seconds stay exact to 2^53."
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -688,6 +2184,56 @@
           "heartRate"
         ]
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "laps",
+          "depth": 0,
+          "type": "FfiLinkSeriesLap[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "activityId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 1,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "series",
+          "depth": 0,
+          "type": "one of speed, heartRate, power, cadence, timeGap[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -711,6 +2257,32 @@
       "example": {
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "currentActivityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportTypeFilter",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -735,6 +2307,48 @@
         "id": "g1",
         "timeRangeDays": 365
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "recentLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFilter",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Where the range ends, epoch seconds on the activity dates' wall clock, inclusive. Absent, the range ends now. A float so TypeScript reads a number, and whole seconds stay exact to 2^53."
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -758,6 +2372,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -781,6 +2405,48 @@
         "id": "s1",
         "timeRangeDays": 365
       },
+      "fields": [
+        {
+          "name": "highlightActivityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportFilter",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Where the range ends, epoch seconds on the activity dates' wall clock, inclusive. Absent, the range ends now. A float so TypeScript reads a number, and whole seconds stay exact to 2^53."
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -808,6 +2474,56 @@
           "cadence"
         ]
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "laps",
+          "depth": 0,
+          "type": "FfiLinkSeriesLap[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "activityId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 1,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "series",
+          "depth": 0,
+          "type": "one of speed, heartRate, power, cadence, timeGap[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -832,6 +2548,48 @@
         "id": "s1",
         "timeRangeDays": 365
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "recentLimit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFilter",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "timeRangeEnd",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Where the range ends, epoch seconds on the activity dates' wall clock, inclusive. Absent, the range ends now. A float so TypeScript reads a number, and whole seconds stay exact to 2^53."
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -854,6 +2612,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -876,6 +2644,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -899,6 +2677,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -919,6 +2707,16 @@
       "clock": [],
       "doc": "The sections the athlete retired, which the phone lists and can restore.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "sections.retired",
@@ -935,6 +2733,16 @@
       "clock": [],
       "doc": "Every name the athlete gave to ground, with the section showing each now, or none while the name is dormant.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "sections.names",
@@ -967,6 +2775,72 @@
           "nowWallSeconds": 86400
         }
       },
+      "fields": [
+        {
+          "name": "spanDays",
+          "depth": 0,
+          "type": "number[]",
+          "unit": "day",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "windows",
+          "depth": 0,
+          "type": "FfiFitnessScreenWindows",
+          "unit": null,
+          "required": true,
+          "doc": "The windows the fitness tab's calendar, week and year cards draw, each fixed for as long as it stays mounted. The front end names them because its grid and its season cards lay out the same days."
+        },
+        {
+          "name": "heatmapFirstDay",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "The first day the heatmap may draw, its cap, and its last drawn day, `YYYY-MM-DD`, inclusive. The read answers the first day it draws."
+        },
+        {
+          "name": "heatmapLastDay",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "months",
+          "depth": 1,
+          "type": "FfiTimestampRange",
+          "unit": null,
+          "required": true,
+          "doc": "The span the monthly rows cover."
+        },
+        {
+          "name": "endTs",
+          "depth": 2,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 2,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "nowWallSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": "The instant the weekly card's periods and the season card's year and month to date run to, in the wall-clock seconds an activity's date is recorded in."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.screen",
@@ -987,6 +2861,24 @@
         "newest": "2026-01-31",
         "oldest": "2026-01-01"
       },
+      "fields": [
+        {
+          "name": "newest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "oldest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.wellness",
@@ -1006,6 +2898,24 @@
         "endTs": 86400,
         "startTs": 0
       },
+      "fields": [
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.loads",
@@ -1032,6 +2942,64 @@
           "startTs": 0
         }
       },
+      "fields": [
+        {
+          "name": "current",
+          "depth": 0,
+          "type": "FfiLinkPeriodWindow",
+          "unit": null,
+          "required": true,
+          "doc": "An inclusive window of wall-clock seconds."
+        },
+        {
+          "name": "endTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "previous",
+          "depth": 0,
+          "type": "FfiLinkPeriodWindow",
+          "unit": null,
+          "required": true,
+          "doc": "An inclusive window of wall-clock seconds."
+        },
+        {
+          "name": "endTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.periods",
@@ -1053,6 +3021,40 @@
         "endTs": 86400,
         "sportFamilies": []
       },
+      "fields": [
+        {
+          "name": "bucket",
+          "depth": 0,
+          "type": "one of day, week, month, year",
+          "unit": null,
+          "required": true,
+          "doc": "The span a totals bucket covers."
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The window's first second, or none for all time."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.totals",
@@ -1072,6 +3074,56 @@
         "endTs": 86400,
         "startTs": 0
       },
+      "fields": [
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "pair",
+          "depth": 0,
+          "type": "FfiActivityColumnPair",
+          "unit": null,
+          "required": false,
+          "doc": "The two columns a trend runs through: `y` as a line of `x`."
+        },
+        {
+          "name": "x",
+          "depth": 1,
+          "type": "one of distance, movingTime, climb, load, averageHeartRate, maxHeartRate, averagePower, normalisedPower, intensity, efficiencyFactor, decoupling, averageSpeed, calories",
+          "unit": null,
+          "required": true,
+          "doc": "The figures `fitness.activities` packs as columns, and the ones a trend pairs."
+        },
+        {
+          "name": "y",
+          "depth": 1,
+          "type": "one of distance, movingTime, climb, load, averageHeartRate, maxHeartRate, averagePower, normalisedPower, intensity, efficiencyFactor, decoupling, averageSpeed, calories",
+          "unit": null,
+          "required": true,
+          "doc": "The figures `fitness.activities` packs as columns, and the ones a trend pairs."
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.activities",
@@ -1093,6 +3145,40 @@
         "startTs": 0,
         "zoneType": "power"
       },
+      "fields": [
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "zoneType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.zones",
@@ -1115,6 +3201,48 @@
         "startTs": 0,
         "zoneType": "power"
       },
+      "fields": [
+        {
+          "name": "bucket",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sportType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "zoneType",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.zoneSeries",
@@ -1134,6 +3262,32 @@
         "days": 42,
         "sport": "Ride"
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The last second of the window, in the wall-clock epoch seconds activities are dated in; absent is today."
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.powerCurve",
@@ -1155,6 +3309,40 @@
         "days": 42,
         "sport": "Run"
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The last second of the window, in the wall-clock epoch seconds activities are dated in; absent is today."
+        },
+        {
+          "name": "gap",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.paceCurve",
@@ -1176,6 +3364,32 @@
         "days": 42,
         "sport": "Ride"
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The last second of the window, in the wall-clock epoch seconds activities are dated in; absent is today."
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.hrCurve",
@@ -1202,6 +3416,56 @@
           }
         ]
       },
+      "fields": [
+        {
+          "name": "gap",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 0,
+          "type": "one of power, pace, hr",
+          "unit": null,
+          "required": true,
+          "doc": "Which curve the windows are read as."
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "windows",
+          "depth": 0,
+          "type": "FfiLinkCurveWindowAsk[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "days",
+          "depth": 1,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 1,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The last second of the window, in the wall-clock epoch seconds activities are dated in; absent is today."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.curveSet",
@@ -1229,6 +3493,40 @@
           "watts"
         ]
       },
+      "fields": [
+        {
+          "name": "axis",
+          "depth": 0,
+          "type": "one of distance, time",
+          "unit": null,
+          "required": true,
+          "doc": "What the x axis of a comparison counts."
+        },
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "points",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "types",
+          "depth": 0,
+          "type": "one of velocity, heartrate, watts, cadence, altitude[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "compare.series",
@@ -1252,6 +3550,24 @@
         ],
         "kind": "power"
       },
+      "fields": [
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 0,
+          "type": "one of power, pace, hr",
+          "unit": null,
+          "required": true,
+          "doc": "Which curve the windows are read as."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "compare.curves",
@@ -1272,6 +3588,24 @@
       "example": {
         "days": 42
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "The last second of the window, in the wall-clock epoch seconds activities are dated in; absent is today."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "fitness.bestEfforts",
@@ -1295,6 +3629,32 @@
         "nowWallSeconds": 1737050000,
         "periodDays": 30
       },
+      "fields": [
+        {
+          "name": "endTs",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": "Any wall-clock second on the period's last day, in the space activities are dated in; absent is today. The weekly rows keep reading the weeks up to today."
+        },
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "periodDays",
+          "depth": 0,
+          "type": "number",
+          "unit": "day",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.screen",
@@ -1314,6 +3674,24 @@
       "example": {
         "exerciseCategory": 7
       },
+      "fields": [
+        {
+          "name": "exerciseCategory",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "exerciseNameId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": "The exercise's name within its category; absent asks for the sets recorded with none."
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.exercise",
@@ -1331,6 +3709,16 @@
       "clock": [],
       "doc": "Every exercise the athlete has done, all time, latest first, with its sessions, dates, records and recent one-rep estimates.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.exercises",
@@ -1351,6 +3739,24 @@
         "activityId": "s1",
         "muscleSlug": "chest"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "muscleSlug",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "activityId",
@@ -1375,6 +3781,64 @@
       "example": {
         "nowWallSeconds": 1737050000
       },
+      "fields": [
+        {
+          "name": "afterCategory",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "afterName",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "equipment",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "muscle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "query",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "region",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.picker",
@@ -1396,6 +3860,32 @@
         "category": 7,
         "nowWallSeconds": 1737050000
       },
+      "fields": [
+        {
+          "name": "category",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "name",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.lastTime",
@@ -1417,6 +3907,16 @@
       "example": {
         "nowWallSeconds": 1737050000
       },
+      "fields": [
+        {
+          "name": "nowWallSeconds",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.groups",
@@ -1434,6 +3934,16 @@
       "clock": [],
       "doc": "The saved strength workouts.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.workouts",
@@ -1452,6 +3962,16 @@
       "example": {
         "id": "saved-1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1471,6 +3991,16 @@
       "clock": [],
       "doc": "The bars, plates and fixed-weight pieces the athlete owns, in their weight unit, or none when no setup is stored.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "strength.equipment",
@@ -1490,6 +4020,32 @@
         "fileName": "a.csv",
         "text": ""
       },
+      "fields": [
+        {
+          "name": "bytes",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "A run of bytes as one base64 string; a run of floats is its little-endian bytes."
+        },
+        {
+          "name": "fileName",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "strength.readSession",
@@ -1503,6 +4059,16 @@
       "clock": [],
       "doc": "The strength session being recorded and what the focus view shows of it, both none when no session is live.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "strength.live",
@@ -1516,6 +4082,7 @@
       "clock": [],
       "doc": "Every recording in the library, newest first.",
       "example": {},
+      "fields": [],
       "hold": "live",
       "item": null,
       "name": "recordings.list",
@@ -1531,6 +4098,16 @@
       "example": {
         "id": "b1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "recordings.get",
@@ -1548,6 +4125,96 @@
         "endDate": 2000000000,
         "startDate": 0
       },
+      "fields": [
+        {
+          "name": "distanceBand",
+          "depth": 0,
+          "type": "one of all, xShort, short, medium, long",
+          "unit": null,
+          "required": true,
+          "doc": "Distance range selected for the map in the current unit system."
+        },
+        {
+          "name": "endDate",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "isMetric",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "maxDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive upper bound on distance. None is unbounded."
+        },
+        {
+          "name": "maxMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive upper bound on moving time. None is unbounded."
+        },
+        {
+          "name": "minDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive lower bound on distance. None is unbounded."
+        },
+        {
+          "name": "minMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive lower bound on moving time. None is unbounded."
+        },
+        {
+          "name": "nameNeedle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "An empty list keeps every sport; otherwise any listed family keeps it."
+        },
+        {
+          "name": "sportTypes",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "startDate",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "map.screen",
@@ -1565,6 +4232,16 @@
       "clock": [],
       "doc": "The route lines of every route group, as GeoJSON text.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "geo.routeLines",
@@ -1586,6 +4263,104 @@
         "limit": 50,
         "startDate": 0
       },
+      "fields": [
+        {
+          "name": "distanceBand",
+          "depth": 0,
+          "type": "one of all, xShort, short, medium, long",
+          "unit": null,
+          "required": true,
+          "doc": "Distance range selected for the map in the current unit system."
+        },
+        {
+          "name": "endDate",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "isMetric",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": "The most lines to draw, the newest first. The engine draws no more than its own ceiling whatever this says."
+        },
+        {
+          "name": "maxDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive upper bound on distance. None is unbounded."
+        },
+        {
+          "name": "maxMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive upper bound on moving time. None is unbounded."
+        },
+        {
+          "name": "minDistance",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": false,
+          "doc": "Inclusive lower bound on distance. None is unbounded."
+        },
+        {
+          "name": "minMovingTime",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Inclusive lower bound on moving time. None is unbounded."
+        },
+        {
+          "name": "nameNeedle",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sportFamilies",
+          "depth": 0,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "An empty list keeps every sport; otherwise any listed family keeps it."
+        },
+        {
+          "name": "sportTypes",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "startDate",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "geo.tracks",
@@ -1605,6 +4380,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1626,6 +4411,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1648,6 +4443,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1670,6 +4475,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1691,6 +4506,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1712,6 +4537,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1734,6 +4569,24 @@
         "form": "json",
         "id": "saved-1"
       },
+      "fields": [
+        {
+          "name": "form",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "`json` or `fit`."
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1755,6 +4608,24 @@
       "example": {
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1778,6 +4649,24 @@
       "example": {
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1801,6 +4690,24 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1822,6 +4729,24 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1843,6 +4768,16 @@
       "example": {
         "id": "i1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "id",
@@ -1864,6 +4799,16 @@
       "clock": [],
       "doc": "Every section's line, as GeoJSON text.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "geo.sections",
@@ -1881,6 +4826,16 @@
       "example": {
         "groupId": "g1"
       },
+      "fields": [
+        {
+          "name": "groupId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1903,6 +4858,16 @@
       "example": {
         "groupId": "g1"
       },
+      "fields": [
+        {
+          "name": "groupId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1925,6 +4890,16 @@
       "example": {
         "groupId": "g1"
       },
+      "fields": [
+        {
+          "name": "groupId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "groupId",
@@ -1947,6 +4922,32 @@
       "example": {
         "sectionId": "s1"
       },
+      "fields": [
+        {
+          "name": "maxPoints",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "Cap the line to at most this many points, first and last kept. Absent or zero keeps it whole."
+        },
+        {
+          "name": "packed",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Answer the line as `packedLine`, one integer array, in place of GeoJSON text."
+        },
+        {
+          "name": "sectionId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -1969,6 +4970,24 @@
         "sectionId": "s1",
         "version": 1
       },
+      "fields": [
+        {
+          "name": "sectionId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": "A version number from `section.history`'s geometry versions."
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -1990,6 +5009,16 @@
       "example": {
         "sectionId": "s1"
       },
+      "fields": [
+        {
+          "name": "sectionId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": {
         "argument": "sectionId",
@@ -2013,6 +5042,64 @@
         "longitude": 7.0,
         "sport": "Ride"
       },
+      "fields": [
+        {
+          "name": "followedRouteId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "kinds",
+          "depth": 0,
+          "type": "one of route, section[]",
+          "unit": null,
+          "required": false,
+          "doc": "The kinds of place to list, so the limit counts only these. Absent or empty lists both."
+        },
+        {
+          "name": "latitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "longitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "maxPoints",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "Cap each line to at most this many points. Absent or zero keeps the read's default."
+        },
+        {
+          "name": "packed",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Carry each line as `packedLine` in place of `encodedCoords`."
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "nearby.places",
@@ -2031,6 +5118,40 @@
         "y": 2,
         "z": 3
       },
+      "fields": [
+        {
+          "name": "base",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "`light`, `dark` or `satellite`."
+        },
+        {
+          "name": "x",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "y",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "z",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "heatmap.tile",
@@ -2044,6 +5165,16 @@
       "clock": [],
       "doc": "How far the heatmap has been built.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "heatmap.progress",
@@ -2061,6 +5192,32 @@
         "longitude": 7.35,
         "zoom": 14
       },
+      "fields": [
+        {
+          "name": "latitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "longitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "zoom",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "heatmap.underPoint",
@@ -2078,6 +5235,16 @@
           "veloq-unit-preference"
         ]
       },
+      "fields": [
+        {
+          "name": "keys",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "settings.get",
@@ -2093,6 +5260,16 @@
       "clock": [],
       "doc": "The signed-in athlete's profile.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "settings.profile",
@@ -2108,6 +5285,16 @@
       "clock": [],
       "doc": "The map, summary card and notification choices the phone holds, each as named fields. Consent flags and the pending unregister stay on the phone.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "settings.preferences",
@@ -2123,6 +5310,16 @@
       "clock": [],
       "doc": "The thresholds settings screen's data.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "settings.thresholds",
@@ -2138,6 +5335,24 @@
       "clock": [],
       "doc": "Each sport's thresholds over a window: the figures its stored activities carried, the cycling eFTP and the stored threshold paces.",
       "example": {},
+      "fields": [
+        {
+          "name": "newest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "oldest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "settings.thresholdHistory",
@@ -2155,6 +5370,16 @@
       "clock": [],
       "doc": "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.jobsList",
@@ -2168,6 +5393,16 @@
       "clock": [],
       "doc": "The cache screen's data.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.cache",
@@ -2181,6 +5416,16 @@
       "clock": [],
       "doc": "The library by year and source: activities, tracks, streams and kept originals.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.library",
@@ -2194,6 +5439,16 @@
       "clock": [],
       "doc": "The backup screen's data.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.backup",
@@ -2207,6 +5462,16 @@
       "clock": [],
       "doc": "Every linked device and the id of the one that asked.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.linkedDevices",
@@ -2220,6 +5485,16 @@
       "clock": [],
       "doc": "The asking browser's own connections, newest first: when each came up and ended, why it ended, and the address it came from. Another browser's connections are never answered.",
       "example": {},
+      "fields": [
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "None asks for every connection the history keeps."
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.connections",
@@ -2233,6 +5508,16 @@
       "clock": [],
       "doc": "The counts of activities and tracks the library holds against those the sync has seen.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.coverage",
@@ -2246,6 +5531,16 @@
       "clock": [],
       "doc": "The state of the phone's sync with intervals.icu.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "status.sync",
@@ -2262,6 +5557,7 @@
         "id": "s_a",
         "name": "Col"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "section.rename",
@@ -2277,6 +5573,16 @@
       "example": {
         "intentId": "n1"
       },
+      "fields": [
+        {
+          "name": "intentId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.removeName",
@@ -2293,6 +5599,24 @@
         "id": "s1",
         "isLift": true
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "isLift",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.setLift",
@@ -2308,6 +5632,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.accept",
@@ -2325,6 +5659,16 @@
           "s2"
         ]
       },
+      "fields": [
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.acceptMany",
@@ -2338,6 +5682,16 @@
       "clock": [],
       "doc": "Accepts every suggested section.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.acceptAll",
@@ -2355,6 +5709,16 @@
           "s1"
         ]
       },
+      "fields": [
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.unaccept",
@@ -2370,6 +5734,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.enable",
@@ -2385,6 +5759,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.disable",
@@ -2403,6 +5787,24 @@
           "s2"
         ]
       },
+      "fields": [
+        {
+          "name": "enabled",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.setEnabledMany",
@@ -2418,6 +5820,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.delete",
@@ -2434,6 +5846,24 @@
         "activityId": "r1",
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.excludeActivity",
@@ -2450,6 +5880,24 @@
         "activityId": "r1",
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.includeActivity",
@@ -2467,6 +5915,32 @@
         "id": "s1",
         "startIndex": 0
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.excludeLap",
@@ -2484,6 +5958,32 @@
         "id": "s1",
         "startIndex": 0
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.includeLap",
@@ -2500,6 +6000,56 @@
         "edit": "expand",
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "edit",
+          "depth": 0,
+          "type": "one of trim, reset, expand, setReference, resetReference, revert",
+          "unit": null,
+          "required": true,
+          "doc": "The edits `section.editBounds` makes to a section's line."
+        },
+        {
+          "name": "endIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.editBounds",
@@ -2516,6 +6066,56 @@
         "edit": "expand",
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "edit",
+          "depth": 0,
+          "type": "one of trim, reset, expand, setReference, resetReference, revert",
+          "unit": null,
+          "required": true,
+          "doc": "The edits `section.editBounds` makes to a section's line."
+        },
+        {
+          "name": "endIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "version",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "section.boundsPreview",
@@ -2534,6 +6134,48 @@
         "sport": "Ride",
         "startIndex": 5
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "endIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "name",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startIndex",
+          "depth": 0,
+          "type": "number",
+          "unit": "index",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.create",
@@ -2550,6 +6192,24 @@
         "primaryId": "s1",
         "secondaryId": "s2"
       },
+      "fields": [
+        {
+          "name": "primaryId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "secondaryId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "section.mergePreview",
@@ -2566,6 +6226,24 @@
         "primaryId": "s1",
         "secondaryId": "s2"
       },
+      "fields": [
+        {
+          "name": "primaryId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "secondaryId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.merge",
@@ -2581,6 +6259,16 @@
       "example": {
         "id": "s1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "section.restore",
@@ -2597,6 +6285,7 @@
         "id": "g1",
         "name": "Valley loop"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "route.rename",
@@ -2613,6 +6302,24 @@
         "activityId": "r1",
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "route.excludeActivity",
@@ -2629,6 +6336,24 @@
         "activityId": "r1",
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "route.includeActivity",
@@ -2645,6 +6370,24 @@
         "activityId": "r2",
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "route.setReference",
@@ -2660,6 +6403,16 @@
       "example": {
         "id": "g1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "route.resetReference",
@@ -2676,6 +6429,24 @@
         "activityId": "r1",
         "hidden": true
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "hidden",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "heatmap.setHidden",
@@ -2695,6 +6466,24 @@
         ],
         "hidden": true
       },
+      "fields": [
+        {
+          "name": "activityIds",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "hidden",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "heatmap.setHiddenMany",
@@ -2711,6 +6500,64 @@
         "activityId": "r1",
         "edit": {}
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "changed",
+          "depth": 0,
+          "type": "one of name, sport, description, rpe[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "edit",
+          "depth": 0,
+          "type": "FfiActivityEdit",
+          "unit": null,
+          "required": true,
+          "doc": "What the athlete set on an activity. A `None` field is the source's value."
+        },
+        {
+          "name": "description",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "An empty description is the athlete removing the source's."
+        },
+        {
+          "name": "name",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "rpe",
+          "depth": 1,
+          "type": "number",
+          "unit": "point",
+          "required": true,
+          "doc": "The effort from 1 to 10."
+        },
+        {
+          "name": "sport",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "The sport, as intervals.icu names it."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "activity.setEdit",
@@ -2729,6 +6576,32 @@
           "r2"
         ]
       },
+      "fields": [
+        {
+          "name": "activityIds",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "add",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "remove",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "activity.setLabels",
@@ -2745,6 +6618,24 @@
         "from": "gravel",
         "to": "dirt"
       },
+      "fields": [
+        {
+          "name": "from",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "to",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "labels.rename",
@@ -2760,6 +6651,16 @@
       "example": {
         "label": "gravel"
       },
+      "fields": [
+        {
+          "name": "label",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "labels.remove",
@@ -2778,6 +6679,16 @@
           "r2"
         ]
       },
+      "fields": [
+        {
+          "name": "activityIds",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "activity.readyMany",
@@ -2791,6 +6702,16 @@
       "clock": [],
       "doc": "Stops the running fetch of activities before its next activity.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "activity.stopReadyMany",
@@ -2804,6 +6725,16 @@
       "clock": [],
       "doc": "The section and route detection settings.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "detection.settings",
@@ -2821,6 +6752,16 @@
       "example": {
         "enabled": false
       },
+      "fields": [
+        {
+          "name": "enabled",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "detection.setEnabled",
@@ -2837,6 +6778,24 @@
         "endpointThreshold": 200.0,
         "minMatchPct": 60.0
       },
+      "fields": [
+        {
+          "name": "endpointThreshold",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minMatchPct",
+          "depth": 0,
+          "type": "number",
+          "unit": "percent",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "detection.setStrictness",
@@ -2856,6 +6815,48 @@
         "minSectionLength": 150.0,
         "proximityThreshold": 200.0
       },
+      "fields": [
+        {
+          "name": "divergenceThreshold",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "maxSectionLength",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minActivities",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minSectionLength",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "proximityThreshold",
+          "depth": 0,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "detection.setSectionConfig",
@@ -2871,6 +6872,16 @@
       "example": {
         "limit": 3
       },
+      "fields": [
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "detection.previewAreas",
@@ -2887,6 +6898,24 @@
         "lat": 46.2,
         "lng": 7.35
       },
+      "fields": [
+        {
+          "name": "lat",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "lng",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "detection.previewCurrent",
@@ -2900,6 +6929,16 @@
       "clock": [],
       "doc": "Where the section preview run stands: idle, running, complete, cancelled, failed or refused, with its phase and percent.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "detection.previewProgress",
@@ -2913,6 +6952,16 @@
       "clock": [],
       "doc": "The finished section preview, once: the counts against the live catalogue and each section with its line packed and capped. Answers none while the run goes on and after it was taken.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "detection.previewTake",
@@ -2931,6 +6980,32 @@
           "minMatchPct": 60.0
         }
       },
+      "fields": [
+        {
+          "name": "strictness",
+          "depth": 0,
+          "type": "FfiLinkStrictness",
+          "unit": null,
+          "required": true,
+          "doc": "The two numbers route grouping is matched by, as the phone's grouping preview sets them: how much of a route has to match, in percent, and how far apart the two ends may be, in metres."
+        },
+        {
+          "name": "endpointThreshold",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minMatchPct",
+          "depth": 1,
+          "type": "number",
+          "unit": "percent",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "detection.groupingPreview",
@@ -2954,6 +7029,72 @@
         "lat": 46.2,
         "lng": 7.35
       },
+      "fields": [
+        {
+          "name": "config",
+          "depth": 0,
+          "type": "FfiSectionConfig",
+          "unit": null,
+          "required": true,
+          "doc": "Section config for FFI"
+        },
+        {
+          "name": "divergenceThreshold",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "maxSectionLength",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minActivities",
+          "depth": 1,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "minSectionLength",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "proximityThreshold",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "lat",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "lng",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "detection.previewStart",
@@ -2967,6 +7108,16 @@
       "clock": [],
       "doc": "Asks the section preview run to stop, and answers whether there was one.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "detection.previewCancel",
@@ -2983,6 +7134,24 @@
         "key": "veloq-theme-preference",
         "value": "dark"
       },
+      "fields": [
+        {
+          "name": "key",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "value",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "settings.set",
@@ -2999,6 +7168,24 @@
         "newest": "2026-06-30",
         "oldest": "2026-06-01"
       },
+      "fields": [
+        {
+          "name": "newest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "oldest",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.fetchWindow",
@@ -3017,6 +7204,72 @@
           "week": "2026-06-01"
         }
       },
+      "fields": [
+        {
+          "name": "draft",
+          "depth": 0,
+          "type": "FfiWeekPlanDraft",
+          "unit": null,
+          "required": true,
+          "doc": "A line as the athlete writes it, or as a fill offers it."
+        },
+        {
+          "name": "copiedFromActivityId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "day",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "A day inside that week, `None` for any day of it."
+        },
+        {
+          "name": "follow",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
+        },
+        {
+          "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "week",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "Any day of the line's week."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.weekAdd",
@@ -3036,6 +7289,80 @@
         },
         "id": "line-1"
       },
+      "fields": [
+        {
+          "name": "draft",
+          "depth": 0,
+          "type": "FfiWeekPlanDraft",
+          "unit": null,
+          "required": true,
+          "doc": "A line as the athlete writes it, or as a fill offers it."
+        },
+        {
+          "name": "copiedFromActivityId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "day",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "A day inside that week, `None` for any day of it."
+        },
+        {
+          "name": "follow",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
+        },
+        {
+          "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "week",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "Any day of the line's week."
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.weekEdit",
@@ -3052,6 +7379,32 @@
         "days": 1,
         "id": "line-1"
       },
+      "fields": [
+        {
+          "name": "days",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "withLater",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.weekMove",
@@ -3067,6 +7420,16 @@
       "example": {
         "id": "line-1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.weekRemove",
@@ -3083,6 +7446,32 @@
         "fromWeek": "2026-06-01",
         "week": "2026-06-08"
       },
+      "fields": [
+        {
+          "name": "fromWeek",
+          "depth": 0,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "source",
+          "depth": 0,
+          "type": "one of planned, done",
+          "unit": null,
+          "required": false,
+          "doc": "Lines or activities. Unset takes the lines when the week held any."
+        },
+        {
+          "name": "week",
+          "depth": 0,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "calendar.weekFillPreview",
@@ -3099,6 +7488,80 @@
         "drafts": [],
         "week": "2026-06-08"
       },
+      "fields": [
+        {
+          "name": "drafts",
+          "depth": 0,
+          "type": "FfiWeekPlanDraft[]",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "copiedFromActivityId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "day",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "A day inside that week, `None` for any day of it."
+        },
+        {
+          "name": "follow",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
+        },
+        {
+          "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "sport",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "week",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "Any day of the line's week."
+        },
+        {
+          "name": "week",
+          "depth": 0,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "calendar.weekFillAccept",
@@ -3114,6 +7577,7 @@
       "example": {
         "name": "Push"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "strength.saveWorkout",
@@ -3130,6 +7594,64 @@
         "fileName": "a.csv",
         "text": ""
       },
+      "fields": [
+        {
+          "name": "as",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "bytes",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": "A run of bytes as one base64 string; a run of floats is its little-endian bytes."
+        },
+        {
+          "name": "fileName",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "lengthSecs",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "name",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "start",
+          "depth": 0,
+          "type": "number",
+          "unit": "epoch_second",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.importSession",
@@ -3146,6 +7668,7 @@
         "id": "saved-1",
         "name": "Pull"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "strength.renameWorkout",
@@ -3161,6 +7684,16 @@
       "example": {
         "id": "saved-1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.deleteWorkout",
@@ -3178,6 +7711,7 @@
         "id": "saved-1",
         "name": "Push"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "strength.restoreWorkout",
@@ -3191,6 +7725,104 @@
       "clock": [],
       "doc": "Replaces the athlete's whole equipment setup, from lists in their weight unit or from a shared setup document; an empty one clears it. A weight or count that is not positive, or a size listed twice, is refused by name and changes nothing.",
       "example": {},
+      "fields": [
+        {
+          "name": "bars",
+          "depth": 0,
+          "type": "FfiLinkBar[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "count",
+          "depth": 1,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of dumbbellHandle, barbell, ezBar",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "weight",
+          "depth": 1,
+          "type": "number",
+          "unit": "varies",
+          "required": true,
+          "doc": "In the athlete's weight unit, which the answer that carries the bar names."
+        },
+        {
+          "name": "document",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "fixed",
+          "depth": 0,
+          "type": "FfiLinkFixedPiece[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "count",
+          "depth": 1,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of dumbbell, kettlebell",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "weight",
+          "depth": 1,
+          "type": "number",
+          "unit": "varies",
+          "required": true,
+          "doc": "In the athlete's weight unit."
+        },
+        {
+          "name": "plates",
+          "depth": 0,
+          "type": "FfiLinkPlate[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "count",
+          "depth": 1,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "weight",
+          "depth": 1,
+          "type": "number",
+          "unit": "varies",
+          "required": true,
+          "doc": "In the athlete's weight unit."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.setEquipment",
@@ -3208,6 +7840,96 @@
           "kind": "begin"
         }
       },
+      "fields": [
+        {
+          "name": "edit",
+          "depth": 0,
+          "type": "FfiLiveEdit",
+          "unit": null,
+          "required": true,
+          "doc": "One change to the live session: its kind and the fields that kind reads."
+        },
+        {
+          "name": "category",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "exercise",
+          "depth": 1,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "flag",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "groupNo",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of begin, stop, resume, addExercise, removeExercise, moveExercise, group, ungroup, exerciseRest, groupRest, addSet, removeSet, stepReps, stepWeight, stepDuration, setReps, setWeight, setWeightEntered, setDuration, setSide, setWarmUp, selectSet, focus, nextSet, nextExercise, completeSet, reopenSet, startRest, endRest, adjustRest, undo, previousSet",
+          "unit": null,
+          "required": true,
+          "doc": "What a change to the live session is."
+        },
+        {
+          "name": "name",
+          "depth": 1,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "set",
+          "depth": 1,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "text",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "to",
+          "depth": 1,
+          "type": "number",
+          "unit": "index",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "value",
+          "depth": 1,
+          "type": "number",
+          "unit": "varies",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.liveEdit",
@@ -3227,6 +7949,40 @@
           0
         ]
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "category",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "name",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "setOrders",
+          "depth": 0,
+          "type": "number[]",
+          "unit": "identifier",
+          "required": true,
+          "doc": "The `set_order` of each set to change."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.correctSets",
@@ -3245,6 +8001,24 @@
           0
         ]
       },
+      "fields": [
+        {
+          "name": "activityId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "setOrders",
+          "depth": 0,
+          "type": "number[]",
+          "unit": "identifier",
+          "required": true,
+          "doc": "The `set_order` of each set to put back."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "strength.revertSets",
@@ -3258,6 +8032,16 @@
       "clock": [],
       "doc": "Every saved view, a name and a page address each, in the order the athlete arranged them.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "held",
       "item": null,
       "name": "views.list",
@@ -3276,6 +8060,7 @@
         "address": "#/fitness",
         "name": "Season"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "views.save",
@@ -3292,6 +8077,7 @@
         "id": "view-1",
         "name": "Year"
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "views.rename",
@@ -3309,6 +8095,16 @@
           "view-1"
         ]
       },
+      "fields": [
+        {
+          "name": "ids",
+          "depth": 0,
+          "type": "string[]",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "views.reorder",
@@ -3324,6 +8120,16 @@
       "example": {
         "id": "view-1"
       },
+      "fields": [
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "views.remove",
@@ -3341,6 +8147,7 @@
         "sha256": "abababababababababababababababababababababababababababababababab",
         "size": 1
       },
+      "fields": [],
       "hold": null,
       "item": null,
       "name": "import.begin",
@@ -3356,6 +8163,16 @@
       "example": {
         "sha256s": []
       },
+      "fields": [
+        {
+          "name": "sha256s",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": true,
+          "doc": "At most 1000 digests."
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.check",
@@ -3371,6 +8188,16 @@
       "example": {
         "importId": 1
       },
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "import.commit",
@@ -3391,6 +8218,56 @@
         "limit": 10,
         "offset": 0
       },
+      "fields": [
+        {
+          "name": "filter",
+          "depth": 0,
+          "type": "FfiImportFilter",
+          "unit": null,
+          "required": true,
+          "doc": "Which entries of a scanned run a list shows."
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of new, enhances, held, notActivity, unsupported, unreadable, possibleDuplicates",
+          "unit": null,
+          "required": true,
+          "doc": "What a list of a scanned run's entries is of."
+        },
+        {
+          "name": "reason",
+          "depth": 1,
+          "type": "one of notActivity, route, changedSinceScan, leftOut, unreadable, didNotDecode, notStored, encrypted, tooLarge, unsupportedFormat",
+          "unit": null,
+          "required": false,
+          "doc": "Narrows the entries to those the scan gave this reason. Absent for every reason."
+        },
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": "At most 500."
+        },
+        {
+          "name": "offset",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.entries",
@@ -3406,6 +8283,16 @@
       "example": {
         "importId": 1
       },
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.summary",
@@ -3419,6 +8306,24 @@
       "clock": [],
       "doc": "What an import did, in one read: its state and why it halted, the rides stored with their first and last start, distance, elapsed time and sports, the files that filled in a held ride, the files already held, the rides stored beside candidates, the failed files grouped by reason with the first three names of each, and the files skipped. Asked by import id, or by run id for a past run. Null when there is no such scanned import.",
       "example": {},
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "runId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.result",
@@ -3436,6 +8341,56 @@
         "limit": 10,
         "offset": 0
       },
+      "fields": [
+        {
+          "name": "filter",
+          "depth": 0,
+          "type": "one of stored, linked, held, possibleDuplicate, notActivity, failed",
+          "unit": null,
+          "required": true,
+          "doc": "Which entries of a run's result a page lists."
+        },
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": "At most 500."
+        },
+        {
+          "name": "offset",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "reason",
+          "depth": 0,
+          "type": "one of notActivity, route, changedSinceScan, leftOut, unreadable, didNotDecode, notStored, encrypted, tooLarge, unsupportedFormat",
+          "unit": null,
+          "required": false,
+          "doc": "Why a file did not become a ride. The import records the token, and every screen words it in the athlete's language."
+        },
+        {
+          "name": "runId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.resultPage",
@@ -3451,6 +8406,16 @@
       "example": {
         "importId": 1
       },
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "import.confirm",
@@ -3466,6 +8431,16 @@
       "example": {
         "importId": 1
       },
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "import.cancel",
@@ -3479,6 +8454,16 @@
       "clock": [],
       "doc": "Stops the import job the phone is running at its next entry. What the job stored stays, and so does its checkpoint.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "import.stop",
@@ -3494,6 +8479,48 @@
       "example": {
         "form": "decrypted"
       },
+      "fields": [
+        {
+          "name": "form",
+          "depth": 0,
+          "type": "one of encrypted, decrypted, gpx, fit, table",
+          "unit": null,
+          "required": true,
+          "doc": "Which archive to write."
+        },
+        {
+          "name": "keys",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "Keep the rides with these activity keys. Absent or empty keeps every ride. At most 5000 keys; a longer list is refused."
+        },
+        {
+          "name": "since",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Keep the rides that start at this local wall-clock time or later, in seconds as if that clock read UTC, the space activity dates are stored in; the record and the library tables are written whole whatever this says."
+        },
+        {
+          "name": "sports",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "Keep the rides in these sport families, named as the activity feed groups them (`Ride`, `Winter`, `Run`, `Water`, `Foot`, `Strength`, `Other`). Absent or empty keeps every sport. With `keys`, a ride must be in both. The record and the library tables are written whole."
+        },
+        {
+          "name": "until",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Keep the rides that start at this local wall-clock time or earlier, in seconds as if that clock read UTC, the space activity dates are stored in; the record and the library tables are written whole whatever this says."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "export.begin",
@@ -3509,6 +8536,48 @@
       "example": {
         "form": "decrypted"
       },
+      "fields": [
+        {
+          "name": "form",
+          "depth": 0,
+          "type": "one of encrypted, decrypted, gpx, fit, table",
+          "unit": null,
+          "required": true,
+          "doc": "Which archive to write."
+        },
+        {
+          "name": "keys",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "Keep the rides with these activity keys. Absent or empty keeps every ride. At most 5000 keys; a longer list is refused."
+        },
+        {
+          "name": "since",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Keep the rides that start at this local wall-clock time or later, in seconds as if that clock read UTC, the space activity dates are stored in; the record and the library tables are written whole whatever this says."
+        },
+        {
+          "name": "sports",
+          "depth": 0,
+          "type": "string[]",
+          "unit": null,
+          "required": false,
+          "doc": "Keep the rides in these sport families, named as the activity feed groups them (`Ride`, `Winter`, `Run`, `Water`, `Foot`, `Strength`, `Other`). Absent or empty keeps every sport. With `keys`, a ride must be in both. The record and the library tables are written whole."
+        },
+        {
+          "name": "until",
+          "depth": 0,
+          "type": "number",
+          "unit": "second",
+          "required": false,
+          "doc": "Keep the rides that start at this local wall-clock time or earlier, in seconds as if that clock read UTC, the space activity dates are stored in; the record and the library tables are written whole whatever this says."
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "export.estimate",
@@ -3524,6 +8593,16 @@
       "example": {
         "exportId": "e1"
       },
+      "fields": [
+        {
+          "name": "exportId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "export.status",
@@ -3541,6 +8620,32 @@
         "length": 1,
         "offset": 0
       },
+      "fields": [
+        {
+          "name": "exportId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "length",
+          "depth": 0,
+          "type": "number",
+          "unit": "byte",
+          "required": true,
+          "doc": "At most 1 MiB, a whole number."
+        },
+        {
+          "name": "offset",
+          "depth": 0,
+          "type": "number",
+          "unit": "byte",
+          "required": true,
+          "doc": "Bytes from the start of the archive, a whole number below 2^53."
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "export.read",
@@ -3556,6 +8661,16 @@
       "example": {
         "exportId": "e1"
       },
+      "fields": [
+        {
+          "name": "exportId",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "export.done",
@@ -3571,6 +8686,16 @@
       "example": {
         "importId": 1
       },
+      "fields": [
+        {
+          "name": "importId",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "import.status",
@@ -3586,6 +8711,16 @@
       "example": {
         "key": "example-key"
       },
+      "fields": [
+        {
+          "name": "key",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "garmin.connectKey",
@@ -3599,6 +8734,16 @@
       "clock": [],
       "doc": "Forgets the Garmin key on the phone. Rides already fetched stay.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": null,
       "item": null,
       "name": "garmin.disconnect",
@@ -3612,6 +8757,16 @@
       "clock": [],
       "doc": "Where the Garmin connector stands: connected, key needed or off, with the account when there is one, and the Garmin pull's phase and counts while a key is held.",
       "example": {},
+      "fields": [
+        {
+          "name": "unused",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        }
+      ],
       "hold": "live",
       "item": null,
       "name": "garmin.state",

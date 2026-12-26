@@ -290,6 +290,21 @@ describe('the first ride asks where recordings go', () => {
     expect(calls).toContain('upload');
   });
 
+  it('does not ask a ride recorded past the missing scope', async () => {
+    const { effects, calls } = harness({
+      autoUploadAsked: () => false,
+      uploadPolicy: () => ({
+        uploadable: false,
+        staysOnDevice: false,
+        withoutScope: true,
+        garmin: false,
+      }),
+    });
+    await saveReviewedRecording(review, effects);
+    expect(calls).not.toContain('ask');
+    expect(calls).toContain('finish:recording.savedLocallyNoScope');
+  });
+
   it('keeps the first ride on the device when the athlete answers no', async () => {
     const { effects, calls } = libraryHarness(false);
     await saveReviewedRecording(review, effects);

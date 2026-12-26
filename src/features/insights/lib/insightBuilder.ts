@@ -33,10 +33,10 @@ interface InsightFields {
   supportingData?: InsightSupportingData;
   methodology?: InsightMethodology;
   /**
-   * Optional structured metadata used by the rules pipeline (recency,
-   * proximity, specificity, temporal-self framing). Generators attach this so
-   * `rules.ts` can filter and rank without digging into category-specific
-   * supportingData shapes.
+   * Optional structured metadata the list and the sheet read: the section the
+   * card is about, which its ranking factors are joined on, and the reading a
+   * stale record restates. The engine ranks the cards before they are worded,
+   * so nothing here decides whether or where a card shows.
    */
   meta?: InsightMeta;
 }

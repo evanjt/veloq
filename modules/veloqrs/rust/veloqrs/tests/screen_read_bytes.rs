@@ -420,6 +420,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         activity_count,
         has_gps_track,
         has_samples,
+        track_without_times,
         fit_source,
         fit_kept_from,
         section_count,
@@ -644,6 +645,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         ftp_trend_coverage,
         threshold_paces,
         sport_mix,
+        sport_families,
         fitness_days,
         fatigue_days,
         cycling_ftp_setting,
@@ -725,6 +727,16 @@ fn insights(v: FfiInsightsData) -> Lowered {
                 .map(|c| 1 + c.rows.len() + c.changes.len() + c.history.len())
                 .sum()
         },
+        scores => |v: &FfiInsightsData| v.scores.len(),
+        dropped => |v: &FfiInsightsData| {
+            v.dropped
+                .iter()
+                .map(|d| {
+                    let c = &d.candidate;
+                    1 + c.rows.len() + c.changes.len() + c.history.len()
+                })
+                .sum()
+        },
     )
 }
 
@@ -761,6 +773,7 @@ fn jobs_list(v: FfiJobsListData) -> Lowered {
 
 fn backup_screen(v: FfiBackupScreenData) -> Lowered {
     lower!(FfiBackupScreenData, v;
+        export_trim,
         home_lat,
         home_lng,
         radius_m,
@@ -870,6 +883,7 @@ fn launch(v: PersistentEngineStats) -> Lowered {
         activity_window_oldest,
         sqlite_heap_bytes,
         satellite_cache_bytes,
+        unstored_candidate_ids => |v: &PersistentEngineStats| v.unstored_candidate_ids.len(),
     )
 }
 
@@ -894,6 +908,7 @@ fn job_detail(v: FfiJobDetail) -> Lowered {
         owed_bytes,
         garmin_pull,
         rebuilds => |v: &FfiJobDetail| v.rebuilds.len(),
+        library_check,
         route_matching_off,
         backup_destinations => |v: &FfiJobDetail| v.backup_destinations.len(),
         source,
@@ -1241,7 +1256,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
             measure(|| e.retired_map_data(), retired_map)
         }),
         ("launch_data", Shape::Fold, |e, _| {
-            measure(|| e.launch_data(None).expect("launch"), launch)
+            measure(|| e.launch_data(None, &[]).expect("launch"), launch)
         }),
         ("job_detail_data", Shape::Fold, |e, _| {
             measure(

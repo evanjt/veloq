@@ -7,10 +7,16 @@ import { useEffect, useState, type ReactNode } from 'react';
 export type TabItem = { id: string; label: string; panel: ReactNode };
 
 /** The tab a hash names: `#...?tab=ID` or `#...&tab=ID`; the first tab otherwise. */
-export function tabFromHash(hash: string, key: string, ids: readonly string[]): string {
+export function tabFromHash(
+  hash: string,
+  key: string,
+  ids: readonly string[],
+  fallback?: string
+): string {
   const query = hash.split('?')[1] ?? '';
   const found = new URLSearchParams(query).get(key);
-  return found !== null && ids.includes(found) ? found : (ids[0] ?? '');
+  if (found !== null && ids.includes(found)) return found;
+  return fallback !== undefined && ids.includes(fallback) ? fallback : (ids[0] ?? '');
 }
 
 export function hashWithTab(hash: string, key: string, id: string): string {
@@ -30,6 +36,8 @@ export function Tabs(props: {
    */
   value?: string;
   onChange?: (id: string) => void;
+  /** The tab an address that names none opens on, in place of the first. */
+  fallback?: string;
   /** A class the page names for its own layout rules; the kit's class stays. */
   className?: string;
   /** The tab labels stay on one line. */
@@ -38,7 +46,7 @@ export function Tabs(props: {
   const key = props.param ?? 'tab';
   const ids = props.items.map((item) => item.id);
   const held = props.value !== undefined;
-  const read = () => tabFromHash(window.location.hash, key, ids);
+  const read = () => tabFromHash(window.location.hash, key, ids, props.fallback);
   const [own, setActive] = useState(() => (held ? (ids[0] ?? '') : read()));
   const active = props.value !== undefined && ids.includes(props.value) ? props.value : own;
   useEffect(() => {

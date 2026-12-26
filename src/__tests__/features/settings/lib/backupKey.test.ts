@@ -211,6 +211,7 @@ describe('backupKey', () => {
       inSlot?: <T>(write: () => Promise<T>) => Promise<T>;
       library?: () => string | null;
       marker?: BackupKeyMarker;
+      retiredVault?: BackupKeyVault;
     } = {}
   ) {
     const engine = fakeEngine();
@@ -227,6 +228,7 @@ describe('backupKey', () => {
       inSlot: opts.inSlot,
       libraryId: opts.library,
       marker: opts.marker,
+      retiredVault: opts.retiredVault,
     });
     return { instance, engine, vault, held, keys };
   }
@@ -908,6 +910,33 @@ describe('backupKey', () => {
 
     it('does nothing without a key', async () => {
       await expect(owner().instance.changeRecoveryKey()).resolves.toBeNull();
+    });
+
+    it('keeps the retired seal, never its recovery key, until it is no longer retired or the key is removed', async () => {
+      const retired = memoryVault();
+      const { instance } = owner({ available: false, retiredVault: retired.vault });
+      const before = (await instance.ensureBackupKey()).seal!;
+      await instance.markRecoverySaved(instance.heldKeyId()!);
+      const changed = await instance.changeRecoveryKey();
+      expect(await instance.retiredSeal('0102030405060708')).toBeUndefined();
+
+      await instance.markRecoverySaved(changed!.keyId);
+
+      const kept = (await instance.retiredSeal('0102030405060708'))!;
+      expect(toHex(kept.dek)).toBe(toHex(before.dek));
+      expect(retired.held.get('entry')).not.toContain(RECOVERY);
+      expect(toHex((await instance.sealForRun())!.keyId)).toBe(changed!.keyId);
+
+      await instance.forgetRetiredSeals((keyId) => keyId === '0102030405060708');
+      expect(await instance.retiredSeal('0102030405060708')).toBeDefined();
+      await instance.forgetRetiredSeals(() => false);
+      expect(await instance.retiredSeal('0102030405060708')).toBeUndefined();
+
+      const again = await instance.changeRecoveryKey();
+      await instance.markRecoverySaved(again!.keyId);
+      expect(await instance.retiredSeal(changed!.keyId)).toBeDefined();
+      await instance.removeBackupKey();
+      expect(retired.held.size).toBe(0);
     });
   });
 

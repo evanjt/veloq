@@ -2,6 +2,7 @@
 // series decoded from the engine's float buffers, and the lap and section rows
 // of the right column. Pure, so a test drives it without a browser.
 
+import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
 import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
@@ -669,14 +670,37 @@ export function factsOfDetail(
     });
   }
   if (source) notes.push({ label: t('connectPage.sourcesTable.columns.source'), value: source });
-  if (detail?.ledgerChanges?.length) {
+  const changes: NonNullable<Facts['changes']> = (detail?.ledgerChanges ?? []).map((change) => {
+    const copy = changeCopy(
+      t as never,
+      {
+        kind: change.kind,
+        summary: (change.summary ?? undefined) as never,
+        relation: change.relation,
+      },
+      !imperial
+    );
+    return {
+      key: `${change.eventId}-${change.relation}`,
+      sectionId: change.sectionId,
+      eventId: change.eventId,
+      name: change.sectionName ?? copy.headline ?? change.kind,
+      headline: change.sectionName != null ? copy.headline : null,
+      lines: [copy.reason, ...copy.records, copy.relationLine].filter(
+        (line): line is string => line != null
+      ),
+      at: change.at,
+    };
+  });
+  if (detail?.routeChanges?.length) {
     notes.push({
-      label: t('connectPage.activity.sectionChanges'),
-      value: String(detail.ledgerChanges.length),
+      label: t('connectPage.activity.routeChanges'),
+      value: String(detail.routeChanges.length),
     });
   }
   return {
     sections: [...sections.values()],
+    ...(changes.length ? { changes } : {}),
     passes: passesOf(detail, activityId),
     standing: standingOf(detail, movingTime),
     memberships: (detail?.memberships ?? []).map((member) => ({

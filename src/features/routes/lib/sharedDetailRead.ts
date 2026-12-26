@@ -39,7 +39,7 @@ export function createSharedEngineRead<T>(channels: readonly EngineEvent[]): Sha
   let unsubscribe: (() => void) | null = null;
 
   function useAnnouncementCount(): number {
-    const opened = useEngineStatus((s) => s.readyNonce);
+    const opened = useEngineStatus((s) => s.openNonce);
     useEffect(() => {
       const engine = getEngine();
       if (!engine) return undefined;

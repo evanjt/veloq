@@ -38,11 +38,11 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
                 sets: vec![set.clone()],
                 best_set: set
                     .weight_kg
-                    .filter(|weight| weight.is_finite())
+                    .filter(|weight| weight.is_finite() && *weight > 0.0)
                     .map(|_| set.clone()),
                 rest_seconds: Vec::new(),
                 has_reps: set.repetitions.is_some(),
-                has_weight: set.weight_kg.is_some(),
+                has_weight: has_load(set),
                 has_time: set.duration_secs.is_some(),
                 best_set_stands_out: false,
             }),
@@ -83,6 +83,11 @@ pub(crate) fn rest_between(
     (next_start >= end).then_some(next_start - end)
 }
 
+/// A stored 0 kg is a bodyweight set, not a weight to show.
+fn has_load(set: &FfiExerciseSet) -> bool {
+    set.weight_kg.is_some_and(|kg| kg > 0.0)
+}
+
 fn add_to_group(group: &mut FfiExerciseGroup, set: &FfiExerciseSet) {
     if let Some(previous) = group.sets.last()
         && let (Some(start), Some(next)) = (previous.start_time, set.start_time)
@@ -90,7 +95,10 @@ fn add_to_group(group: &mut FfiExerciseGroup, set: &FfiExerciseSet) {
     {
         group.rest_seconds.push(rest);
     }
-    if let Some(weight) = set.weight_kg.filter(|weight| weight.is_finite()) {
+    if let Some(weight) = set
+        .weight_kg
+        .filter(|weight| weight.is_finite() && *weight > 0.0)
+    {
         let best = group.best_set.as_ref();
         if best.is_none_or(|current| {
             weight > current.weight_kg.unwrap_or(0.0)
@@ -101,7 +109,7 @@ fn add_to_group(group: &mut FfiExerciseGroup, set: &FfiExerciseSet) {
         }
     }
     group.has_reps |= set.repetitions.is_some();
-    group.has_weight |= set.weight_kg.is_some();
+    group.has_weight |= has_load(set);
     group.has_time |= set.duration_secs.is_some();
     group.sets.push(set.clone());
 }

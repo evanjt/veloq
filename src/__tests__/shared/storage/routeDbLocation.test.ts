@@ -172,6 +172,25 @@ describe('openLibraryAsync', () => {
     });
   });
 
+  describe('a repeat open of the library already open', () => {
+    it('does nothing the second time, and runs again once the engine closed', async () => {
+      const engine = { ready: false, openWithPath: jest.fn(async () => true) };
+      const before = useEngineStatus.getState().openNonce;
+
+      await expect(openLibraryAsync(engine, DB)).resolves.toBe(true);
+      engine.ready = true;
+      await expect(openLibraryAsync(engine, DB)).resolves.toBe(true);
+
+      expect(engine.openWithPath).toHaveBeenCalledTimes(1);
+      expect(useEngineStatus.getState().openNonce).toBe(before + 1);
+
+      engine.ready = false;
+      await openLibraryAsync(engine, DB);
+      expect(engine.openWithPath).toHaveBeenCalledTimes(2);
+      expect(useEngineStatus.getState().openNonce).toBe(before + 2);
+    });
+  });
+
   describe('marking after the open', () => {
     it('marks the database, its sidecars and its journal after the engine opened', async () => {
       const order: string[] = [];

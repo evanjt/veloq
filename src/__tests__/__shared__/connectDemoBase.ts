@@ -996,6 +996,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
       swims: recent.filter((a) => a.sport.type === 'Swim').length,
       dominant: 'ride',
     },
+    sportFamilies: ['Ride', 'Run', 'Water', 'Foot', 'Strength'],
     fitnessDays: 42,
     fatigueDays: 7,
     cyclingFtpSetting: 252,
@@ -1443,6 +1444,8 @@ function insights(): Result<'insights.data'> {
         })),
       },
     ],
+    scores: [],
+    dropped: [],
   };
 }
 
@@ -1603,6 +1606,7 @@ export function baseResults() {
       },
     },
     'status.backup': {
+      exportTrim: { around: 'ends', radiusM: 250, chosen: false },
       homeLat: null,
       homeLng: null,
       radiusM: null,

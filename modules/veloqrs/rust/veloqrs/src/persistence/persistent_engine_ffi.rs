@@ -90,7 +90,7 @@ pub fn persistent_engine_init(db_path: String) -> bool {
 /// elevation backfill and detector cutover by hand from a known state.
 pub fn persistent_engine_init_without_owed_work(db_path: String) -> bool {
     let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
-    persistent_engine_init_locked(db_path, EngineOpenMode::Foreground)
+    persistent_engine_init_locked(db_path, EngineOpenMode::Foreground, false)
 }
 
 /// Open once under the lifecycle lock. A native push may cold-start the
@@ -98,7 +98,7 @@ pub fn persistent_engine_init_without_owed_work(db_path: String) -> bool {
 /// The owed work is asked for and runs off this thread.
 pub fn open_if_closed(db_path: String, owner_reopen: bool) -> Option<bool> {
     let swept_db = db_path.clone();
-    let opened = open_if_closed_with_mode(db_path, owner_reopen, EngineOpenMode::Foreground);
+    let opened = open_if_closed_with_mode(db_path, owner_reopen, EngineOpenMode::Foreground, true);
     if opened == Some(true) {
         crate::remote::service::sweep_spools_at_launch(&swept_db);
         crate::net::owed_work::ask();
@@ -109,13 +109,14 @@ pub fn open_if_closed(db_path: String, owner_reopen: bool) -> Option<bool> {
 /// Open a push handler's engine once without foreground launch recovery.
 /// A failed open leaves the live database in place for its owner.
 pub fn open_for_push_if_closed(db_path: String) -> Option<bool> {
-    open_if_closed_with_mode(db_path, false, EngineOpenMode::Push)
+    open_if_closed_with_mode(db_path, false, EngineOpenMode::Push, false)
 }
 
 fn open_if_closed_with_mode(
     db_path: String,
     owner_reopen: bool,
     mode: EngineOpenMode,
+    owed_work_follows: bool,
 ) -> Option<bool> {
     let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
     if owner_reopen {
@@ -126,10 +127,16 @@ fn open_if_closed_with_mode(
     if super::lock_engine_recover().is_some() {
         return Some(false);
     }
-    persistent_engine_init_locked(db_path, mode).then_some(true)
+    persistent_engine_init_locked(db_path, mode, owed_work_follows).then_some(true)
 }
 
-fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool {
+/// `owed_work_follows` says the caller asks the owed work once the engine is
+/// installed, which decodes the section registry this open leaves unread.
+fn persistent_engine_init_locked(
+    db_path: String,
+    mode: EngineOpenMode,
+    owed_work_follows: bool,
+) -> bool {
     crate::init_logging();
     install_panic_hook(&db_path);
     info!(
@@ -307,6 +314,7 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
     // The install below adds one under the lifecycle lock this open holds, so
     // work the load starts is stamped with the number its engine will have.
     engine.install_on_open = Some(engine_install() + 1);
+    engine.identity_restore_deferrable = owed_work_follows;
     let loaded = match mode {
         EngineOpenMode::Foreground => engine.load(),
         EngineOpenMode::Push => engine.load_for_push(),

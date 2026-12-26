@@ -413,6 +413,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     notificationClaim: null,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
+    trackWithoutTimes: false,
     fitSource: 'rebuilt',
     fitKeptFrom: null,
     routeGroups: route === null ? [] : [routeGroupOf(route)],
@@ -776,6 +777,7 @@ function performanceData(
         estimated: false,
         vamMPerH: null,
         verticalWPerKg: null,
+        paceText: null,
       },
     ],
     lapCount: 1,
@@ -1067,6 +1069,7 @@ function routeAttempts(index: number): Result<'route.attempts'> {
     name: a.name,
     date: seconds(a.start),
     speed: speedOf(a),
+    paceText: null,
     duration: Math.round(a.seconds * 1.04),
     movingTime: a.seconds,
     distance: a.distance,
@@ -1218,6 +1221,7 @@ function activityPreview(a: DemoActivity): Result<'activity.preview'> {
     trainingLoad: a.load,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
+    trackWithoutTimes: false,
     fitSource: 'rebuilt',
     fitKeptFrom: null,
     track: track.length < 2 ? '' : encodeTrack(track.filter((_, at) => at % step === 0)),
@@ -1291,6 +1295,7 @@ const recentAttempt = (a: DemoActivity) => ({
   date: seconds(a.start),
   timeSecs: a.seconds,
   speed: speedOf(a),
+  paceText: null,
   direction: 'same',
 });
 
@@ -1309,6 +1314,50 @@ function sectionStanding(id: string, index: number): Result<'section.standing'> 
       .reverse()
       .map(({ a, time }) => ({ ...recentAttempt(a), timeSecs: time })),
     trend: { windowDays: 365, forward: null, reverse: null },
+  };
+}
+
+/** One page of a route's history: it formed, then an outing joined it, with its own name for the line. */
+function routeHistory(index: number): Result<'route.history'> {
+  const passes = onRoute(index);
+  const first = passes[0] as DemoActivity;
+  const last = passes[passes.length - 1] as DemoActivity;
+  const base = {
+    quietCount: 0,
+    countBefore: null,
+    countAfter: null,
+    activitiesIn: [],
+    activitiesOut: [],
+    routes: [],
+    referenceAfter: null,
+    lengthBefore: null,
+    lengthAfter: null,
+    nameBefore: null,
+    nameAfter: null,
+  };
+  return {
+    events: [
+      {
+        ...base,
+        id: index * 10 + 2,
+        at: isoLocal(LIBRARY_END - 20 * DAY),
+        kind: 'joined',
+        countBefore: passes.length - 1,
+        countAfter: passes.length,
+        activitiesIn: [{ id: last.id, name: last.name }],
+      },
+      {
+        ...base,
+        id: index * 10 + 1,
+        at: isoLocal(LIBRARY_END - 300 * DAY),
+        kind: 'formed',
+        countAfter: 1,
+        activitiesIn: [{ id: first.id, name: first.name }],
+        referenceAfter: { id: first.id, name: first.name },
+        lengthAfter: routeLength(index),
+      },
+    ],
+    nextBefore: null,
   };
 }
 
@@ -1927,6 +1976,59 @@ const PLANNED_WINDOW = {
   newest: isoDay(LIBRARY_END + 30 * DAY),
 };
 
+type ReceivedFacts = Pick<
+  CalendarEvent,
+  | 'lastDay'
+  | 'startsAt'
+  | 'forWeek'
+  | 'raceLevel'
+  | 'sourceCategory'
+  | 'indoor'
+  | 'targetSeconds'
+  | 'targetMetres'
+  | 'targetLoad'
+  | 'availability'
+  | 'maxTrainingSeconds'
+  | 'canTrainSports'
+  | 'tags'
+  | 'attachments'
+  | 'planName'
+  | 'madeElsewhere'
+  | 'figures'
+  | 'changes'
+>;
+
+/** What an event the athlete made on the source carries beyond its name and figures, on one day. */
+function receivedFacts(day: string, sourceCategory: string, takesActivity = true): ReceivedFacts {
+  return {
+    lastDay: day,
+    startsAt: null,
+    forWeek: false,
+    raceLevel: sourceCategory === 'RACE_A' ? 'a' : null,
+    sourceCategory,
+    indoor: false,
+    targetSeconds: null,
+    targetMetres: null,
+    targetLoad: null,
+    availability: null,
+    maxTrainingSeconds: null,
+    canTrainSports: [],
+    tags: [],
+    attachments: [],
+    planName: null,
+    madeElsewhere: false,
+    figures: [],
+    changes: {
+      moveDays: 'yes',
+      name: 'yes',
+      words: 'yes',
+      delete: 'askFirst',
+      pair: takesActivity ? 'yes' : 'no',
+      locked: null,
+    },
+  };
+}
+
 /** A planned ride with the threshold workout's steps, on the day `offset` days from the library's end. */
 function plannedRide(
   id: number,
@@ -1937,11 +2039,13 @@ function plannedRide(
   paired: string | null
 ): CalendarEvent {
   const threshold = plannedEvents().events[0] as CalendarEvent;
+  const day = isoDay(LIBRARY_END + offset * DAY);
   return {
     ...threshold,
+    ...receivedFacts(day, 'WORKOUT'),
     id,
     name,
-    day: isoDay(LIBRARY_END + offset * DAY),
+    day,
     movingTime: seconds,
     trainingLoad: load,
     pairedActivityId: paired,
@@ -1961,13 +2065,16 @@ function plannedPlain(
   seconds: number | null,
   load: number | null
 ): CalendarEvent {
+  const day = isoDay(LIBRARY_END + offset * DAY);
+  const session = category === 'workout' || category === 'race';
   return {
+    ...receivedFacts(day, category.toUpperCase(), session),
     id,
     owner: 'source',
     key: String(id),
     line: null,
     name,
-    day: isoDay(LIBRARY_END + offset * DAY),
+    day,
     sport,
     category,
     target: null,
@@ -2124,6 +2231,7 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
         line: null,
         name: 'Threshold intervals',
         day: day(1),
+        ...receivedFacts(day(1), 'WORKOUT'),
         sport: 'Ride',
         category: 'workout',
         target: 'power',
@@ -2181,6 +2289,7 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
         line: null,
         name: 'Lake half marathon',
         day: day(24),
+        ...receivedFacts(day(24), 'RACE_A'),
         sport: 'Run',
         category: 'race',
         target: null,
@@ -2441,6 +2550,7 @@ export function keyedResults(): Record<string, Rows<unknown>> {
     ),
     'route.attempts': Object.fromEntries(groupIds.map((id, at) => [id, routeAttempts(at)])),
     'route.standing': Object.fromEntries(groupIds.map((id, at) => [id, routeStanding(at)])),
+    'route.history': Object.fromEntries(groupIds.map((id, at) => [id, routeHistory(at)])),
     'section.detail': Object.fromEntries(sectionIds.map((id, at) => [id, sectionDetail(at)])),
     'section.performance': Object.fromEntries(
       sectionIds.map((id, at) => [
@@ -2640,6 +2750,7 @@ export function moreResults(
     'route.attempts': first('route.attempts'),
     'route.series': first('route.series'),
     'route.standing': first('route.standing'),
+    'route.history': first('route.history'),
     'section.detail': first('section.detail'),
     'section.performance': first('section.performance'),
     'section.series': first('section.series'),
@@ -2928,6 +3039,7 @@ export function moreResults(
       eftp: { history: [], historyDays: [], changes: [], coverage: 'empty' },
       thresholdPaces: [],
       activityCoverage: 'loaded',
+      completeFrom: undefined,
     },
     'section.rename': done,
     'section.removeName': done,
@@ -3033,11 +3145,11 @@ export function moreResults(
     'views.reorder': done,
     'views.remove': done,
     'link.unlink': done,
-    'calendar.weekAdd': { before: [], after: [] },
-    'calendar.weekEdit': { before: [], after: [] },
-    'calendar.weekMove': { before: [], after: [] },
-    'calendar.weekRemove': { before: [], after: [] },
-    'calendar.weekFillAccept': { before: [], after: [] },
+    'calendar.weekAdd': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
+    'calendar.weekEdit': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
+    'calendar.weekMove': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
+    'calendar.weekRemove': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
+    'calendar.weekFillAccept': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
     'calendar.weekFillPreview': {
       fromWeek: '2026-01-05',
       fromEnd: '2026-01-11',

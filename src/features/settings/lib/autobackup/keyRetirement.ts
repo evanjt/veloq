@@ -9,8 +9,9 @@
  * the new manifest or removed from this phone by this library's own record
  * of the removal, none is owing, has lost its original or was never recorded as
  * removed, and both manifests can be read. The old manifest opens under the
- * seal of a record of the retired key, read with the platform key still held
- * for it, and the new one under the held key's seal. Only what carries the
+ * retired key's seal: the one the app kept when the change retired it, else the
+ * seal a record of the retired key holds, read with the platform key still held
+ * for it. The new one opens under the held key's seal. Only what carries the
  * retired key id is deleted. A record's key id is in its header, so each record
  * is fetched and read; an object's is in its name. A record of any other key id
  * is left, since it may be another library's. A failure leaves the destination
@@ -65,6 +66,10 @@ export interface RetirementDeps extends RetirementOptions {
   readPlatformKey(keyId: string): Promise<Uint8Array | undefined>;
   /** Delete the platform key of a key id; false when the store could not. */
   removePlatformKey(keyId: string): Promise<boolean>;
+  /** The seal the app kept when a change retired this key id, or undefined. Nothing seals under it. */
+  readRetiredSeal(keyId: string): Promise<FfiSeal | undefined>;
+  /** Forget every kept seal whose key id is no longer retired. */
+  forgetRetiredSeals(stillRetired: (keyId: string) => boolean): Promise<void>;
   /** Whether the destination is now set up to a different place than it was. */
   retargeted(destination: string): boolean;
   scopes: { activity: boolean; wellness: boolean };
@@ -132,9 +137,8 @@ async function recordsByKey(
 ) {
   const byKey = new Map<string, string[]>();
   const sealKey = `${carrier.id}\0${keyIdHex}`;
-  if (!seals.has(keyIdHex) && knownSeals.has(sealKey)) {
-    seals.set(keyIdHex, knownSeals.get(sealKey)!);
-  }
+  const known = knownSeals.get(sealKey);
+  if (!seals.has(keyIdHex) && known !== undefined) seals.set(keyIdHex, known);
   for (const entry of await carrier.listBackups()) {
     if (!entry.sealed) continue;
     const readKey = `${carrier.id}\0${entry.id}\0${entry.sizeBytes}`;
@@ -179,12 +183,17 @@ async function recordsByKey(
   return byKey;
 }
 
-/** The seal a record of the retired key holds, or null when no platform key opens it. */
+/**
+ * The retired key's seal: the one kept at the change, else the one a record of
+ * the retired key holds, opened with the platform key. Null when neither is held.
+ */
 async function openRetiredSeal(
   copy: string,
   keyIdHex: string,
   deps: RetirementDeps
 ): Promise<FfiSeal | null> {
+  const kept = await deps.readRetiredSeal(keyIdHex);
+  if (kept && toHex(kept.keyId) === keyIdHex) return kept;
   const key = await deps.readPlatformKey(keyIdHex);
   if (!key) return null;
   try {
@@ -368,8 +377,8 @@ async function removeSuperseded(carrier: BackupCarrier, heldKeyId: string): Prom
 }
 
 /**
- * The seal of the retired key as a record of it at one destination opens it,
- * or null when the destination holds no such record or no platform key opens it.
+ * The seal of the retired key at one destination, or null when the destination
+ * holds no record of it or neither the kept seal nor a platform key opens it.
  */
 export async function retiredSealAt(
   deps: RetirementDeps,
@@ -386,8 +395,8 @@ export async function retiredSealAt(
 /**
  * For each retired key id, remove its records and objects from every destination
  * still named under it whose new set is confirmed, then remove the platform key
- * once no destination is left. A destination that is off or set up to another
- * place is struck without a delete, but one whose setup is still unread is left on the
+ * and the kept seal once no destination is left. A destination that is off or
+ * set up to another place is struck without a delete, but one whose setup is still unread is left on the
  * record. Returns what still holds each destination. Never throws: a failure leaves what remains
  * on the record for the next run.
  */
@@ -432,6 +441,12 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<Retire
     }
     if ((readRetiredKeys(heldKeyId)[keyIdHex] ?? []).length > 0) continue;
     if (await deps.removePlatformKey(keyIdHex)) dropRetiredKey(keyIdHex);
+  }
+  try {
+    // Also takes a seal whose record went another way, such as a restore of the settings.
+    await deps.forgetRetiredSeals((keyId) => keyId in readRetiredKeys(heldKeyId));
+  } catch (error) {
+    log.warn('Forgetting the retired seals failed:', errorMessage(error));
   }
   recordSuperseded(
     deps.carriers.filter(holdsObjects).map((carrier) => carrier.id),

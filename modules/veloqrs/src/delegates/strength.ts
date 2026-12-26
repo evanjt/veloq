@@ -370,7 +370,7 @@ export function getLiveFocusState(host: DelegateHost): FfiFocusState | null {
 
 /** Where a new live session takes its exercises from; the id names the source it needs. */
 export type StrengthStart =
-  { kind: 'Blank' } | { kind: 'Session' | 'Activity' | 'Workout'; id: string };
+  { kind: 'Blank' } | { kind: 'Session' | 'Activity' | 'Workout' | 'Entry'; id: string };
 
 /**
  * Start the live session, prepared with nothing done. Null while the engine is closed.

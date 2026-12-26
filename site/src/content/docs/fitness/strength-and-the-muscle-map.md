@@ -56,6 +56,8 @@ Tap an exercise for your best set, your estimated one-rep max, your best volume,
 
 Open the activity, then **{{label activityDetail.tabs.exercises}}**. Select the sets that were wrongly named, tap **{{label strength.changeExercise}}** and pick the right one. **{{label strength.revertCorrection}}** puts it back.
 
+On a lift you recorded in Veloq with a watch running alongside, a set whose reps or weight differ from the watch's file shows the watch's figures under it. Tap them to take them. Until you do, the set keeps what you logged.
+
 ## Equipment
 
 If you record strength sessions in Veloq, **{{label strength.equipment.title}}** (under Recording, then Strength settings) takes your bars, plates and fixed weights. While recording, Veloq then tells you what to put on each side of the bar.

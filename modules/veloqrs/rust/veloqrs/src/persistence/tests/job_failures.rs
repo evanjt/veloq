@@ -651,3 +651,80 @@ fn garmin_rides_given_up_read_as_a_group_and_a_ride_still_tried_does_not() {
     assert_eq!(ids, vec!["13", "11"]);
     assert!(rows.iter().all(|row| row.kind == Kind::GarminRide));
 }
+
+#[test]
+fn counts_and_a_page_read_a_row_per_reason_and_a_row_per_page_row_not_per_activity() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let ids: Vec<String> = (0..3000).map(|i| format!("n{i:04}")).collect();
+    for id in &ids {
+        census(&engine, id, "2026-03-01T07:00:00");
+    }
+    let refusals: Vec<_> = ids
+        .iter()
+        .map(|id| (id.clone(), TrackRefusalKind::NoTrack))
+        .collect();
+    engine.record_track_refusals("ath", &refusals).unwrap();
+    for i in 0..2000 {
+        let id = format!("e{i:04}");
+        activity_with_track(&engine, &id, crate::persistence::ELEVATION_STATE_WITHHELD);
+    }
+
+    let before = super::rows_read();
+    assert_eq!(
+        counts(&engine, BackgroundJob::TrackDownload),
+        vec![(Reason::NoTrack, 3000)]
+    );
+    assert_eq!(
+        counts(&engine, BackgroundJob::ElevationBackfill),
+        vec![(Reason::ServerRefused, 2000)]
+    );
+    assert_eq!(
+        super::failed_activities(&engine.db, BackgroundJob::TrackDownload).unwrap(),
+        3000
+    );
+    // One row a reason and one for the union count, however many activities.
+    assert!(super::rows_read() - before <= 4);
+
+    let before = super::rows_read();
+    let page = job_failure_activities(
+        &engine.db,
+        BackgroundJob::TrackDownload,
+        Reason::NoTrack,
+        None,
+        10,
+    )
+    .unwrap();
+    assert_eq!(page.len(), 10);
+    assert!(super::rows_read() - before <= 11);
+}
+
+#[test]
+fn each_typed_import_refusal_keeps_its_own_reason() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let run = open_import_run(&engine, "typed");
+    let cases = [
+        (Import::NotActivity, Reason::NotActivity),
+        (Import::Route, Reason::Route),
+        (Import::ChangedSinceScan, Reason::ChangedSinceScan),
+        (Import::LeftOut, Reason::LeftOut),
+        (Import::Unreadable, Reason::UnreadableFile),
+        (Import::DidNotDecode, Reason::DidNotDecode),
+        (Import::Encrypted, Reason::Encrypted),
+        (Import::TooLarge, Reason::TooLarge),
+        (Import::UnsupportedFormat, Reason::UnsupportedFormat),
+    ];
+    for (idx, (import, _)) in cases.iter().enumerate() {
+        failed_file(
+            &engine,
+            run,
+            idx as u64,
+            &format!("rides/{idx}.fit"),
+            Refusal::with(*import, "x"),
+        );
+    }
+    let mut got = counts(&engine, BackgroundJob::CollectionImport);
+    got.sort();
+    let mut want: Vec<_> = cases.iter().map(|(_, reason)| (*reason, 1)).collect();
+    want.sort();
+    assert_eq!(got, want);
+}

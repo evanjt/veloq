@@ -28,6 +28,9 @@ pub struct FfiFitnessScreenData {
     /// The rides, runs and swims among the latest activities, which the
     /// primary sport defaults to until the athlete chooses one.
     pub sport_mix: FfiSportMix,
+    /// The family of every sport the library holds, each once, in the order
+    /// the families are drawn: the sports the Trends page offers.
+    pub sport_families: Vec<String>,
     /// The fitness time constant in days in effect today
     /// Unit: day.
     pub fitness_days: u32,

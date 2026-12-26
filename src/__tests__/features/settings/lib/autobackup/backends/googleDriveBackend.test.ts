@@ -26,6 +26,14 @@ function response(status: number, body = ''): Response {
   } as unknown as Response;
 }
 
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => {
+    throw new Error('keychain locked');
+  }),
+  setItemAsync: jest.fn(async () => {}),
+  deleteItemAsync: jest.fn(async () => {}),
+}));
+
 const NAME = 'veloq-backup-2026-03-13-073005.sealed';
 
 describe('deleteBackup in a fresh process', () => {
@@ -57,5 +65,12 @@ describe('deleteBackup in a fresh process', () => {
     ).resolves.toBeUndefined();
 
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(0);
+  });
+});
+
+describe('a Drive account that could not be read', () => {
+  it('reports the carrier unread, not absent, so a run owes it the copy', async () => {
+    expect(await googleDriveBackend.isAvailable()).toBe(false);
+    expect(googleDriveBackend.unread?.()).toBe(true);
   });
 });

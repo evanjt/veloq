@@ -276,12 +276,12 @@ function pause(ms: number) {
   return act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 }
 
-/** A press of the style row closes the layers menu, so each step opens it again. */
-async function pressStyleToggle() {
+/** A press of a style closes the layers menu, so each step opens it again. */
+async function chooseMapStyle(style: 'light' | 'dark' | 'satellite') {
   if (!screen.queryByTestId('map-layers-menu')) {
     await act(async () => fireEvent.press(screen.getByTestId('map-layers')));
   }
-  await act(async () => fireEvent.press(screen.getByTestId('map-toggle-style')));
+  await act(async () => fireEvent.press(screen.getByTestId(`map-toggle-style-${style}`)));
 }
 
 function renderRegional(props: Partial<React.ComponentProps<typeof RegionalOver>> = {}) {
@@ -824,11 +824,11 @@ describe('RegionalMapView', () => {
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
     expect(screen.queryByTestId('map-style-toggle')).toBeNull();
-    await pressStyleToggle();
+    await chooseMapStyle('dark');
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await pressStyleToggle();
+    await chooseMapStyle('satellite');
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await pressStyleToggle();
+    await chooseMapStyle('light');
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
     mockPathname = '/activity/a1';
@@ -883,8 +883,8 @@ describe('RegionalMapView', () => {
     // The settle is debounced, so the view is read once the debounce has passed.
     await pause(REGION_SETTLE_DEBOUNCE_MS + 100);
 
-    await pressStyleToggle();
-    await pressStyleToggle();
+    await chooseMapStyle('dark');
+    await chooseMapStyle('satellite');
 
     const credit = onAttributionChange.mock.calls.at(-1)?.[0] as string;
     expect(credit).toContain(MAP_SOURCE_CREDITS.austria.shortCredit);
@@ -960,8 +960,8 @@ describe('RegionalMapView', () => {
       await renderRegional({ onAttributionChange, openingFrame: SWISS_OPENING_FRAME });
       await postFromPage({ type: 'mapReady' });
 
-      await pressStyleToggle();
-      await pressStyleToggle();
+      await chooseMapStyle('dark');
+      await chooseMapStyle('satellite');
 
       const credit = onAttributionChange.mock.calls.at(-1)?.[0] as string;
       expect(credit).toContain(MAP_SOURCE_CREDITS.austria.shortCredit);

@@ -438,6 +438,23 @@ const READS: &[Method] = &[
         run: Run::Read(route_standing),
     },
     Method {
+        name: "route.history",
+        doc: "A page of one route's history, newest first, with quiet changes folded into one line. A route that merged away still answers with its own.",
+        params: "FfiLinkRouteHistoryAsk",
+        result: "FfiRouteHistoryPage",
+        read: Some(
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Sections,
+                Domain::Routes,
+                Domain::Settings,
+            ])
+            .item(Domain::Routes, "id"),
+        ),
+        scope: Scope::Read,
+        run: Run::Read(route_history),
+    },
+    Method {
         name: "section.detail",
         doc: "One section's detail screen data.",
         params: "FfiLinkActivityAsk",

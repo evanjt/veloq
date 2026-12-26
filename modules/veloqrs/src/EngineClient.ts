@@ -113,6 +113,12 @@ interface EngineEventDiagnostics {
   listeners: Record<string, number>;
 }
 
+/** The phone a written record names: its name and install id, each null when it has none. */
+interface BackupWriter {
+  deviceName: string | null;
+  installId: string | null;
+}
+
 /** One write held from before the engine opened, kept with its timing label. */
 interface PendingWrite {
   name: string;
@@ -807,17 +813,16 @@ class EngineClient implements DelegateHost {
    *
    * The record is written as a sealed container under the same name with a
    * `.sealed` extension in place of `.zip`, and the plain zip of that name is
-   * removed. It names `deviceName` as the phone that wrote it, or no phone
-   * when that is null.
+   * removed. It names `writer` as the phone that wrote it.
    */
   async runRecordBackup(
     destPath: string,
     scope: RecordScope,
     seal: FfiSeal,
-    deviceName: string | null
+    writer: BackupWriter
   ): Promise<void> {
     if (!this.ready) throw new Error('Engine not initialised');
-    this.nameWritingPhone(deviceName);
+    this.nameWritingPhone(writer);
     await this.engine.runRecordBackup(destPath, scope, seal);
   }
 
@@ -825,26 +830,28 @@ class EngineClient implements DelegateHost {
    * Write the athlete's whole library as one archive at `destPath`, off the JS
    * thread: the encrypted form needs `seal` and is refused without it, the
    * decrypted form is open files. A stop through `cancelRun` rejects with
-   * `Cancelled` and leaves nothing at `destPath`. Its record names
-   * `deviceName` as the phone that wrote it, or no phone when that is null.
+   * `Cancelled` and leaves nothing at `destPath`. Its record names `writer`
+   * as the phone that wrote it.
    */
   async runLibraryExport(
     destPath: string,
     form: 'encrypted' | 'decrypted',
     seal: FfiSeal | undefined,
-    deviceName: string | null
+    writer: BackupWriter
   ): Promise<FfiLibraryExportResult> {
     if (!this.ready) throw new Error('Engine not initialised');
     const options = {
       form: form === 'encrypted' ? LibraryExportForm.Encrypted : LibraryExportForm.Decrypted,
     };
-    this.nameWritingPhone(deviceName);
+    this.nameWritingPhone(writer);
     return this.engine.runLibraryExport(destPath, options, seal);
   }
 
-  /** Hand the engine the name the records this phone writes carry. Null names none. */
-  private nameWritingPhone(deviceName: string | null): void {
-    this.timed('setBackupDeviceName', () => generated.setBackupDeviceName(deviceName ?? ''));
+  /** Hand the engine the name and install id the records this phone writes carry. Null carries none. */
+  private nameWritingPhone(writer: BackupWriter): void {
+    this.timed('setBackupDevice', () =>
+      generated.setBackupDevice(writer.deviceName ?? '', writer.installId ?? '')
+    );
   }
 
   /**

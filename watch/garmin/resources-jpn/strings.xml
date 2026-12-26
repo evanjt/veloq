@@ -5,7 +5,7 @@
         <string id="SetOf">$2$セット中$1$セット目</string>
         <string id="LastTime">前回 $1$</string>
         <string id="NextSet">次: $1$</string>
-        <string id="AllDone">全セット完了</string>
+        <string id="AllDone">Veloq のトレーニング完了</string>
         <string id="NoSets">Veloqでセットを追加</string>
         <string id="Left">左</string>
         <string id="Right">右</string>
@@ -23,7 +23,10 @@
         <string id="Starting">筋トレを開始しています</string>
         <string id="NoAnswer">Veloqから応答がありません</string>
         <string id="NoAnswerHint">スマホで筋トレ画面を開いてください</string>
-        <string id="Over">スマートフォンで筋トレを終了しました</string>
+        <string id="Over">スマホで終了しました</string>
+        <string id="DoneOf">$1$/$2$ 完了</string>
+        <string id="LapStarts">LAP で次のセット開始</string>
+        <string id="SaveHint">保存するには時計を停止</string>
         <string id="Sets">セット</string>
         <string id="AvgHr">平均心拍</string>
         <string id="Now">現在</string>

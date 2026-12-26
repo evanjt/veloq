@@ -30,6 +30,7 @@ import type {
   FfiBackupFailureKind,
   FfiDestinationFailure,
   FfiDestinationStep,
+  FfiExportTrim,
   FfiCacheScreenData,
   FfiHistoryRangeEstimate,
   FfiExperimentalExamples,
@@ -221,6 +222,12 @@ export function getBackupDestinationFailures(host: DelegateHost): FfiDestination
   return host.timed('getBackupDestinationFailures', () =>
     host.engine.settings().backupDestinationFailures()
   );
+}
+
+/** The trim an activity's export applies, as the engine answers it. */
+export function getExportTrim(host: DelegateHost): FfiExportTrim | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getExportTrim', () => host.engine.settings().exportTrim());
 }
 
 /** Turn one backup scope on or off for this install. A failed write throws the engine's error. */
@@ -451,6 +458,19 @@ export function jobCommand(
 ): FfiJobCommandOutcome | undefined {
   if (!host.ready) return undefined;
   return host.timed('jobCommand', () => host.engine.settings().jobCommand(job, control));
+}
+
+/**
+ * Ask again for one failed row of a job, by the activity id the row carries.
+ * Refused as the job's Retry failed is, for offline and a hold.
+ */
+export function jobRetryRow(
+  host: DelegateHost,
+  job: BackgroundJob,
+  id: string
+): FfiJobCommandOutcome | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('jobRetryRow', () => host.engine.settings().jobRetryRow(job, id));
 }
 
 /**

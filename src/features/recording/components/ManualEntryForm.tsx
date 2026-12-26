@@ -44,6 +44,8 @@ export interface ManualPrefill {
   name?: string;
   durationMinutes?: string;
   notes?: string;
+  /** When the session it came from began, in ms, exact where the length is only rounded. */
+  startedAt?: number;
 }
 
 export function ManualEntryForm({
@@ -143,15 +145,21 @@ export function ManualEntryForm({
 
     setIsNavigating(true);
 
+    // The length ends at the moment of Continue, so the start is that moment less the length.
+    const submittedAt = Date.now();
+    const durationSeconds = Math.round(mins * 60);
     const openReview = () => {
-      useRecordingStore.getState().startRecording(activityType, 'manual', pairedEventId, lineId);
+      const start = prefill?.startedAt ?? submittedAt - durationSeconds * 1000;
+      useRecordingStore
+        .getState()
+        .startRecording(activityType, 'manual', pairedEventId, lineId, start);
 
       navigateTo({
         pathname: '/recording/review',
         params: {
           manual: 'true',
           name: prefill?.name || undefined,
-          durationSeconds: String(Math.round(mins * 60)),
+          durationSeconds: String(durationSeconds),
           distance:
             dist != null ? String(Math.round(longDistanceToMeters(dist, isMetric))) : undefined,
           avgHr: hr != null ? String(hr) : undefined,

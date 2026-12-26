@@ -303,6 +303,14 @@ fn a_regroup_run_counts_the_routes_it_formed_changed_and_retired() {
         (entry.added, entry.changed, entry.retired, entry.handled),
         (1, 1, 1, 12)
     );
+    assert!(entry.counts_recorded);
+
+    // A run written before arrivals were kept holds no arrival count.
+    engine
+        .db
+        .execute("UPDATE job_run_log SET arrived = NULL", [])
+        .unwrap();
+    assert!(!only_run(&engine.db).counts_recorded);
 }
 
 /// Scenario: pass one commits a join and pass two is superseded.

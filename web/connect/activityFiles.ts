@@ -27,7 +27,7 @@ export function activityFormatListed(
 }
 
 /** Why an activity format is not offered. */
-export type ExportReason = 'noTrack' | 'noSamples' | 'needsUpdate';
+export type ExportReason = 'noTrack' | 'noSamples' | 'noTimes' | 'needsUpdate';
 
 export type ActivityExport = { available: true } | { available: false; reason: ExportReason };
 
@@ -35,6 +35,7 @@ export type ActivityExport = { available: true } | { available: false; reason: E
 export const EXPORT_REASON_KEYS = {
   noTrack: 'connectPage.activity.exportNoTrack',
   noSamples: 'connectPage.activity.exportNoSamples',
+  noTimes: 'connectPage.activity.exportNoTimes',
   needsUpdate: 'connectPage.routes.exportNeedsUpdate',
 } as const satisfies Record<ExportReason, string>;
 
@@ -44,7 +45,7 @@ export const EXPORT_REASON_KEYS = {
  * update ahead of what the activity holds, because the data cannot be asked for either way.
  */
 export function activityExports(
-  facts: { hasGpsTrack: boolean; hasSamples: boolean },
+  facts: { hasGpsTrack: boolean; hasSamples: boolean; trackWithoutTimes?: boolean },
   listed: Record<ActivityFormat, boolean>
 ): Record<ActivityFormat, ActivityExport> {
   const pick = (format: ActivityFormat, held: boolean, reason: ExportReason): ActivityExport =>
@@ -55,7 +56,7 @@ export function activityExports(
         : { available: false, reason };
   return {
     gpx: pick('gpx', facts.hasGpsTrack, 'noTrack'),
-    fit: pick('fit', facts.hasSamples, 'noSamples'),
+    fit: pick('fit', facts.hasSamples, facts.trackWithoutTimes ? 'noTimes' : 'noSamples'),
   };
 }
 
@@ -78,7 +79,7 @@ export function fitSourceLine(
 /** `activityExports` for a phone, reading which methods it lists. */
 export function activityExportsOn(
   queries: QueryClient | undefined,
-  facts: { hasGpsTrack: boolean; hasSamples: boolean }
+  facts: { hasGpsTrack: boolean; hasSamples: boolean; trackWithoutTimes?: boolean }
 ): Record<ActivityFormat, ActivityExport> {
   return activityExports(facts, {
     gpx: activityFormatListed(queries, 'gpx'),
@@ -89,7 +90,10 @@ export function activityExportsOn(
 /** The reason an answer that is not ready saves nothing, in the phone's own words. */
 function notReady(answer: { outcome: string } | null | undefined): ExportOutcome {
   const outcome = answer?.outcome;
-  return outcome === 'noTrack' || outcome === 'noRows' || outcome === 'trimmedAway'
+  return outcome === 'noTrack' ||
+    outcome === 'noRows' ||
+    outcome === 'noTimes' ||
+    outcome === 'trimmedAway'
     ? { outcome }
     : { outcome: 'noFile' };
 }

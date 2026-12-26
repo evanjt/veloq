@@ -248,6 +248,7 @@ pub(crate) async fn ready_activity(
         match outcome {
             Err(NetError::Unauthorized) => return Err(NetError::Unauthorized),
             Err(e) if is_permanently_unavailable(&e) => note_known_absent(install, &id, kind),
+            Err(NetError::Http { status: 403, .. }) => withhold_body(install, &id, kind).await,
             Err(e) if is_activity_fault(&e) => {
                 activity_fault.get_or_insert_with(|| format!("{kind}: {e}"));
             }
@@ -267,6 +268,25 @@ pub(crate) async fn ready_activity(
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+/// Record a 403 for one body of one activity as that activity's own. The
+/// series join the store the stream backfill reads, so neither asks again
+/// until the activity's version moves or the athlete asks. The detail and
+/// interval bodies stop for the life of the process, as a 404 does.
+async fn withhold_body(install: u64, activity_id: &str, kind: &'static str) {
+    log::info!("[Sync] {activity_id} {kind} withheld by upstream (403)");
+    if kind != "streams" {
+        note_known_absent(install, activity_id, kind);
+        return;
+    }
+    let id = activity_id.to_string();
+    crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
+        if let Err(e) = engine.withhold_stream_backfill(&id) {
+            log::warn!("[Sync] withholding streams of {id} failed: {e}");
+        }
+    })
+    .await;
 }
 
 /// Whether a failure readying one activity belongs to that activity.

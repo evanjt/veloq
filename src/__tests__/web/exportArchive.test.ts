@@ -11,7 +11,6 @@ import {
   exportBuilderHref,
   exportRequestOf,
   openingFormOf,
-  privacyTrimOf,
   refusalOf,
 } from '../../../web/connect/exportBuilder';
 import { parse } from '../../../web/connect/router';
@@ -673,14 +672,6 @@ describe('connectPageExport', () => {
       expect(openingFormOf('encrypted', false)).toBe('encrypted');
       expect(openingFormOf('gpx', true)).toBe('gpx');
       expect(openingFormOf('decrypted', false)).toBe('decrypted');
-    });
-  });
-
-  describe('the privacy trim the phone holds', () => {
-    it('is the radius when a home and a radius are set', () => {
-      expect(privacyTrimOf({ homeLat: '-33.8688', homeLng: '151.2093', radiusM: '250' })).toEqual({
-        radiusM: 250,
-      });
     });
   });
 });

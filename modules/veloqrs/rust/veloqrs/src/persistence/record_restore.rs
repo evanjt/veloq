@@ -311,6 +311,7 @@ impl PersistentEngine {
                         scopes
                     },
                     device_name: payload.device_name,
+                    install_id: payload.install_id,
                 }
             }
             None => payload,
@@ -1074,7 +1075,7 @@ impl PersistentEngine {
             plan.follow(&mut row);
             if self.place_record_row(&row, &mut result.names_not_restored, &held, &mut plan)? {
                 result.placed += 1;
-            } else if row.table == "week_plan_lines"
+            } else if matches!(row.table.as_str(), "week_plan_lines" | "plan_workouts")
                 || (!cut_owed && self.history_never_places(&row, &pinned, settled, &unavailable)?)
             {
                 // A line that breaks the rules never places, however long the
@@ -1084,6 +1085,7 @@ impl PersistentEngine {
                 pending.push(row);
             }
         }
+        plan.finish(&self.db)?;
         if routes_touched {
             self.apply_route_names().map_err(|e| e.to_string())?;
             // The map's line layer carries each route's number, which a placed

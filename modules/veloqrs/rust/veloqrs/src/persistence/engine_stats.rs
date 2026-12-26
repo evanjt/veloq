@@ -52,7 +52,27 @@ pub(crate) fn pooled_stats(conn: &Connection) -> Result<PersistentEngineStats, V
         sqlite_heap_bytes: memory::sqlite_heap_bytes() as f64,
         satellite_cache_bytes: crate::basemap::store()
             .map_or(0, |store| store.satellite_cache_bytes()) as f64,
+        unstored_candidate_ids: Vec::new(),
     })
+}
+
+/// The ids among `ids` that no stored activity has, in the order given. An id
+/// is stored when its metrics row or its GPS row is.
+pub(crate) fn ids_not_stored(conn: &Connection, ids: &[String]) -> Result<Vec<String>, VeloqError> {
+    let db = |e: rusqlite::Error| VeloqError::database(e.to_string());
+    let mut stored = conn
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM activity_metrics WHERE activity_id = ?1)
+                 OR EXISTS(SELECT 1 FROM activities WHERE id = ?1)",
+        )
+        .map_err(db)?;
+    let mut missing = Vec::new();
+    for id in ids {
+        if !stored.query_row([id], |row| row.get::<_, bool>(0)).map_err(db)? {
+            missing.push(id.clone());
+        }
+    }
+    Ok(missing)
 }
 
 /// Whether any table of the athlete's own work holds a row. The sources table
@@ -128,4 +148,7 @@ pub struct PersistentEngineStats {
     /// Bytes of satellite imagery held in memory, zero before a map has set
     /// the tile path.
     pub satellite_cache_bytes: f64,
+    /// Set by the launch read alone: the ids it was handed that no stored
+    /// activity has. Empty from every other read.
+    pub unstored_candidate_ids: Vec<String>,
 }

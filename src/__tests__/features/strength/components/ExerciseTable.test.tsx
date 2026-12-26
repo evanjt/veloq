@@ -130,7 +130,12 @@ function set(
 function sessionOf(
   sets: ReturnType<typeof set>[],
   phoneRecorded = false,
-  intervals: { uploaded?: boolean; replacementOwed?: boolean; replacementParked?: string } = {}
+  intervals: {
+    uploaded?: boolean;
+    replacementOwed?: boolean;
+    replacementParked?: string;
+    watchOffers?: { setOrder: number; reps?: number; weightKg?: number }[];
+  } = {}
 ) {
   const groups: {
     name: string;
@@ -168,6 +173,7 @@ function sessionOf(
     uploaded: false,
     replacementOwed: false,
     replacementParked: undefined,
+    watchOffers: [],
     ...intervals,
   };
 }
@@ -478,6 +484,39 @@ describe('ExerciseTable', () => {
         expect(sent()).toEqual({
           activityId: 'lift1',
           edit: { kind: 'Values', setOrder: 2, reps: 6, weightKg: 18.5, side: 'left' },
+        });
+      });
+
+      describe('the watch file offer', () => {
+        const offered = (offers: { setOrder: number; reps?: number; weightKg?: number }[]) => {
+          const session = sessionOf(phoneSets, true, { watchOffers: offers });
+          engine.getExerciseSets.mockReturnValue(session);
+          engine.editRecordedStrengthSet.mockReturnValue(session);
+        };
+
+        it("draws the watch's reps beside the stored ones and applies only that field on a tap", async () => {
+          offered([{ setOrder: 1, reps: 5 }]);
+          await mount();
+          const offer = await screen.findByTestId('exercise-set-offer-1');
+          expect(offer).toHaveTextContent(/5 reps/);
+          expect(screen.getByTestId('exercise-set-1')).toHaveTextContent(/^28/);
+          expect(engine.editRecordedStrengthSet).not.toHaveBeenCalled();
+
+          await fireEvent.press(offer);
+
+          await waitFor(() => expect(engine.editRecordedStrengthSet).toHaveBeenCalled());
+          expect(sent()).toEqual({
+            activityId: 'lift1',
+            edit: { kind: 'Values', setOrder: 1, reps: 5 },
+          });
+        });
+
+        it('draws nothing extra for a set without an offer', async () => {
+          offered([{ setOrder: 1, reps: 5 }]);
+          await mount();
+          await screen.findByTestId('exercise-set-offer-1');
+          expect(screen.queryByTestId('exercise-set-offer-0')).toBeNull();
+          expect(screen.queryByTestId('exercise-set-offer-2')).toBeNull();
         });
       });
 

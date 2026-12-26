@@ -66,7 +66,8 @@ pub struct FfiActivityPlace {
     /// The id the service holds it under, for opening it there. Set only for
     /// a live copy under the connected account.
     pub open_ref: Option<String>,
-    /// An upload can be started or retried from the activity.
+    /// An upload can be started or retried from the activity, or started
+    /// again from its kept original once intervals.icu no longer holds it.
     pub can_upload: bool,
     /// The source is not connected and can be.
     pub can_connect: bool,
@@ -116,6 +117,82 @@ pub struct FfiActivityPlaces {
     pub garmin_unresolved: bool,
     /// Set for a paired lift: whether it can be unpaired.
     pub lift_can_part: Option<bool>,
+    /// What changed on it, newest first, a day's repeats folded.
+    pub changes: Vec<FfiActivityChange>,
+}
+
+/// One change to an activity, folded by day, field and cause.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FfiActivityChange {
+    /// When the day's last change was noticed. Unit: epoch_second.
+    pub day: f64,
+    /// What happened: `figure_changed`, `left_source`, `returned`, `joined`
+    /// or `separated`.
+    pub event: String,
+    /// The figure that changed, for a figure event.
+    pub field: Option<String>,
+    /// The day's first value before, as the app shows it.
+    pub before: Option<String>,
+    /// The day's last value after, none when the source withdrew it.
+    pub after: Option<String>,
+    /// The unit of `before` and `after`.
+    pub unit: Option<String>,
+    /// Why: `source_sent`, `source_withdrew`, `measured_again`,
+    /// `fuller_file` or, for a departure, why the activity stayed.
+    pub cause: Option<String>,
+    /// The source the change names, when it names one.
+    pub source: Option<SourceKind>,
+}
+
+/// The recorded changes of `activity_id`, quiet ones left out. Rows of one
+/// figure, event and cause on one day fold to the first value before and the
+/// last after.
+fn changes_read(conn: &Connection, activity_id: &str) -> SqlResult<Vec<FfiActivityChange>> {
+    let mut out: Vec<(String, FfiActivityChange)> = Vec::new();
+    for row in crate::persistence::activities::pooled::changes_of(conn, activity_id)? {
+        let change = row.change;
+        if change.quiet {
+            continue;
+        }
+        let Ok(at) = chrono::NaiveDateTime::parse_from_str(&row.at, "%Y-%m-%d %H:%M:%S") else {
+            continue;
+        };
+        let text = |name: &str| {
+            change
+                .details
+                .as_ref()
+                .and_then(|details| details.get(name))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        };
+        let cause = text("cause");
+        let key = format!(
+            "{}|{}|{}|{}|{:?}",
+            at.date(),
+            change.event,
+            change.field.as_deref().unwrap_or(""),
+            cause.as_deref().unwrap_or(""),
+            change.source
+        );
+        if let Some((_, held)) = out.iter_mut().find(|(k, _)| *k == key) {
+            held.before = change.before_value;
+            continue;
+        }
+        out.push((
+            key,
+            FfiActivityChange {
+                day: at.and_utc().timestamp() as f64, // true-instant: when the change was noticed
+                event: change.event,
+                field: change.field,
+                before: change.before_value,
+                after: change.after_value,
+                unit: text("unit"),
+                cause,
+                source: change.source.as_deref().and_then(SourceKind::parse_any),
+            },
+        ));
+    }
+    Ok(out.into_iter().map(|(_, change)| change).collect())
 }
 
 /// The order places are listed in.
@@ -282,13 +359,15 @@ fn upload_in_progress(upload: &RideUpload) -> Option<FfiPlaceStatus> {
 }
 
 /// The intervals.icu place, or none when nothing ties the activity to it and
-/// no account is connected.
+/// no account is connected. `kept` is whether the activity's original is kept,
+/// which is what an upload of a ride the phone did not record sends.
 fn intervals_place(
     conn: &Connection,
     activity_id: &str,
     holders: &[HolderRow],
     given: &[(SourceKind, String)],
     recorded_here: bool,
+    kept: bool,
 ) -> SqlResult<Option<FfiActivityPlace>> {
     let source = library_source(conn, SourceKind::Intervals)?;
     let uploads = ride_uploads::of_ride(conn, activity_id)?;
@@ -374,15 +453,15 @@ fn intervals_place(
     ) {
         place.reason = upload.as_ref().and_then(|upload| upload.last_error.clone());
     }
-    place.can_upload = recorded_here
-        && source.enabled
-        && matches!(
-            place.status,
+    place.can_upload = source.enabled
+        && match place.status {
             FfiPlaceStatus::NotUploaded
-                | FfiPlaceStatus::Waiting
-                | FfiPlaceStatus::UploadFailed
-                | FfiPlaceStatus::NeedsPermission
-        );
+            | FfiPlaceStatus::Waiting
+            | FfiPlaceStatus::UploadFailed
+            | FfiPlaceStatus::NeedsPermission => recorded_here || kept,
+            FfiPlaceStatus::Gone => kept,
+            _ => false,
+        };
     Ok(Some(place))
 }
 
@@ -491,7 +570,14 @@ pub fn activity_places(conn: &Connection, activity_id: &str) -> SqlResult<FfiAct
     let mut places = Vec::new();
     for kind in PLACE_ORDER {
         let place = if kind == SourceKind::Intervals {
-            intervals_place(conn, activity_id, &holders, &given, here.recorded_here)?
+            intervals_place(
+                conn,
+                activity_id,
+                &holders,
+                &given,
+                here.recorded_here,
+                here.original_from.is_some(),
+            )?
         } else {
             read_place(conn, activity_id, kind, &holders, &given)?
         };
@@ -520,6 +606,7 @@ pub fn activity_places(conn: &Connection, activity_id: &str) -> SqlResult<FfiAct
         )?
         .is_some(),
         lift_can_part,
+        changes: changes_read(conn, activity_id)?,
     })
 }
 

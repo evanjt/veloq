@@ -53,7 +53,7 @@ Pick a period (a week to all time) and you get a card for each sport:
 - **Running:** from 400 m to the marathon, including the mile and the half marathon. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Swimming:** from 100 m to 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Cycling leads with watts, running and swimming with time. A row opens the activity that set it. A sport your library has never held gets no card: a runner sees running alone, and cycling appears once a ride carries power. A library with none of them shows one line instead.
+Cycling leads with watts, running and swimming with time. A row opens the activity that set it. A sport your library has never held gets no card: a runner sees running alone, and cycling appears once a cycling activity carries power. A library with none of them shows one line instead.
 
 A best that is new since you last looked is marked: the trophy shines, the period chip is picked out, the value on its row shines in gold, and the date takes the record colour. A screen reader hears "{{label common.newBest}}" on that row. A line under the chips reads "{{label bestEffortsScreen.newSince_other}}" with the sports that have one, or "{{label bestEffortsScreen.nothingNew}}". A best is new only when a different activity now holds it, that activity started within a week of your last visit or later, and its figure beats the one you saw. Older history that reaches the phone later is not marked, and a best that ages out of its window, a figure worked out higher, or a window that empties does not lower the figure you saw.
 

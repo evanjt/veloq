@@ -54,6 +54,20 @@ final class SummaryWidgetModelTests: XCTestCase {
     XCTAssertTrue(content.supporting.allSatisfy { $0.caption == nil })
   }
 
+  /// Scenario: a widget is set to lead with the week's time.
+  ///
+  /// Expected behaviour: the headline is the week and no plot is drawn, at every size.
+  func testAWeekHeroDrawsNoPlot() throws {
+    let snapshot = try self.snapshot("demo")
+    XCTAssertTrue((snapshot.summaryHeroes ?? []).contains("weekHours"))
+    for size in [SummarySize.small, .medium, .large] {
+      let content = SummaryWidgetModel.content(
+        snapshot, placement: SummaryPlacement(hero: "weekHours", sparkline: true), size: size)
+      XCTAssertEqual(content.hero.id, "weekHours")
+      XCTAssertEqual(content.chart, .none)
+    }
+  }
+
   /// Scenario: the hero is one of fitness, fatigue and form, and the list beside its plot names
   /// what the hero leaves of training load.
   ///

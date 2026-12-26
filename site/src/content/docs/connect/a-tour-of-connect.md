@@ -38,7 +38,7 @@ Every page, filter and selection is in the address, so Back works, a bookmark re
 - **Compare** puts two or more activities, sections or exercises over one set of axes.
 - **Fitness, Volume, Curves, Zones and Periods** take a date range and draw it larger than a phone can. Periods sets two ranges side by side.
 - **Explore** plots any figure against any other and fits a line. [The analysis pages](../advanced/the-analysis-pages/) say how.
-- **Sections** and **Routes** have the lists and the editing, and the [detection lab](../advanced/the-detection-lab/) tries section settings on a map before you keep them.
+- **Sections** and **Routes** have the lists and the editing. A section's page keeps its history under the {{label connectPage.sections.history}} tab, and a route's page ends with its own, a page at a time. A section that has gone still shows its history, and an activity's change link opens it at that entry. The [detection lab](../advanced/the-detection-lab/) tries section settings on a map before you keep them.
 - **Workouts** builds a saved strength workout with a keyboard.
 
 Views you save are kept on the phone, so every linked browser sees them.

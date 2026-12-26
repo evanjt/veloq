@@ -154,6 +154,7 @@ fn an_activity_object_with_the_old_columns_restores_offline_and_answers_its_week
         shown_sections: None,
         backup_scopes: Vec::new(),
         device_name: None,
+        install_id: None,
     };
     let mut engine = library();
 
@@ -270,10 +271,19 @@ fn an_event_hidden_from_the_athlete_or_absent_is_in_no_total_and_not_planned() {
 fn each_offered_read_uses_its_index() {
     let mut engine = library();
     store(&mut engine, DAY, &[workout(7401, DAY, "Threshold")]);
-    for (sql, index) in [
-        (OFFERED_WEEK_SQL, "idx_calendar_event_bodies_week"),
-        (OFFERED_SPAN_SQL, "idx_calendar_event_bodies_week"),
-        (OFFERED_WORKOUTS_FROM_SQL, "idx_calendar_event_bodies_week"),
+    for (sql, indexes) in [
+        (
+            OFFERED_WEEK_SQL,
+            &[
+                "idx_calendar_event_bodies_week",
+                "idx_calendar_event_bodies_span",
+            ][..],
+        ),
+        (OFFERED_SPAN_SQL, &["idx_calendar_event_bodies_week"][..]),
+        (
+            OFFERED_WORKOUTS_FROM_SQL,
+            &["idx_calendar_event_bodies_week"][..],
+        ),
     ] {
         let mut stmt = engine
             .db
@@ -286,10 +296,12 @@ fn each_offered_read_uses_its_index() {
             .expect("plan")
             .collect::<Result<_, _>>()
             .expect("plan");
-        assert!(
-            plan.iter().any(|step| step.contains(index)),
-            "{sql}\nplans {plan:?}"
-        );
+        for index in indexes {
+            assert!(
+                plan.iter().any(|step| step.contains(index)),
+                "{sql}\nplans {plan:?} without {index}"
+            );
+        }
     }
 }
 

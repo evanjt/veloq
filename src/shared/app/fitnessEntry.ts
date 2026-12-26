@@ -59,8 +59,7 @@ export interface FitnessEntry {
  * always-open card at the top; the wellness readings, the week and the calendar
  * are always-open cards drawn for every sport. Fitness, form and the wellness
  * readings are on the fitness page, the week and the calendar on the calendar
- * page, the pace and swim curves on the performance page and the eFTP trend on
- * the trends page.
+ * page, and the pace and swim curves and the eFTP trend on the performance page.
  */
 export const FITNESS_CHART_PLACEMENT: Record<
   FitnessChart,
@@ -68,7 +67,7 @@ export const FITNESS_CHART_PLACEMENT: Record<
 > = {
   fitness: { place: 'fitness', sport: null },
   form: { place: 'fitness', sport: null },
-  ftp: { place: 'trends', sport: 'Cycling' },
+  ftp: { place: 'performance', sport: 'Cycling' },
   pace: { place: 'performance', sport: 'Running' },
   css: { place: 'performance', sport: 'Swimming' },
   hrv: { place: 'fitness', sport: null },
@@ -105,14 +104,14 @@ export function fitnessPlaceOf(
 }
 
 /** A place on the fitness tab a link scrolls to: a card on the page. */
-export type FitnessAnchor = 'trends' | 'chart' | 'wellness' | 'week' | 'calendar';
+export type FitnessAnchor = 'thresholds' | 'chart' | 'wellness' | 'week' | 'calendar';
 
 /**
  * The card that draws a chart when it is not the fitness and form card at the
- * top: the always-open wellness, week and calendar cards, and the eFTP trend.
+ * top: the always-open wellness, week and calendar cards, and the thresholds card holding the eFTP trend.
  */
 const FITNESS_CHART_CARD: Partial<Record<FitnessChart, FitnessAnchor>> = {
-  ftp: 'trends',
+  ftp: 'thresholds',
   hrv: 'wellness',
   rhr: 'wellness',
   weight: 'wellness',

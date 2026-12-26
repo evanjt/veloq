@@ -89,6 +89,36 @@ pub fn ask_for_sweep() {
 /// sleep between drains.
 static DRAINING: AtomicBool = AtomicBool::new(false);
 
+/// The athlete cancelled the drain, so the worker leaves the queue alone until
+/// Run now, or until the next launch, which starts it clear.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the athlete has cancelled the drain and not asked again.
+pub(crate) fn cancelled() -> bool {
+    CANCELLED.load(Ordering::SeqCst)
+}
+
+/// Stop the drain after the file in flight, and keep the worker from starting
+/// another until [`run_now`]. Answers whether a drain was running.
+pub(crate) fn cancel() -> bool {
+    let draining = draining();
+    if draining {
+        CANCELLED.store(true, Ordering::SeqCst);
+    }
+    draining
+}
+
+/// A drain that ran to its end has nothing left for a cancel to hold back.
+pub(crate) fn forget_cancel() {
+    CANCELLED.store(false, Ordering::SeqCst);
+}
+
+/// Lift a cancel and drain what is pending now.
+pub(crate) fn run_now() {
+    CANCELLED.store(false, Ordering::SeqCst);
+    start_or_wake();
+}
+
 /// Whether the worker is draining the queue now.
 pub(crate) fn draining() -> bool {
     DRAINING.load(Ordering::SeqCst)
@@ -118,6 +148,9 @@ pub fn start_or_wake() {
                 },
                 connectivity::is_offline,
                 || {
+                    if cancelled() {
+                        return;
+                    }
                     DRAINING.store(true, Ordering::SeqCst);
                     drain(&Live, &|| chrono::Utc::now().timestamp_millis());
                     DRAINING.store(false, Ordering::SeqCst);

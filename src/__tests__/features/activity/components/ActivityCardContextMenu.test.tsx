@@ -29,6 +29,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/features/maps', () => ({
+  ...jest.requireActual('@/features/maps/lib/mapStyleOptions'),
   resolveTerrain3D: () => ({ show3D: true }),
 }));
 

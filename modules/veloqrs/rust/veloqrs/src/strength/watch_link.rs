@@ -140,7 +140,7 @@ use crate::persistence::strength_sessions::{SessionSet, StrengthSession};
 use crate::strength::catalogue::{self, Equipment};
 use crate::strength::loading::{self, EquipmentSetup};
 use crate::strength::muscles::exercise_display_name;
-use crate::strength::summary::set_text_with_unit;
+use crate::strength::summary::{exercise_weighted, set_text_with_unit};
 use crate::strength::weight::{WeightUnit, display_plate_weight, step_sizes, stored_weight_kg};
 use crate::types::WholeNumber;
 
@@ -1004,7 +1004,7 @@ pub fn plan_sets(
             set,
             name: exercise_display_name(found.exercise_category, found.exercise_name),
             side: row.side.clone(),
-            target: set_text_with_unit(row, unit),
+            target: set_text_with_unit(row, exercise_weighted(found), unit),
             rest_secs: 0,
             place,
             of,
@@ -1015,7 +1015,11 @@ pub fn plan_sets(
                     duration_secs: before.duration_secs,
                     ..SessionSet::default()
                 };
-                set_text_with_unit(&done, unit)
+                set_text_with_unit(
+                    &done,
+                    exercise_weighted(found) || before.weight_kg.is_some_and(|kg| kg > 0.0),
+                    unit,
+                )
             }),
             weights: row
                 .weight_kg

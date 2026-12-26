@@ -28,6 +28,9 @@ fn stamp_records(records: &mut [SectionPerformanceRecord], sport: &str) {
     for record in records {
         record.best_pace_text = text_of(record.best_pace, sport);
         record.avg_pace_text = text_of(record.avg_pace, sport);
+        for lap in &mut record.laps {
+            lap.pace_text = text_of(lap.pace, sport);
+        }
     }
 }
 
@@ -151,5 +154,63 @@ pub(crate) fn stamp_detail(data: &mut FfiSectionPerformanceData) {
     stamp_histogram(&mut data.histograms.reverse, &sport);
     if let Some(calendar) = &mut data.calendar_summary {
         stamp_calendar(calendar, &sport);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lap(pace: f64) -> crate::SectionLap {
+        crate::SectionLap {
+            pace_text: None,
+            id: "l".into(),
+            activity_id: "a".into(),
+            time: 100.0,
+            pace,
+            distance: 500.0,
+            direction: "same".into(),
+            start_index: 0,
+            end_index: 1,
+            avg_hr: None,
+            avg_power: None,
+            coverage: None,
+            excluded: false,
+            outside_distance_band: false,
+            match_percentage: None,
+            is_record: false,
+            estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
+        }
+    }
+
+    #[test]
+    fn a_lap_reads_as_pace_text_for_a_run_and_none_for_a_ride() {
+        let mut record = crate::SectionPerformanceRecord {
+            activity_id: "a".into(),
+            activity_name: "a".into(),
+            activity_date: crate::WholeNumber(0),
+            laps: vec![lap(3.0)],
+            lap_count: 1,
+            best_time: 100.0,
+            best_pace: 3.0,
+            best_pace_text: None,
+            best_forward_time: None,
+            best_reverse_time: None,
+            best_estimated: false,
+            avg_time: 100.0,
+            avg_pace: 3.0,
+            avg_pace_text: None,
+            direction: "same".into(),
+            section_distance: 500.0,
+        };
+        stamp_records(std::slice::from_mut(&mut record), "Run");
+        assert_eq!(
+            record.laps[0].pace_text.as_ref().unwrap().metric_text,
+            "5:33"
+        );
+        stamp_records(std::slice::from_mut(&mut record), "Ride");
+        assert_eq!(record.laps[0].pace_text, None);
     }
 }

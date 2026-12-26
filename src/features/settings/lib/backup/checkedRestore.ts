@@ -28,7 +28,7 @@ import {
 import { RestoreRefusedError } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import { HEAD_BYTES, backupExtension, headFitsName, isSealedBackupName } from './backupFileKind';
-import { thisDeviceName } from './backupEntryLabel';
+import { backupWriter, thisDeviceName, thisInstallId } from './backupEntryLabel';
 
 /** What a restore placed and what it gave up on. */
 interface CheckedRestoreOutcome extends RestoreReport {
@@ -141,12 +141,18 @@ function accountLine(check: RestoreCheck, t: TFunction): string {
  * file from a place that lists no device still says whose it is. None for a
  * record that names no phone.
  */
-function deviceLines(check: RestoreCheck, t: TFunction, thisDevice: string | null): string[] {
-  if (!check.deviceName) return [];
+function deviceLines(
+  check: RestoreCheck,
+  t: TFunction,
+  thisDevice: string | null,
+  thisInstall: string | null
+): string[] {
+  const writer = backupWriter(check.deviceName, check.installId, thisDevice, thisInstall);
+  if (!writer) return [];
   return [
-    check.deviceName === thisDevice
+    writer.thisPhone
       ? t('backup.checkedThisPhone')
-      : t('backup.checkedDevice', { device: check.deviceName }),
+      : t('backup.checkedDevice', { device: writer.name }),
   ];
 }
 
@@ -157,14 +163,16 @@ function deviceLines(check: RestoreCheck, t: TFunction, thisDevice: string | nul
  * encrypted and was listed by a destination, where anyone with access to the
  * place could have changed it, so the question says so. `databaseCopy` says the file is an
  * older database, whose activities the restore does not bring in. `thisDevice`
- * is the name this phone gives itself, so its own backup reads as this phone's.
+ * and `thisInstall` are the name and install id this phone gives itself, so its
+ * own backup reads as this phone's.
  */
 export function confirmRestore(
   check: RestoreCheck | null,
   t: TFunction,
   plainFromDestination = false,
   databaseCopy = false,
-  thisDevice: string | null = thisDeviceName()
+  thisDevice: string | null = thisDeviceName(),
+  thisInstall: string | null = thisInstallId()
 ): Promise<boolean> {
   const described = [
     ...(plainFromDestination ? [t('backup.checkedPlainFromDestination')] : []),
@@ -174,7 +182,7 @@ export function confirmRestore(
           check.writtenAt
             ? t('backup.checkedWritten', { date: formatDateTime(check.writtenAt) })
             : t('backup.checkedUndated'),
-          ...deviceLines(check, t, thisDevice),
+          ...deviceLines(check, t, thisDevice, thisInstall),
           accountLine(check, t),
           t('backup.checkedNames', { value: check.names }),
           t('backup.checkedSettings', { value: check.settings }),
