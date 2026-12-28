@@ -65,6 +65,10 @@ fn install_panic_hook(db_path: &str) {
                     &message,
                 );
                 let _ = writeln!(file, "{line}");
+                // Created by this write, possibly in a process with no open yet.
+                if let Some(path) = log_path.to_str() {
+                    super::backup_exclusion::protect_path(path);
+                }
             }
             default_hook(info);
         }));

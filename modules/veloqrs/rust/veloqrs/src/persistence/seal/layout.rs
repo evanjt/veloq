@@ -42,6 +42,10 @@ pub enum Kind {
     /// The rows of the activity scope among the tables a record names, the
     /// recorded strength sessions, sealed under the data key alone.
     Activity,
+    /// The library file's own key and salt with the library's id, under the
+    /// backup key's wraps, kept beside the library and never uploaded.
+    #[serde(rename = "library-key")]
+    LibraryKey,
 }
 
 impl Kind {
@@ -54,6 +58,7 @@ impl Kind {
             Kind::Manifest => Encoding::ManifestJson,
             Kind::Wellness => Encoding::WellnessJson,
             Kind::Activity => Encoding::RecordZip,
+            Kind::LibraryKey => Encoding::LibraryKey,
         }
     }
 }
@@ -107,6 +112,10 @@ pub enum Encoding {
     /// The plaintext is the JSON `wellness::write_wellness` makes.
     #[serde(rename = "wellness-json")]
     WellnessJson,
+    /// The plaintext is the 48 bytes of the library key, its 32-byte key then
+    /// its 16-byte salt, followed by the library's id as UTF-8.
+    #[serde(rename = "library-key")]
+    LibraryKey,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,7 +192,7 @@ impl Header {
             ));
         }
         match (self.kind, self.wraps.is_empty()) {
-            (Kind::Record, true) => {
+            (Kind::Record | Kind::LibraryKey, true) => {
                 return Err(SealError::BadHeader("no key wraps".to_string()));
             }
             (Kind::Pack | Kind::Manifest | Kind::Wellness | Kind::Activity, false) => {

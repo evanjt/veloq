@@ -236,6 +236,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "Wind",
       "windSpeed": "{{speed}} wind",
+      "temperatureRange": "Temperatuurbereik",
+      "feelsLikeRange": "Gevoelstemperatuur, bereik",
+      "windRange": "Windbereik",
+      "strongestGust": "Sterkste windvlaag",
+      "windFrom": "Wind uit",
+      "compass": {
+        "N": "N",
+        "NE": "NO",
+        "E": "O",
+        "SE": "ZO",
+        "S": "Z",
+        "SW": "ZW",
+        "W": "W",
+        "NW": "NW"
+      },
       "fatigueThatDay": "Vermoeidheid die dag (ATL)",
       "fitnessThatDay": "Fitheid die dag (CTL)",
       "yourForm": "Jouw vorm",
@@ -879,7 +894,7 @@
     "sectionRecoveryKey": "Herstelsleutel",
     "sectionRestore": "Herstellen",
     "recoveryKeyNotSaved": "Niet bewaard",
-    "recoveryKeyNoScreenLock": "Deze telefoon heeft geen schermvergrendeling, dus iedereen die hem vasthoudt kan deze sleutel zien.",
+    "recoveryKeyNeedsScreenLock": "Stel eerst een schermvergrendeling in op deze telefoon om de herstelsleutel te zien.",
     "recoveryKeySavedOn": "Bewaard op {{date}}",
     "recoveryKeyChange": "Wijzigen",
     "recoveryKeyNotShownMessage": "De sleutel wordt getoond nadat dit apparaat heeft bevestigd dat jij het bent.",
@@ -985,6 +1000,7 @@
   },
   "backupDestinations": {
     "device": "dit apparaat",
+    "deviceTitle": "Dit apparaat",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Instellen",
@@ -1040,16 +1056,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "Lucht",
+    "airTemperature": "Luchttemperatuur",
     "cad": "Cad",
     "elev": "Hoogte",
+    "feels": "Voelt",
     "gap": "Tempo (hell.)",
     "grade": "Helling",
+    "gust": "Vlaag",
     "hr": "HF",
     "pace": "Tempo",
     "power": "Verm",
     "speed": "Snel",
     "temp": "Temp",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "Wind",
+    "windGust": "Windvlagen",
+    "withSource": "{{name}}, {{source}}"
   },
   "common": {
     "sheetSize": "Grootte van het blad",
@@ -2432,7 +2455,8 @@
       "following": "Volgt {{name}}",
       "pr": "Record {{time}}",
       "nearby": "In de buurt",
-      "allRoutes": "Alle routes"
+      "allRoutes": "Alle routes",
+      "fitsPlan": "Past bij het plan"
     },
     "guidance": {
       "remaining": "Nog {{distance}}",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "{{count}} oudere activiteiten van dit jaar zijn niet gedownload",
     "calendarRange": "{{start}} tot {{end}}",
     "seasonComparison": "Jaarvergelijking",
+    "toDate": "tot nu toe",
+    "monthToDate": "{{month}} tot nu toe",
     "sixCalendarMonths": "6 mnd.",
     "swimPaceCurve": "Zwemtempocurve",
     "thisMonth": "Deze maand",
@@ -4472,6 +4498,8 @@
       "runUnderSecond": "Minder dan een seconde",
       "rebuildKept": "Bibliotheek opnieuw opgebouwd, alles bewaard",
       "rebuildLost": "Bibliotheek opnieuw opgebouwd, niet leesbaar: {{lost}}",
+      "rebuildHideLost": "Verloren activiteiten worden getoond",
+      "rebuildLostNoDay": "Dag onbekend",
       "checkSound": "Gecontroleerd {{time}}. Niets mis gevonden.",
       "checkIndexRebuilt": "Gecontroleerd {{time}}. Een index is opnieuw opgebouwd.",
       "checkRulesBroken": "Gecontroleerd {{time}}. Sommige rijen schenden de regels van de bibliotheek.",
@@ -5212,7 +5240,7 @@
     "notifyAskTitle": "Meldingen toestaan?",
     "notifyAsk": "Een gekoppeld apparaat kan deze telefoon vragen een melding te tonen wanneer het een dag lang niet kon worden bijgewerkt.",
     "notificationsOff": "Meldingen staan uit, dus een gekoppeld apparaat kan deze telefoon niet vragen Veloq te openen.",
-    "copyConfirm": "Deze browser bewaart een verzegelde kopie van je bibliotheek op die computer totdat de koppeling wordt verbroken.",
+    "copyConfirm": "Deze browser bewaart een kopie van je bibliotheek op die computer totdat de koppeling wordt verbroken. Iedereen die die browser kan gebruiken, kan haar lezen.",
     "onceTitle": "Alleen deze keer",
     "onceDetail": "Koppel deze computer voor één sessie. De koppeling eindigt enkele minuten nadat de verbinding sluit, of na enkele uren, en er wordt niets bewaard.",
     "localNetworkAskTitle": "Verbinden op dit wifi-netwerk?",
@@ -5315,7 +5343,7 @@
       "title": "Pagina niet gevonden",
       "body": "Er is geen pagina op {{address}}."
     },
-    "footer": "Je gegevens gaan rechtstreeks van je telefoon naar deze pagina. Er blijft een verzegelde kopie op deze computer staan, tenzij je dat uitzet.",
+    "footer": "Je gegevens gaan rechtstreeks van je telefoon naar deze pagina. Er blijft een kopie in deze browser staan, tenzij je dat uitzet, en iedereen die deze browser kan gebruiken, kan haar lezen.",
     "footerNoCopy": "Je gegevens gaan rechtstreeks van je telefoon naar deze pagina. Er blijft geen kopie ervan op deze computer staan.",
     "unlink": "Deze browser ontkoppelen",
     "unlinkConfirm": {
@@ -6899,7 +6927,7 @@
     },
     "copy": {
       "switch": "Bewaar een kopie op deze computer",
-      "firstLink": "Deze pagina bewaart een verzegelde kopie van je bibliotheek op deze computer totdat je de koppeling verbreekt. Zet dit uit om er geen te bewaren."
+      "firstLink": "Deze pagina bewaart een kopie van je bibliotheek in deze browser totdat je de koppeling verbreekt. Iedereen die deze browser kan gebruiken, kan haar lezen. Zet dit uit om er geen te bewaren."
     },
     "sync": {
       "current": "Bijgewerkt",
@@ -9303,11 +9331,11 @@
     "resultWellnessUnread": "Sommige welzijnsbestanden konden niet tot het einde worden gelezen, dus er kunnen dagen ontbreken. Importeer het bestand opnieuw om ze te lezen.",
     "wellnessAgain": "Opnieuw importeren",
     "guideTitle": "Haal je hele geschiedenis op",
-    "guideIntro": "Een accountexport bevat elke activiteit en eventuele welzijnsdagen in één bestand. Open een soort om te zien hoe je hem krijgt.",
-    "guideActivitiesTitle": "Een spreadsheet met activiteiten en bestanden",
-    "guideActivitiesSteps": "Vraag een kopie van je gegevens aan via de instellingen of de privacypagina van het account. De export bevat een spreadsheet met activiteiten en een map met activiteitenbestanden.",
-    "guideDeviceTitle": "Een accountexport van het apparaat",
-    "guideDeviceSteps": "Vraag je gegevensexport aan op de privacy- of gegevensbeheerpagina van het account. Hij bevat activiteiten en dagelijkse welzijnsgegevens zoals stappen, slaap en rustpols.",
+    "guideIntro": "Een accountexport bevat elke activiteit en eventuele welzijnsdagen in één bestand. Open je dienst om te zien hoe je hem krijgt.",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "Open op de website van Strava Instellingen, dan Mijn account, dan Je account downloaden of verwijderen, en vraag je archief aan. Het bevat een spreadsheet met activiteiten en een map met activiteitenbestanden.",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "Open op de website van Garmin je account, dan Gegevensbeheer, dan Exporteer je gegevens, en vraag de export aan. Hij bevat activiteiten en dagelijkse welzijnsgegevens zoals stappen, slaap en rustpols.",
     "guideZip": "Hij komt binnen als e-mail met een zip. Sla de zip op deze telefoon op en kies hem dan hier. Je kunt meerdere zips tegelijk kiezen.",
     "refusedByRestore": "Er loopt een herstel van opnames. Probeer het opnieuw als het klaar is."
   },
@@ -9511,7 +9539,7 @@
     "needsPosition": "Sta je locatie toe om op afstand te filteren",
     "faster": "Sneller",
     "slower": "Langzamer",
-    "trendNote": "De laatste 3 keer tegenover de 3 daarvoor, geen meer dan ongeveer twee jaar ouder dan de laatste",
+    "trendNote": "De laatste 3 keer tegenover maximaal 9 daarvoor, alleen getoond als de verandering groter is dan de eigen spreiding van de sectie, niets vóór zes keer, geen meer dan ongeveer twee jaar ouder dan de laatste",
     "length": "Lengte",
     "usualTime": "Gebruikelijke tijd",
     "months": "Maanden",
@@ -9744,7 +9772,27 @@
     "changePlanEntry": "Planitem wijzigen",
     "addHelpSent": "Bewaard in Veloq en de back-up ervan, en verstuurd naar intervals.icu.",
     "addAnother": "Nog een toevoegen",
-    "pickDate": "Kies een datum"
+    "pickDate": "Kies een datum",
+    "placesRow": "Routes die passen",
+    "placesFor": "Plekken voor {{name}}",
+    "placesNearYou": "Bij jou in de buurt",
+    "placesNearStart": "Bij waar je meestal start",
+    "placesNowhere": "Nog geen plek om te zoeken",
+    "placesNearMe": "Bij mij in de buurt",
+    "placesAll": "Alles",
+    "placesFlat": "Vlak",
+    "placesClimbs": "Klimmen",
+    "placesEmpty": "Geen opgeslagen plek past hier in de buurt",
+    "fitNearest": "Dichtstbijzijnde eerst",
+    "fitDistance": "{{place}} · gepland {{planned}}",
+    "fitTime": "Laatste {{place}} · gepland {{planned}}",
+    "fitWorkDistance": "{{place}} · werkdeel {{planned}}",
+    "fitWorkTime": "Beste {{place}} · werkdeel {{planned}}",
+    "startHere": "Hier starten",
+    "placeChoose": "Kiezen",
+    "placeClear": "Keuze wissen",
+    "placeChosen": "{{place}} gekozen voor {{entry}}",
+    "placeCleared": "Plek gewist voor {{entry}}"
   },
   "plan": {
     "title": "Plan",

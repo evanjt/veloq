@@ -12,7 +12,8 @@
 #
 # The server is `rclone serve webdav` on the host's loopback, reached from the emulator through
 # `adb reverse`, so no address of a network is written down. The debug build must already be
-# installed on a phone with no screen lock. The exit is 0 when the restore stored every ride.
+# installed on an emulator: a PIN is set for the run and cleared on any exit, since the recovery key
+# shows only behind a screen lock. A phone is refused. The exit is 0 when the restore stored every ride.
 export LANG=en_AU.UTF-8
 set -eu
 
@@ -45,10 +46,14 @@ port=
 cleanup() {
   [ -n "$server" ] && kill "$server" 2>/dev/null || true
   [ -n "$port" ] && adb reverse --remove "tcp:$port" >/dev/null 2>&1 || true
+  veloq_pin_clear
   rm -rf "$work"
 }
+. scripts/lib/device-pin.sh
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+
+veloq_pin_set "$ANDROID_SERIAL"
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 user=veloq
@@ -99,7 +104,7 @@ mkdir -p screenshots
 flow() {
   name=$1
   shift
-  scripts/with-maestro.sh test --debug-output "$work/debug-$name" -e "APP_ID=$pkg" "$@" \
+  scripts/with-maestro.sh test --debug-output "$work/debug-$name" -e "APP_ID=$pkg" -e "PIN=$VELOQ_PIN" "$@" \
     ".maestro/$name.yaml" >"$work/$name.log" 2>&1 || {
     cat "$work/$name.log" >&2
     echo "restore-backup-run: $name failed" >&2

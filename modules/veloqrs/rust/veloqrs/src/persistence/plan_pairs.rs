@@ -54,7 +54,7 @@ pub enum PairedBy {
     Source,
 }
 
-fn owner_word(owner: FfiPlanOwner) -> &'static str {
+pub(crate) fn owner_word(owner: FfiPlanOwner) -> &'static str {
     match owner {
         FfiPlanOwner::Athlete => "athlete",
         FfiPlanOwner::Source => "source",

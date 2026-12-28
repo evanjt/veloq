@@ -11,10 +11,16 @@
 set -uo pipefail
 
 # A flow force-stops the app and clears its data, so a hand run takes the
-# device lock like every other script that drives a handset. CI attaches one
-# emulator, where the lock buys nothing.
-if [ -z "${CI:-}" ] && [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
-  exec "$(dirname "$0")/../scripts/with-device-lock.sh" "$0" "$@"
+# device lock like every other script that drives a handset, then the host's
+# Maestro lock, whose fixed driver port a second run on the host would take.
+# CI attaches one emulator, where neither lock buys anything.
+if [ -z "${CI:-}" ]; then
+  if [ -z "${VELOQ_DEVICE_LOCK_HELD:-}" ]; then
+    exec "$(dirname "$0")/../scripts/with-device-lock.sh" "$0" "$@"
+  fi
+  . "$(dirname "$0")/../scripts/device-lock-path.sh"
+  veloq_exec_under_maestro_lock run-suite "$0" "$@"
+  veloq_record_maestro_holder
 fi
 
 # MAESTRO_BIN wins, then the installer's home directory, then whatever is on
@@ -61,6 +67,14 @@ report="$1"
 debug="$2"
 shift 2
 
+# The recovery key shows only on a phone with a screen lock, so an emulator holds a PIN for the
+# run and loses it on any exit. A phone is left alone.
+. "$(dirname "$0")/../scripts/lib/device-pin.sh"
+trap veloq_pin_clear EXIT
+veloq_pin_set "$MAESTRO_DEVICE" || exit 1
+pin_args=()
+while IFS= read -r a; do [ -n "$a" ] && pin_args+=("$a"); done < <(veloq_pin_args)
+
 # MAESTRO_SHARD=<index>/<count> runs one share of the tagged flows, which
 # shard-flows.mjs deals by file name so each flow lands in exactly one share.
 # Maestro takes the files in place of the directory, and the selection has
@@ -96,7 +110,7 @@ else
   fi
 fi
 
-if "$MAESTRO" ${device[@]+"${device[@]}"} test -e "APP_ID=$app_id" ${targets[@]+"${targets[@]}"} ${tag_args[@]+"${tag_args[@]}"} --debug-output "$debug" --format junit --output "$report" --no-ansi; then
+if "$MAESTRO" ${device[@]+"${device[@]}"} test -e "APP_ID=$app_id" ${pin_args[@]+"${pin_args[@]}"} ${targets[@]+"${targets[@]}"} ${tag_args[@]+"${tag_args[@]}"} --debug-output "$debug" --format junit --output "$report" --no-ansi; then
   exit 0
 fi
 
@@ -219,7 +233,7 @@ while read -r flow verdict; do
   rm -f "retry-reports/$flow.xml"
   # In the background so a terminating signal reaches the trap while the flow
   # runs, rather than once it ends.
-  "$MAESTRO" ${device[@]+"${device[@]}"} test -e "APP_ID=$app_id" "$file" --debug-output "$debug" \
+  "$MAESTRO" ${device[@]+"${device[@]}"} test -e "APP_ID=$app_id" ${pin_args[@]+"${pin_args[@]}"} "$file" --debug-output "$debug" \
     --format junit --output "retry-reports/$flow.xml" --no-ansi < /dev/null &
   retry_pid=$!
   wait "$retry_pid" || status=1

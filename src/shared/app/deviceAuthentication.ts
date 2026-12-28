@@ -2,9 +2,8 @@
  * The device's own lock, asked before the recovery key is shown: Face ID,
  * Touch ID, a fingerprint, or the passcode, PIN or pattern behind them.
  *
- * A device with no lock set has nothing to ask, so the key is shown. Refusing
- * there would keep the athlete from the one way into their backup on a new
- * phone, and the key is no safer on a phone anyone can open.
+ * A device with no lock set is refused: a key shown on a phone anyone can open, or a new key
+ * made there, would give whoever holds it a way into the backups. The app itself still works.
  */
 
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -72,7 +71,7 @@ export async function readScreenLock(
   }
 }
 
-/** True once the device lock agrees, false when it refuses, is cancelled or fails. */
+/** True once the device lock agrees, false when it refuses, is cancelled or fails, or there is no lock. */
 export function createDeviceAuthenticator(
   local: LocalAuthenticator,
   promptMessage: () => string
@@ -80,8 +79,7 @@ export function createDeviceAuthenticator(
   return async () => {
     try {
       const lock = await readScreenLock(local);
-      if (lock === 'unknown') return false;
-      if (lock === 'none') return true;
+      if (lock !== 'set') return false;
       const result = await local.authenticateAsync({
         promptMessage: promptMessage(),
         disableDeviceFallback: false,

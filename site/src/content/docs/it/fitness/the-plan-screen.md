@@ -3,7 +3,7 @@ title: La schermata Piano
 description: Una settimana del tuo piano accanto a ciò che hai fatto, come aprirla e come aggiungere alla settimana o copiarne un'altra.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Quando il giorno di una voce è passato e nessuna attività è stata abbinata, l
 Apri un giorno e ogni voce ottiene una piccola tabella, **{{label weekPlan.planned}}** a sinistra e **{{label weekPlan.done}}** a destra, senza differenza, percentuale o colore tra le due. Le righe sono **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** e **{{label metrics.trainingLoad}}**, poi una riga per ogni esercizio in una seduta di forza, con le serie che hai pianificato accanto alle serie che hai registrato. Una cifra che nessuna fonte ha dato è un trattino, mai una stima. Una voce senza nulla di pianificato perde la colonna del pianificato.
 
 **{{label plan.otherActivities}}** conta ciò che hai fatto e che nessuna voce ha reclamato. Toccala per aprirle.
+
+Una sessione aperta di questa settimana ha, accanto a **{{label weekPlan.start}}**, **{{label weekPlan.placesRow}}**. Apre le tue rotte e sezioni che partono entro 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, prima quella che si adatta meglio a quella sessione, al massimo dieci. Ogni riga è una riga sola: nome, lunghezza, quanto è lontana e perché si adatta, con la cifra pianificata accanto a quella del luogo. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** e **{{label weekPlan.placesClimbs}}** restringono l'elenco alle sezioni di quel tipo. Aprire il foglio non chiede mai la tua posizione. Usa una posizione che il telefono ha già, altrimenti guarda intorno a dove di solito parti, e dice quale. **{{label weekPlan.placesNearMe}}** compare quando non è stata usata nessuna posizione, e il suo tocco è l'unico che può chiederla. **{{label weekPlan.startHere}}** su una riga di rotta apre Registra per quella sessione con la rotta già seguita, e l'elenco delle rotte di Registra si apre poi con **{{label recording.routeOverlay.fitsPlan}}**. Una riga di sezione non ha quel pulsante, perché una sezione non si segue sul telefono.
+
+Hai deciso martedì dove fare le salite di sabato? **{{label weekPlan.placeChoose}}** su una riga tiene quella rotta o sezione sulla sessione, e il foglio del giorno mostra poi il suo nome dove c'era **{{label weekPlan.placesRow}}**. **{{label weekPlan.start}}** su una sessione con una rotta scelta apre Registra con quella rotta già seguita. La riga scelta dice **{{label weekPlan.placeClear}}**, che toglie la scelta. Ogni modifica ha un Annulla. La scelta fa parte del tuo piano, quindi va in ogni back-up e torna con un ripristino. Una sezione ritirata dopo, o una rotta raggruppata altrove, smette semplicemente di comparire, e riappare se il rilevamento la riporta.
 
 ## Le gare
 

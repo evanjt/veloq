@@ -75,7 +75,9 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     'lays the pairing page out as the code beside three steps and the data note, centred',
     async () => {
       const connect = await visit('unpaired');
-      await connect.until(`document.querySelector('#pair #code') !== null`);
+      await connect.until(
+        `['#pair #code', '#pair ol li', '#pair .pair-data', '#content'].every((selector) => document.querySelector(selector) !== null)`
+      );
       expect(await connect.evaluate(`document.querySelectorAll('#pair ol li').length`)).toBe(3);
       expect(await connect.evaluate(text('#pair .pair-data'))).toBe(enGB.connectPage.footer);
 

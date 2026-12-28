@@ -449,6 +449,24 @@ fn seed(engine: &mut PersistentEngine) {
     )
     .unwrap();
     super::plan_workouts::save_steps_for_reuse(db, "Ride", "Over-unders", STEPS, NOW).unwrap();
+    // A chosen place on a session: a route the library holds.
+    db.execute(
+        "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+         VALUES ('route-river', 'rep-river', '[\"a\"]', 'Run')",
+        [],
+    )
+    .unwrap();
+    write(
+        db,
+        WeekPlanCommand::Place {
+            owner: FfiPlanOwner::Athlete,
+            entry: past.clone(),
+            place: Some(super::plan_places::PlaceRef {
+                kind: super::nearby_routes::NearbyKind::Route,
+                id: "route-river".into(),
+            }),
+        },
+    );
 
     // A link in every state the exchange writes, and one whose entry is gone.
     let links = [

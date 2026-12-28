@@ -700,9 +700,9 @@ pub(crate) fn replay_off_lock(
     // the library until it closes, which a suspension has to wait for. The hold
     // is declared first so the connection drops before it.
     let _read = super::super::suspension::begin_read()?;
-    let conn = Connection::open_with_flags(
+    let conn = crate::persistence::library_file::open_library(
         path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        crate::persistence::library_file::Access::ReadOnly,
     )
     .ok()?;
     if let Err(error) = conn.busy_timeout(std::time::Duration::from_secs(5)) {

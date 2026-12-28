@@ -390,8 +390,11 @@ pub(super) fn write_record_from_database(
         // read is one snapshot, and the suspension waits for it to end.
         let _read = super::super::suspension::begin_read()
             .ok_or_else(|| "The backup was refused while the engine is suspended".to_string())?;
-        let db = Connection::open_with_flags(source_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
+        let db = super::super::library_file::open_library(
+            source_path,
+            super::super::library_file::Access::ReadOnly,
+        )
+        .map_err(|e| e.to_string())?;
         db.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
         db.execute_batch("BEGIN DEFERRED")
@@ -424,7 +427,11 @@ pub(in crate::persistence) fn harden_foreign_connection(db: &Connection) -> rusq
 /// Constraint violations alone do not refuse it, so a slightly damaged backup
 /// that converts today still does.
 fn sanitise_foreign_copy(copy_path: &Path) -> Result<(), String> {
-    let db = Connection::open(copy_path).map_err(|e| e.to_string())?;
+    let db = super::super::library_file::open_foreign(
+        copy_path,
+        super::super::library_file::Access::Create,
+    )
+    .map_err(|e| e.to_string())?;
     harden_foreign_connection(&db).map_err(|e| e.to_string())?;
     let mut check = db
         .prepare("PRAGMA quick_check")
@@ -482,9 +489,16 @@ fn sanitise_foreign_copy(copy_path: &Path) -> Result<(), String> {
 pub(crate) fn convert_legacy_database(source_path: &str, dest_path: &str) -> Result<(), String> {
     let directory = conversion_directory(Path::new(dest_path))?;
     let copy_path = directory.path().join("import.db");
-    let source = Connection::open_with_flags(source_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    let mut copy = Connection::open(&copy_path).map_err(|e| e.to_string())?;
+    let source = super::super::library_file::open_foreign(
+        source_path,
+        super::super::library_file::Access::ReadOnly,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut copy = super::super::library_file::open_foreign(
+        &copy_path,
+        super::super::library_file::Access::Create,
+    )
+    .map_err(|e| e.to_string())?;
     let backup = rusqlite::backup::Backup::new(&source, &mut copy).map_err(|e| e.to_string())?;
     backup
         .run_to_completion(100, std::time::Duration::from_millis(10), None)

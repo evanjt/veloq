@@ -31,6 +31,7 @@ mod activity_entry;
 mod commands;
 mod edits;
 mod fill;
+pub(crate) mod fit_session;
 mod open_entries;
 mod pair_candidates;
 mod plan_read;

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, type ViewInstance } from 'react-native';
+import { Linking, Platform, StyleSheet, View, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
@@ -82,6 +82,19 @@ function keyLines(groups: string[], maxPerLine = Infinity): string[][] {
     at += size;
   }
   return lines;
+}
+
+/** The phone's security page, where a screen lock is set; the app's own settings elsewhere. */
+async function openSecuritySettings(): Promise<void> {
+  if (Platform.OS === 'android') {
+    try {
+      await Linking.sendIntent('android.settings.SECURITY_SETTINGS');
+      return;
+    } catch {
+      // Falls through to the app's settings.
+    }
+  }
+  await Linking.openSettings().catch(() => undefined);
 }
 
 /**
@@ -305,6 +318,23 @@ export function RecoveryKeyScreen() {
     );
   }
 
+  if (phase.kind === 'locked' && screenLock === 'none') {
+    return (
+      <View testID="recovery-key-screen" style={styles.screen}>
+        {header}
+        <Text testID="recovery-key-no-screen-lock" style={[styles.body, { color: secondary }]}>
+          {t('backup.recoveryKeyNeedsScreenLock')}
+        </Text>
+        <Button
+          testID="recovery-key-open-settings"
+          label={t('common.openSettings')}
+          variant="primary"
+          onPress={() => void openSecuritySettings()}
+        />
+      </View>
+    );
+  }
+
   if (phase.kind === 'locked') {
     return (
       <View testID="recovery-key-screen" style={styles.screen}>
@@ -516,16 +546,6 @@ export function RecoveryKeyScreen() {
             .join('\n')}
         </Text>
       </SettingsCard>
-      {screenLock === 'none' ? (
-        <Txt
-          testID="recovery-key-no-screen-lock"
-          role="caption"
-          tone="secondary"
-          style={styles.inset}
-        >
-          {t('backup.recoveryKeyNoScreenLock')}
-        </Txt>
-      ) : null}
       <SettingsCard>
         <RowGroup>
           <Row

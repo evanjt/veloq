@@ -26,15 +26,20 @@ appId: ${APP_ID}
     id: "param-editor-input"
 - eraseText: 12
 - inputText: ${output.middle}
-# On Android the keyboard covers the sheet's Save. iOS shows Save in the sheet's
-# header, above the keyboard.
+# On Android the keyboard covers the sheet's Save, and hideKeyboard sends Back,
+# which closes the editor when the keyboard is already down. The field saves on
+# submit, so Enter saves. iOS shows Save in the sheet's header, above the keyboard.
 - runFlow:
     when:
       platform: Android
     commands:
-      - hideKeyboard
-- tapOn:
-    id: "param-editor-save"
+      - pressKey: Enter
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: "param-editor-save"
 - extendedWaitUntil:
     notVisible:
       id: "param-editor-input"

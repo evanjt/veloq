@@ -3,7 +3,7 @@ title: Het scherm Plan
 description: Eén week van je plan naast wat je deed, hoe je hem opent en hoe je iets aan de week toevoegt of een andere kopieert.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Als de dag van een regel voorbij is en er geen activiteit aan is gekoppeld, toon
 Open een dag en elke regel krijgt een klein tabelletje, **{{label weekPlan.planned}}** links en **{{label weekPlan.done}}** rechts, zonder verschil, percentage of kleur ertussen. De rijen zijn **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** en **{{label metrics.trainingLoad}}**, daarna één rij per oefening bij een krachttraining, met de geplande sets naast de sets die je noteerde. Een cijfer dat geen bron gaf, is een streepje, nooit een gok. Een regel zonder plan laat de kolom gepland vallen.
 
 **{{label plan.otherActivities}}** telt wat je deed en geen regel opeiste. Tik erop om ze te openen.
+
+Een open training van deze week heeft naast **{{label weekPlan.start}}** **{{label weekPlan.placesRow}}**. Dat opent je eigen routes en secties die binnen 25 km beginnen <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, de best passende voor die training eerst, hooguit tien. Elke rij is één regel: naam, lengte, hoe ver weg en waarom hij past, met de geplande waarde naast die van de plek. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** en **{{label weekPlan.placesClimbs}}** beperken de lijst tot secties van die soort. Het blad openen vraagt nooit om je locatie. Het gebruikt een positie die de telefoon al heeft, anders kijkt het rond waar je meestal start, en zegt welke. **{{label weekPlan.placesNearMe}}** verschijnt als er geen positie is gebruikt, en alleen die tik mag erom vragen. **{{label weekPlan.startHere}}** op een routerij opent Opnemen voor die training met de route al gevolgd, en de routelijst van Opnemen opent dan met **{{label recording.routeOverlay.fitsPlan}}**. Een sectierij heeft zo'n knop niet, want een sectie volg je niet op de telefoon.
+
+Dinsdag al besloten waar je zaterdag de heuvelherhalingen doet? **{{label weekPlan.placeChoose}}** op een rij houdt die route of sectie bij de training, en het dagblad toont dan de naam waar **{{label weekPlan.placesRow}}** stond. **{{label weekPlan.start}}** op een training met een gekozen route opent Opnemen met die route al gevolgd. De gekozen rij leest **{{label weekPlan.placeClear}}**, wat de keuze weghaalt. Elke wijziging heeft een Ongedaan maken. De keuze hoort bij je plan, dus ze gaat in elke back-up en komt terug met een herstel. Een sectie die later wordt gepensioneerd, of een route die opnieuw wordt gegroepeerd, verdwijnt gewoon uit beeld en komt terug als de detectie hem terugbrengt.
 
 ## Wedstrijden
 

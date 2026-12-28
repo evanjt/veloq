@@ -206,10 +206,10 @@ pub(super) fn edit_line(
     })
 }
 
-/// Take a line off the list with its pairs and workout. Its link stays, for
-/// the exchange to settle. With the exchange off, an event Veloq sent for it
-/// that is still there would be drawn once the line goes, so it is hidden in
-/// Veloq in the same change, and one Undo brings both back.
+/// Take a line off the list with its pairs, workout and chosen place. Its link
+/// stays, for the exchange to settle. With the exchange off, an event Veloq
+/// sent for it that is still there would be drawn once the line goes, so it is
+/// hidden in Veloq in the same change, and one Undo brings both back.
 pub(super) fn remove_line(conn: &Connection, id: &str, now: i64) -> Result<WeekPlanChange, String> {
     let before = held(conn, id)?;
     let left = if crate::persistence::plan_links::on_for(conn)
@@ -222,6 +222,14 @@ pub(super) fn remove_line(conn: &Connection, id: &str, now: i64) -> Result<WeekP
     };
     let pairs_before =
         crate::persistence::plan_pairs::release_line(conn, id).map_err(|e| e.to_string())?;
+    // The place chosen for it goes too, carried in the change for the Undo.
+    let (place_before, _) = crate::persistence::plan_places::choose(
+        conn,
+        crate::persistence::calendar::FfiPlanOwner::Athlete,
+        id,
+        None,
+        now,
+    )?;
     conn.execute("DELETE FROM week_plan_lines WHERE id = ?1", [id])
         .map_err(|e| e.to_string())?;
     if let Some(workout) = &before.workout_id {
@@ -230,6 +238,7 @@ pub(super) fn remove_line(conn: &Connection, id: &str, now: i64) -> Result<WeekP
     let mut change = WeekPlanChange {
         before: vec![before],
         pairs_before,
+        places_before: place_before.into_iter().collect(),
         ..WeekPlanChange::default()
     };
     for event in &left {

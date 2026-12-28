@@ -1,11 +1,9 @@
 /**
  * Scenario: the settings thresholds pane is opened on the scripted demo phone in a 1440 by 900
- * window, where its figure inputs were too narrow for a whole value, its tables ran wider than
- * the pane, and the reset button sat in the source cell beside the source's words.
+ * window, where its figures were clipped in their cells and its tables ran wider than the pane.
  *
- * Expected behaviour: each figure input is at least 5 rem wide and holds its whole value; every
- * table fits inside the settings pane; the pane reaches the pane's right edge rather than leaving
- * its second column empty; the reset button is in its own trailing cell, inside the window; the
+ * Expected behaviour: each figure shows whole in its cell; every table fits inside the settings
+ * pane; the pane reaches the pane's right edge rather than leaving its second column empty; the
  * search field and the section list share the left column, with the pane beside them from the
  * top of the page.
  *
@@ -34,8 +32,7 @@ const SECRET = new Uint8Array(32).fill(2);
 const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
 
 type Measures = {
-  rem: number;
-  ftp: { width: number; scrollWidth: number; clientWidth: number };
+  clipped: string[];
   tables: { id: string; width: number }[];
   paneWidth: number;
   paneRight: number;
@@ -44,24 +41,17 @@ type Measures = {
   thresholdsRight: number;
   field: { top: number; right: number };
   listRight: number;
-  clear: { inViewport: boolean; inSourceCell: boolean; right: number; left: number };
-  cellWords: string;
-  buttonWords: string;
-  windowWidth: number;
 };
 
 const measuresOf = `(() => {
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const ftp = document.querySelector('#threshold-Ride-ftp');
   const pane = document.querySelector('#settings-pane').getBoundingClientRect();
   const thresholds = document.querySelector('#thresholds-pane').getBoundingClientRect();
-  const clear = document.querySelector('#threshold-clear-Run-maxHr');
-  const clearBox = clear ? clear.getBoundingClientRect() : { left: 0, right: 0 };
   const field = document.querySelector('#settings-search').closest('[data-kit="field"]').getBoundingClientRect();
   const list = document.querySelector('#settings-list').getBoundingClientRect();
   return {
-    rem,
-    ftp: { width: ftp.getBoundingClientRect().width, scrollWidth: ftp.scrollWidth, clientWidth: ftp.clientWidth },
+    clipped: [...document.querySelectorAll('#thresholds-pane td')]
+      .filter((cell) => cell.scrollWidth > cell.clientWidth)
+      .map((cell) => cell.textContent.trim()),
     tables: [...document.querySelectorAll('[id^="settings-thresholds-"], [id^="settings-zones-"], [id^="settings-power-zones-"]')].map((table) => ({
       id: table.id,
       width: table.getBoundingClientRect().width,
@@ -73,15 +63,6 @@ const measuresOf = `(() => {
     field: { top: field.top, right: field.right },
     listRight: list.right,
     thresholdsRight: thresholds.right,
-    clear: {
-      inViewport: clear !== null && clearBox.left >= 0 && clearBox.right <= window.innerWidth,
-      inSourceCell: clear !== null && clear.closest('.settings-source') !== null,
-      left: clearBox.left,
-      right: clearBox.right,
-    },
-    cellWords: clear === null ? '' : clear.closest('td').textContent.trim(),
-    buttonWords: clear === null ? '' : clear.textContent.trim(),
-    windowWidth: window.innerWidth,
   };
 })()`;
 
@@ -112,7 +93,7 @@ describeWithChromium('the settings thresholds pane on a 1440 by 900 window', () 
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/thresholds-settings'`);
     await connect.until(
-      `document.querySelector('#threshold-clear-Run-maxHr') !== null`,
+      `document.querySelector('#thresholds-pane [id^="settings-thresholds-"]') !== null`,
       TIMEOUT_MS
     );
   }, TIMEOUT_MS);
@@ -123,11 +104,10 @@ describeWithChromium('the settings thresholds pane on a 1440 by 900 window', () 
   });
 
   it(
-    'shows each figure whole in an input at least five rems wide',
+    'shows each figure whole in its cell',
     async () => {
       const measured = await connect.evaluate<Measures>(measuresOf);
-      expect(measured.ftp.scrollWidth).toBeLessThanOrEqual(measured.ftp.clientWidth);
-      expect(measured.ftp.clientWidth).toBeGreaterThanOrEqual(5 * measured.rem);
+      expect(measured.clipped).toEqual([]);
     },
     TIMEOUT_MS
   );
@@ -152,17 +132,6 @@ describeWithChromium('the settings thresholds pane on a 1440 by 900 window', () 
       expect(measured.field.right).toBeLessThanOrEqual(measured.paneLeft + 1);
       expect(measured.listRight).toBeLessThanOrEqual(measured.paneLeft + 1);
       expect(measured.paneTop - measured.field.top).toBeLessThanOrEqual(EDGE_TOLERANCE);
-    },
-    TIMEOUT_MS
-  );
-
-  it(
-    'puts the reset button in a cell of its own inside the window, not in the source cell',
-    async () => {
-      const measured = await connect.evaluate<Measures>(measuresOf);
-      expect(measured.clear.inViewport).toBe(true);
-      expect(measured.clear.inSourceCell).toBe(false);
-      expect(measured.cellWords).toBe(measured.buttonWords);
     },
     TIMEOUT_MS
   );

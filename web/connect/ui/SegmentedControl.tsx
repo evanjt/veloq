@@ -3,7 +3,7 @@
 // technology only), the chosen segment is `aria-checked`, and the arrow keys move the choice. A
 // segment may be disabled with a reason, which it carries as its title; the arrows pass over it.
 
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 export type Segment<T extends string> = {
   value: T;
@@ -29,6 +29,12 @@ export function SegmentedControl<T extends string>(props: {
 }) {
   const labelId = useId();
   const group = useRef<HTMLDivElement>(null);
+  // Inside a roving row the row moves focus and this control only chooses on Space and Enter.
+  const [inRow, setInRow] = useState(false);
+  useLayoutEffect(() => {
+    const node = group.current;
+    setInRow(typeof node?.closest === 'function' && node.closest('[data-roving]') != null);
+  }, []);
   const chosen = props.options.findIndex((option) => option.value === props.value);
   const move = (event: KeyboardEvent, from: number) => {
     const step =
@@ -37,7 +43,7 @@ export function SegmentedControl<T extends string>(props: {
         : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
           ? -1
           : 0;
-    if (step === 0 || props.options.length === 0) return;
+    if (inRow || step === 0 || props.options.length === 0) return;
     event.preventDefault();
     const count = props.options.length;
     let next: Segment<T> | undefined;
@@ -78,7 +84,7 @@ export function SegmentedControl<T extends string>(props: {
               aria-checked={on}
               disabled={option.disabled}
               title={option.disabled ? option.reason : undefined}
-              tabIndex={on || (chosen === -1 && at === 0) ? 0 : -1}
+              tabIndex={inRow ? undefined : on || (chosen === -1 && at === 0) ? 0 : -1}
               onClick={() => {
                 if (!option.disabled) props.onChange(option.value);
               }}

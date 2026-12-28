@@ -4,10 +4,33 @@
 # saved is only read. Leaves the key in `output.recoveryKey` and in the run's
 # log, since the test that opens this phone's backup elsewhere needs it. A test
 # phone's key only.
-# Precondition: the recovery key screen shows the key (no device lock, or the
-# lock already passed). Leaves the screen closed.
+# The key shows only behind a screen lock. With PIN in the environment, which the runners set on an
+# emulator, the device lock prompt is answered with it. Precondition: the recovery key screen is
+# open. Leaves the screen closed.
 appId: ${APP_ID}
 ---
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-groups"
+    timeout: 6000
+    optional: true
+
+# Unlock is showing when an earlier prompt was cancelled, so it asks again.
+- runFlow:
+    when:
+      true: ${typeof PIN === 'string'}
+      notVisible:
+        id: "recovery-key-groups"
+    commands:
+      - runFlow:
+          when:
+            visible:
+              id: "recovery-key-unlock"
+          commands:
+            - tapOn:
+                id: "recovery-key-unlock"
+      - runFlow: enter-device-pin.yaml
+
 - extendedWaitUntil:
     visible:
       id: "recovery-key-groups"

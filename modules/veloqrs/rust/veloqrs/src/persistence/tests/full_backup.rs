@@ -1142,6 +1142,43 @@ fn plan_work(engine: &mut PersistentEngine, line_id: &str, now: i64) {
         now,
     )
     .unwrap();
+    // A chosen place on an entry, written as the plan's own command writes it.
+    let session = super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::Add {
+            draft: super::week_plan::WeekPlanDraft {
+                week: "2026-01-05".into(),
+                day: Some("2026-01-07".into()),
+                sport: "Ride".into(),
+                text: "Hill repeats".into(),
+                ..Default::default()
+            },
+        },
+        now,
+    )
+    .unwrap()
+    .after
+    .remove(0)
+    .id;
+    let route: String = engine
+        .db
+        .query_row("SELECT id FROM route_groups ORDER BY id LIMIT 1", [], |r| {
+            r.get(0)
+        })
+        .expect("the library holds a route");
+    super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::Place {
+            owner: super::calendar::FfiPlanOwner::Athlete,
+            entry: session,
+            place: Some(super::plan_places::PlaceRef {
+                kind: super::nearby_routes::NearbyKind::Route,
+                id: route,
+            }),
+        },
+        now,
+    )
+    .unwrap();
     let account = super::calendar_store::calendar_account(&engine.db)
         .unwrap()
         .expect("the calendar names the account");
@@ -1395,7 +1432,7 @@ fn recorded_ride(engine: &mut PersistentEngine, start: i64) -> String {
 // Backup and restore
 // ---------------------------------------------------------------------------
 
-fn back_up(engine: &PersistentEngine, dir: &Path, form: LibraryExportForm) -> PathBuf {
+pub(super) fn back_up(engine: &PersistentEngine, dir: &Path, form: LibraryExportForm) -> PathBuf {
     let path = dir.join("library.zip");
     let sealing = sealing();
     write_library_export(
@@ -1413,7 +1450,7 @@ fn back_up(engine: &PersistentEngine, dir: &Path, form: LibraryExportForm) -> Pa
     path
 }
 
-fn restore(archive: &Path, dir: &Path, form: LibraryExportForm) -> PersistentEngine {
+pub(super) fn restore(archive: &Path, dir: &Path, form: LibraryExportForm) -> PersistentEngine {
     let path = dir.join("restored.db");
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
     let key = match form {

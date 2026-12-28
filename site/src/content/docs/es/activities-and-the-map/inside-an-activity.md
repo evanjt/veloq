@@ -3,7 +3,7 @@ title: Dentro de una actividad
 description: El mapa detrás de la hoja, las pestañas, las tarjetas de datos y de dónde sale cada cifra.
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ Algunas dicen de dónde vienen:
 
 - **Necesita intervals.icu** ocupa el lugar de la recuperación de la frecuencia cardíaca, el esfuerzo o el clima, en una actividad que intervals.icu no ha servido.
 - **Terreno nuevo** es la proporción de cuadrados del mapa que tocaste y que ninguna actividad anterior había tocado. Mira [terreno nuevo](../../maps-and-charts/advanced/new-ground/).
-- **{{label activity.stats.conditions}}** da la temperatura según el clima que intervals.icu guarda para la actividad, y la tarjeta nombra a intervals.icu. Una lectura de sensor es de tu dispositivo, y la tarjeta la nombra **{{label activity.stats.deviceSensor}}**.
+- **{{label activity.stats.conditions}}** da la temperatura según el clima que intervals.icu guarda para la actividad, y la tarjeta nombra a intervals.icu. Sus detalles dan el rango de temperatura y de sensación térmica, el rango de viento, la racha máxima y la dirección de la que venía el viento, como {{label activity.stats.temperatureRange}}, {{label activity.stats.feelsLikeRange}}, {{label activity.stats.windRange}}, {{label activity.stats.strongestGust}} y {{label activity.stats.windFrom}}, leídos de las series de clima que guarda intervals.icu. Una fila aparece solo para una serie guardada. Una lectura de sensor es de tu dispositivo, y la tarjeta la nombra **{{label activity.stats.deviceSensor}}**.
 
 ## Dónde está
 

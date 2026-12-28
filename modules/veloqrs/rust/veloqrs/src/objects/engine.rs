@@ -1,3 +1,4 @@
+mod library_key;
 mod record_payload;
 mod runs;
 mod seal;
@@ -8,6 +9,7 @@ use crate::persistence::library::identity::{self, Accounts, record_accounts};
 use crate::persistence::library_sources::FfiSourceKind;
 use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineStats};
 use crate::poison::Recover;
+pub use library_key::*;
 use log::info;
 use record_payload::*;
 pub use runs::*;

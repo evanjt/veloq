@@ -75,6 +75,9 @@ pub struct WeekPlanEntry {
     /// off, for an own entry said to be the same as a received one, and for a
     /// kind this app only shows.
     pub exchange: Option<crate::persistence::plan_links::EntryExchange>,
+    /// The route or section the athlete chose for the entry, `None` when they
+    /// chose none or the one chosen is no longer held.
+    pub place: Option<crate::persistence::plan_places::ChosenPlace>,
 }
 
 /// One day of a week, or the lines on no day.
@@ -392,6 +395,7 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
                 training_load: entry.planned_load,
                 same_as: entry.same_as,
                 exchange: None,
+                place: None,
             });
         }
         slots.push(WeekPlanSlot {
@@ -442,6 +446,7 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
             beside: None,
             same_as: None,
             exchange: None,
+            place: None,
             line: Some(line),
         });
     }
@@ -476,6 +481,16 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
                 entry.exchange = event_states.remove(&entry.key);
             }
         }
+    }
+    let keys: Vec<(FfiPlanOwner, String)> = slots
+        .iter()
+        .flat_map(|slot| slot.entries.iter())
+        .map(|entry| (entry.owner, entry.key.clone()))
+        .collect();
+    let chosen = crate::persistence::plan_places::chosen_for(conn, &keys)?;
+    for entry in slots.iter_mut().flat_map(|slot| slot.entries.iter_mut()) {
+        let owner = crate::persistence::plan_pairs::owner_word(entry.owner);
+        entry.place = chosen.get(&(owner, entry.key.clone())).cloned();
     }
     let usual_sport: Option<String> = conn
         .query_row(

@@ -236,6 +236,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "风速",
       "windSpeed": "风速 {{speed}}",
+      "temperatureRange": "气温范围",
+      "feelsLikeRange": "体感温度范围",
+      "windRange": "风速范围",
+      "strongestGust": "最大阵风",
+      "windFrom": "风向",
+      "compass": {
+        "N": "北",
+        "NE": "东北",
+        "E": "东",
+        "SE": "东南",
+        "S": "南",
+        "SW": "西南",
+        "W": "西",
+        "NW": "西北"
+      },
       "fatigueThatDay": "当天疲劳 (ATL)",
       "fitnessThatDay": "当天体能 (CTL)",
       "yourForm": "您的状态",
@@ -879,7 +894,7 @@
     "sectionRecoveryKey": "恢复密钥",
     "sectionRestore": "恢复",
     "recoveryKeyNotSaved": "未保存",
-    "recoveryKeyNoScreenLock": "这部手机没有设置屏幕锁，拿到手机的人都能看到此密钥。",
+    "recoveryKeyNeedsScreenLock": "要查看恢复密钥，请先在此手机上设置屏幕锁定。",
     "recoveryKeySavedOn": "保存于{{date}}",
     "recoveryKeyChange": "更换",
     "recoveryKeyNotShownMessage": "此设备确认是你本人后才会显示密钥。",
@@ -985,6 +1000,7 @@
   },
   "backupDestinations": {
     "device": "此设备",
+    "deviceTitle": "此设备",
     "icloud": "iCloud 云盘",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "设置",
@@ -1040,16 +1056,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "气温",
+    "airTemperature": "气温",
     "cad": "踏频",
     "elev": "海拔",
+    "feels": "体感",
     "gap": "配速（坡度）",
     "grade": "坡度",
+    "gust": "阵风",
     "hr": "心率",
     "pace": "配速",
     "power": "功率",
     "speed": "速度",
     "temp": "温度",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "风速",
+    "windGust": "阵风",
+    "withSource": "{{name}}，{{source}}"
   },
   "common": {
     "sheetSize": "面板大小",
@@ -2432,7 +2455,8 @@
       "following": "正在跟随 {{name}}",
       "pr": "最佳 {{time}}",
       "nearby": "附近",
-      "allRoutes": "所有路线"
+      "allRoutes": "所有路线",
+      "fitsPlan": "符合计划"
     },
     "guidance": {
       "remaining": "还剩{{distance}}",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "今年较早的 {{count}} 项活动尚未下载",
     "calendarRange": "{{start}}至{{end}}",
     "seasonComparison": "年度对比",
+    "toDate": "至今",
+    "monthToDate": "{{month}}至今",
     "sixCalendarMonths": "6个自然月",
     "swimPaceCurve": "游泳配速曲线",
     "thisMonth": "本月",
@@ -4472,6 +4498,8 @@
       "runUnderSecond": "不到1秒",
       "rebuildKept": "资料库已重建，全部保留",
       "rebuildLost": "资料库已重建，无法读取：{{lost}}",
+      "rebuildHideLost": "正在显示丢失的活动",
+      "rebuildLostNoDay": "日期未知",
       "checkSound": "{{time}} 已检查。未发现问题。",
       "checkIndexRebuilt": "{{time}} 已检查。已重建一个索引。",
       "checkRulesBroken": "{{time}} 已检查。部分行违反资料库规则。",
@@ -5212,7 +5240,7 @@
     "notifyAskTitle": "允许通知？",
     "notifyAsk": "已关联的设备一天未能更新时，可以请求此手机显示通知。",
     "notificationsOff": "通知已关闭，因此已关联的设备无法请求此手机打开 Veloq。",
-    "copyConfirm": "在解除关联之前，此浏览器会在那台电脑上保留一份已加密封存的资料库副本。",
+    "copyConfirm": "在解除关联之前，此浏览器会在那台电脑上保留一份资料库副本。任何能使用该浏览器的人都可以读取。",
     "onceTitle": "仅此一次",
     "onceDetail": "仅为一次使用关联这台电脑。连接关闭几分钟后或数小时后结束,且不保留任何内容。",
     "localNetworkAskTitle": "在此 Wi-Fi 上连接？",
@@ -5315,7 +5343,7 @@
       "title": "找不到页面",
       "body": "{{address}} 没有对应的页面。"
     },
-    "footer": "数据直接从手机发送到此页面。除非关闭，此电脑会保留一份密封副本。",
+    "footer": "数据直接从手机发送到此页面。除非关闭，此浏览器会保留一份副本，任何能使用此浏览器的人都可以读取。",
     "footerNoCopy": "数据直接从手机发送到此页面。此电脑不保留任何副本。",
     "unlink": "取消关联此浏览器",
     "unlinkConfirm": {
@@ -6899,7 +6927,7 @@
     },
     "copy": {
       "switch": "在此电脑上保留副本",
-      "firstLink": "在你解除关联之前，此页面会在这台电脑上保留一份已加密封存的资料库副本。关闭此项则不保留。"
+      "firstLink": "在你解除关联之前，此页面会在此浏览器中保留一份资料库副本。任何能使用此浏览器的人都可以读取。关闭此项则不保留。"
     },
     "sync": {
       "current": "已是最新",
@@ -9303,11 +9331,11 @@
     "resultWellnessUnread": "部分健康数据文件未能完整读取，可能缺少一些天的数据。请再次导入该文件以读取它们。",
     "wellnessAgain": "再次导入",
     "guideTitle": "获取全部历史记录",
-    "guideIntro": "账户导出会把所有活动和任何健康日数据放在一个文件里。打开一种类型，即可查看获取方法。",
-    "guideActivitiesTitle": "带文件的活动电子表格",
-    "guideActivitiesSteps": "请在账户设置或隐私页面申请数据副本。导出内容包含一份活动电子表格和一个存放活动文件的文件夹。",
-    "guideDeviceTitle": "设备账户导出",
-    "guideDeviceSteps": "请在账户的隐私或数据管理页面申请数据导出。内容包括活动记录，以及步数、睡眠和静息心率等每日健康数据。",
+    "guideIntro": "账户导出会把所有活动和任何健康日数据放在一个文件里。打开你的服务，即可查看获取方法。",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "在 Strava 网站上，依次打开“设置”、“我的账户”、“下载或删除您的账户”，然后申请存档。内容包含一份活动电子表格和一个存放活动文件的文件夹。",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "在 Garmin 网站上，依次打开你的账户、“数据管理”、“导出您的数据”，然后申请导出。内容包括活动记录，以及步数、睡眠和静息心率等每日健康数据。",
     "guideZip": "它以带 zip 压缩包的电子邮件送达。请把 zip 保存到这部手机，然后在这里选择。可以一次选择多个 zip。",
     "refusedByRestore": "记录恢复正在进行。请在结束后重试。"
   },
@@ -9511,7 +9539,7 @@
     "needsPosition": "允许使用位置信息以按距离筛选",
     "faster": "更快",
     "slower": "更慢",
-    "trendNote": "最近 3 次与之前 3 次相比，不含比最近一次早约两年以上的记录",
+    "trendNote": "最近 3 次与之前最多 9 次相比，仅当变化大于该路段自身的波动时显示，不足 6 次时不显示，不含比最近一次早约两年以上的记录",
     "length": "长度",
     "usualTime": "常用时间",
     "months": "月份",
@@ -9744,7 +9772,27 @@
     "changePlanEntry": "更改计划条目",
     "addHelpSent": "保存在 Veloq 及其备份中，并发送到 intervals.icu。",
     "addAnother": "再添加一个",
-    "pickDate": "选择日期"
+    "pickDate": "选择日期",
+    "placesRow": "合适的路线",
+    "placesFor": "适合{{name}}的地点",
+    "placesNearYou": "在你附近",
+    "placesNearStart": "在你常用起点附近",
+    "placesNowhere": "暂无可查找的位置",
+    "placesNearMe": "我附近",
+    "placesAll": "全部",
+    "placesFlat": "平坦",
+    "placesClimbs": "爬坡",
+    "placesEmpty": "这附近没有合适的已保存地点",
+    "fitNearest": "最近的优先",
+    "fitDistance": "{{place}} · 计划 {{planned}}",
+    "fitTime": "上次 {{place}} · 计划 {{planned}}",
+    "fitWorkDistance": "{{place}} · 训练段 {{planned}}",
+    "fitWorkTime": "最佳 {{place}} · 训练段 {{planned}}",
+    "startHere": "从这里开始",
+    "placeChoose": "选择",
+    "placeClear": "清除选择",
+    "placeChosen": "已为{{entry}}选择{{place}}",
+    "placeCleared": "已清除{{entry}}的地点"
   },
   "plan": {
     "title": "计划",

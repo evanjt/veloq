@@ -775,7 +775,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     where: 'imports/ beside the database, the spool of a collection a linked browser is sending',
     deviceBackup: 'excluded',
     leftover: 'engine',
-    writers: [`${RUST}/remote/import.rs`],
+    writers: [`${RUST}/remote/import.rs`, `${RUST}/remote/spool_seal.rs`],
     holds:
       'the bytes of one archive of rides so far received, named by its sha256, until it is committed, cancelled, refused, a day old, or the library is wiped',
     wiped: { engine: 'clear_deletes_every_spool_of_a_collection_on_its_way_in' },
@@ -785,7 +785,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     where: 'exports/ beside the database, the archive a linked browser asked for',
     deviceBackup: 'excluded',
     leftover: 'engine',
-    writers: [`${RUST}/remote/export.rs`],
+    writers: [`${RUST}/remote/export.rs`, `${RUST}/remote/spool_seal.rs`],
     holds:
       'one plain library export per linked browser, being built or ready to read, until it is read and done, the browser is removed, a day old, or the library is wiped',
     wiped: { engine: 'clear_deletes_every_spool_of_a_library_export' },
@@ -1983,7 +1983,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where:
-      'the backup folder the athlete picked: its tree grant or bookmark, the bookmark it was first held under, its name, and whether the Android device copy is stopped',
+      'the backup folder the athlete picked: its tree grant or bookmark, the bookmark it was first held under, its name, and whether the Android device copy is chosen',
     deviceBackup: {
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },
@@ -1996,7 +1996,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__backup_folder_identity',
         '__backup_folder_name',
         '__backup_folder_on_phone',
-        '__backup_folder_off',
+        '__backup_folder_on',
       ],
     },
   },

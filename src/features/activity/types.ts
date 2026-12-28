@@ -74,6 +74,12 @@ export interface ActivityStreams {
   distance?: Float64Array;
   grade_smooth?: Float64Array;
   temp?: Float64Array;
+  /** Weather at the activity: degrees Celsius, metres per second, degrees. */
+  weather_temp?: Float64Array;
+  feels_like?: Float64Array;
+  wind_speed?: Float64Array;
+  wind_gust?: Float64Array;
+  wind_deg?: Float64Array;
   /** W' balance stream in joules remaining. Sourced from intervals.icu's
    * `w_bal` stream. Only populated when the server has computed it (power +
    * FTP + W'). */

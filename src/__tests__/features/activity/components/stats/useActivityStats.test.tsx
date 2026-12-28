@@ -7,6 +7,8 @@ import {
   ActivityRecord,
   ActivitySummary,
   FfiMaxHrSource,
+  FfiWeatherSource,
+  FfiActivityWeather,
   ActivityRecord as ActivityRecordActivityStatsUnitsAndMaxHR,
   ActivityRecord as ActivityRecordUseActivityStatsDecouplingOneAnswer,
 } from 'veloqrs';
@@ -468,13 +470,18 @@ const rideActivityStatsUnitsAndMaxHR = activityRecord({
 async function stat(
   activity: ActivityRecordActivityStatsUnitsAndMaxHR,
   title: string,
-  options: { isMetric?: boolean; maxHR?: number; maxHrSource?: FfiMaxHrSource }
+  options: {
+    isMetric?: boolean;
+    maxHR?: number;
+    maxHrSource?: FfiMaxHrSource;
+    weather?: FfiActivityWeather;
+  }
 ) {
   const isMetric = options.isMetric ?? true;
-  const { maxHR } = options;
+  const { maxHR, weather } = options;
   const maxHrSource = options.maxHrSource ?? FfiMaxHrSource.SportSettings;
   const { result } = await renderHook(() =>
-    useActivityStats({ activity, isMetric, maxHR, maxHrSource })
+    useActivityStats({ activity, isMetric, maxHR, maxHrSource, weather })
   );
   return result.current.stats.find((s) => s.title === title);
 }
@@ -1381,6 +1388,42 @@ describe('useActivityStats', () => {
           expect(rowActivityStatsUnitsAndMaxHR(card, 'activity.stats.weatherSource')).toBe(
             'activity.stats.intervalsIcu'
           );
+        });
+
+        const storedWeather: FfiActivityWeather = {
+          tempMin: 8,
+          tempMax: 14,
+          windMin: 2,
+          windMax: 6,
+          gustMax: 11,
+          windFrom: 225,
+          source: 0 as FfiWeatherSource,
+        };
+
+        it('lists the range, gust and direction of the stored weather', async () => {
+          const card = await stat(rideActivityStatsUnitsAndMaxHR, 'activity.stats.conditions', {
+            weather: storedWeather,
+          });
+          const row = (label: string) => rowActivityStatsUnitsAndMaxHR(card, label);
+          expect(row('activity.stats.temperatureRange')).toBe('8°C – 14°C');
+          expect(row('activity.stats.windRange')).toBe('7.2 km/h – 21.6 km/h');
+          expect(row('activity.stats.strongestGust')).toBe('39.6 km/h');
+          expect(row('activity.stats.windFrom')).toBe('activity.stats.compass.SW');
+          expect(row('activity.stats.feelsLikeRange')).toBeUndefined();
+          expect(row('activity.stats.weatherSource')).toBe('activity.stats.intervalsIcu');
+        });
+
+        it('lists none of them without the stored weather', async () => {
+          const card = await stat(rideActivityStatsUnitsAndMaxHR, 'activity.stats.conditions', {});
+          for (const label of [
+            'temperatureRange',
+            'feelsLikeRange',
+            'windRange',
+            'strongestGust',
+            'windFrom',
+          ]) {
+            expect(rowActivityStatsUnitsAndMaxHR(card, `activity.stats.${label}`)).toBeUndefined();
+          }
         });
 
         it('names the device sensor, and no service, for a temperature from the sensor', async () => {

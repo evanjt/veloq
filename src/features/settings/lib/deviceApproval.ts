@@ -3,8 +3,8 @@
  * library or writes it out unencrypted. The proof is a value only the lock can produce, so a
  * wrapper that needs it cannot be called without the prompt having been answered.
  *
- * A phone with no screen lock proceeds, as it does for the recovery key. A refused, cancelled or
- * failed prompt yields no approval and the caller leaves things as they were.
+ * A phone with no screen lock yields no approval, as it does for the recovery key. A refused,
+ * cancelled or failed prompt yields none either and the caller leaves things as they were.
  */
 
 import * as LocalAuthentication from 'expo-local-authentication';

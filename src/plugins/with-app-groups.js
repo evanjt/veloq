@@ -29,6 +29,9 @@ module.exports = function withAppGroups(config) {
     if (!existing.includes(APP_GROUP)) {
       mod.modResults[key] = [...existing, APP_GROUP];
     }
+    // A file nobody marked still opens in a push or a recording on a locked phone.
+    mod.modResults['com.apple.developer.default-data-protection'] =
+      'NSFileProtectionCompleteUntilFirstUserAuthentication';
     return mod;
   });
 };

@@ -248,6 +248,8 @@ describe('WeekPlanCard', () => {
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
     jest.mocked(fitness.changeWeekPlanAll).mockReturnValue(change);
@@ -293,6 +295,8 @@ describe('WeekPlanCard', () => {
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
     jest.mocked(fitness.changeWeekPlanAll).mockReturnValue(change);
@@ -432,6 +436,8 @@ describe('copying a week into the plan', () => {
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     });
     jest.spyOn(Notice, 'showNotice').mockReturnValue(1);

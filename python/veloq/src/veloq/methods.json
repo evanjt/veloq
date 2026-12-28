@@ -5168,6 +5168,83 @@
     },
     {
       "clock": [],
+      "doc": "Routes and sections near a point that suit one planned session, best fit first, each with the session's figure beside the place's: at most ten starting within twenty-five kilometres, each line packed and capped when asked.",
+      "example": {
+        "key": "l1",
+        "latitude": 46.0,
+        "longitude": 7.0,
+        "owner": "athlete",
+        "terrain": "all"
+      },
+      "fields": [
+        {
+          "name": "key",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "The entry's key under its owner."
+        },
+        {
+          "name": "latitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "longitude",
+          "depth": 0,
+          "type": "number",
+          "unit": "degree",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "maxPoints",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "Cap each line to at most this many points. Absent or zero keeps the read's default."
+        },
+        {
+          "name": "owner",
+          "depth": 0,
+          "type": "one of source, athlete",
+          "unit": null,
+          "required": true,
+          "doc": "Whose plan a planned entry is."
+        },
+        {
+          "name": "packed",
+          "depth": 0,
+          "type": "boolean",
+          "unit": null,
+          "required": false,
+          "doc": "Carry each line as `packedLine` in place of `encodedCoords`."
+        },
+        {
+          "name": "terrain",
+          "depth": 0,
+          "type": "one of all, flat, climbs",
+          "unit": null,
+          "required": true,
+          "doc": "The ground the athlete wants the places on."
+        }
+      ],
+      "hold": "live",
+      "item": null,
+      "name": "nearby.fit",
+      "params": "FfiLinkFitAsk",
+      "reads": [],
+      "result": "FfiLinkNearbyFit",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "One heatmap tile as a PNG for the base map asked, or none for a tile with no heat or one not yet drawn.",
       "example": {
         "base": "dark",

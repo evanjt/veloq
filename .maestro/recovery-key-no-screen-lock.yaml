@@ -1,0 +1,30 @@
+# The recovery key is not shown on a phone with no screen lock: the screen says to set one and
+# draws no key. Run by path with MAESTRO_NO_PIN=1, so the runner leaves the emulator unlocked.
+appId: ${APP_ID}
+tags:
+  - tier5
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+
+- extendedWaitUntil:
+    visible:
+      id: "backup-save-key-button"
+    timeout: 15000
+
+- tapOn:
+    id: "backup-save-key-button"
+
+- extendedWaitUntil:
+    visible:
+      id: "recovery-key-no-screen-lock"
+    timeout: 15000
+
+- assertNotVisible:
+    id: "recovery-key-groups"

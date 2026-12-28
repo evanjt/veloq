@@ -39,7 +39,8 @@ enum WidgetSnapshotFile {
   @discardableResult
   static func write(_ data: Data) -> Bool {
     guard var url else { return false }
-    guard (try? data.write(to: url, options: .atomic)) != nil else { return false }
+    guard (try? data.write(
+        to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return false }
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
     try? url.setResourceValues(values)

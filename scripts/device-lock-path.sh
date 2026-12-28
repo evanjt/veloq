@@ -66,6 +66,34 @@ export VELOQ_DEVICE_LOCK_PATH
 VELOQ_MAESTRO_LOCK_PATH="${VELOQ_MAESTRO_LOCK:-$(dirname "$VELOQ_DEVICE_LOCK_PATH")/veloq-maestro.lock}"
 export VELOQ_MAESTRO_LOCK_PATH
 
+# Every script that starts Maestro takes the host lock through this one function,
+# so a suite queues behind a single flow and the reverse. It re-execs the caller
+# under the lock and returns at once where the lock is already held or flock is
+# missing. `$1` names the caller in what it says, the rest is the command to run.
+veloq_exec_under_maestro_lock() {
+  _veloq_caller=$1
+  shift
+  [ -z "${VELOQ_MAESTRO_LOCK_HELD:-}" ] || return 0
+  command -v flock >/dev/null 2>&1 || return 0
+  if ! flock -n "$VELOQ_MAESTRO_LOCK_PATH" true 2>/dev/null; then
+    echo "$_veloq_caller: another Maestro run holds this host, waiting for it to end:" >&2
+    echo "$_veloq_caller:   $(cat "$VELOQ_MAESTRO_LOCK_PATH" 2>/dev/null || echo unknown)" >&2
+    echo "$_veloq_caller: Maestro forwards one fixed host port to its driver, so two runs" >&2
+    echo "$_veloq_caller: on one host break each other even on different devices." >&2
+  fi
+  VELOQ_MAESTRO_LOCK_HELD=1
+  export VELOQ_MAESTRO_LOCK_HELD
+  exec flock "$VELOQ_MAESTRO_LOCK_PATH" "$@"
+}
+
+# Called by the holder once it runs, so a waiter can say whom it waits for.
+veloq_record_maestro_holder() {
+  if [ -n "${VELOQ_MAESTRO_LOCK_HELD:-}" ] && [ -w "$VELOQ_MAESTRO_LOCK_PATH" ]; then
+    printf 'pid=%s serial=%s dir=%s since=%s\n' "$$" "${VELOQ_DEVICE_SERIAL:-none}" "$PWD" \
+      "$(date '+%Y-%m-%dT%H:%M:%S')" >"$VELOQ_MAESTRO_LOCK_PATH"
+  fi
+}
+
 # The lock for booting an emulator, one per host. Two emulators, at 3.4 GB and
 # 0.8 GB, beside one native build pushed a 31 GB host into 16 GB of swap, so a
 # host runs one and every session that wants one reuses it.

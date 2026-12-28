@@ -466,6 +466,14 @@ pub enum WeekPlanCommand {
     /// entry equal to one already there, and is refused whole, naming the
     /// week, when a week would be over full.
     UsePlan { id: String, anchor: PlanAnchor },
+    /// Choose the route or section the athlete means to do a planned session
+    /// or race on, or take the choice off with `place` none. Refused for an
+    /// entry that is not a held session or race, and for a place not held.
+    Place {
+        owner: crate::persistence::calendar::FfiPlanOwner,
+        entry: String,
+        place: Option<crate::persistence::plan_places::PlaceRef>,
+    },
 }
 
 /// What a write did: the lines it touched as they stood before, and as they
@@ -490,6 +498,10 @@ pub struct WeekPlanChange {
     /// from that side.
     pub same_before: Vec<crate::persistence::plan_links::SameMark>,
     pub same_after: Vec<crate::persistence::plan_links::SameMark>,
+    /// The places chosen for the entries it touched, as they stood before and
+    /// after. An entry with no choice on one side is missing from that side.
+    pub places_before: Vec<crate::persistence::plan_places::PlanPlace>,
+    pub places_after: Vec<crate::persistence::plan_places::PlanPlace>,
     /// Set by an Undo only: it brought back an entry whose deletion already
     /// went to intervals.icu, so the entry is sent there again as a new event.
     pub resent: bool,

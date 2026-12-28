@@ -3,7 +3,7 @@ title: Garmin 手表
 description: 把 Veloq 界面放到 Garmin 手表上，手表里存着的计划，一步一步跟随训练，以及 iPhone 能改做什么。
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Veloq 无法把界面加到手表上，也无法在手表上开始活动。只�
 
 手表会把你跟随的条目写进活动里。活动到达 Veloq 时，会与那个条目关联，条目显示为已完成。如果找不到那个条目，或者有两个对得上，就什么也不关联，活动保持未配对。你可以自己把它交给一个条目，做法见[计划训练](../planned-workouts/)。
 
+## 选择路段
+
+**{{label garminWatch.title}}** 页面上的 **{{label garminWatch.sections.listTitle}}** 列出手表存着的路段，每个都带着它的最佳时间。有更新的最佳时间等着发到手表时，那一行会说明。每一行都有 **{{label garminWatch.sections.alwaysInclude}}** 和 **{{label garminWatch.sections.leaveOut}}**。始终包含的路段最先发送。排除的路段永远不发送。再点一次这个选择，就把路段交还给 Veloq。你的选择会保存在备份里，退出登录时清除。
+
 ## 设置
 
-有两个设置控制手表，它们放在不同的地方。
+**{{label garminWatch.title}}** 页面的 **{{label garminWatch.settings.title}}** 下有三项设置。手表确认每一项之前，会显示 **{{label garminWatch.settings.waiting}}**。
+
+- **{{label garminWatch.settings.show_sections}}** 打开或关闭跑步时的路段。
+- **{{label garminWatch.settings.buzz_finish}}** 让手表在终点震动。
+- **{{label garminWatch.settings.buzz_rest}}** 让手表在休息结束时震动。
+
+另外两项设置在别处。
 
 - **{{label garminWatch.watchPlan.switch}}** 在 **{{label garminWatch.title}}** 页面上，负责把计划发到手表。
 - **{{label planReminder.vibrateSwitch}}** 在 **{{label planReminder.pageTitle}}** 页面上。它在每一步让手表振动，手机也会振动。

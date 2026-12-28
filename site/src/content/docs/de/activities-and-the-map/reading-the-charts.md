@@ -3,7 +3,7 @@ title: Die Diagramme lesen
 description: Eine Spur pro Datenstrom, die Markierung, die deinem Finger folgt, die Intervalltabelle und die Zonen.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Mit den Chips schaltest du Spuren ein und aus:
 | Grade | geglättetes Gefälle |
 | W'bal | W'-Bilanz, von intervals.icu |
 | Temp | die Temperatur des Geräts |
+| {{label chartTypes.airTemp}} | Lufttemperatur |
+| {{label chartTypes.feels}} | gefühlte Temperatur |
+| {{label chartTypes.wind}} | Windgeschwindigkeit, mit der Himmelsrichtung des Winds am Punkt, zu dem du ziehst |
+| {{label chartTypes.gust}} | Geschwindigkeit der Windböen |
+
+Die vier Wetterspuren sind das Wetter, das intervals.icu für die Aktivität hält, eine Aktivität ohne Wetter hat also keinen solchen Chip. Veloq fragt keinen Wetterdienst. Der Titel jeder Spur endet mit ihrer Quelle, damit die Temperatur des Geräts und die des Wetters nicht verwechselt werden.
 
 Ein Chip erscheint nur, wenn die Aktivität den Datenstrom hat. Ein Schwimmen hat also keinen Power-Chip, und Geschwindigkeit und Pace bekommst du nie zusammen. Steigungsbereinigte Pace und W'-Bilanz kommen von intervals.icu, deshalb haben Aktivitäten aus einer Datei, einer Aufzeichnung oder einem Gesundheitsspeicher keines von beiden.
 

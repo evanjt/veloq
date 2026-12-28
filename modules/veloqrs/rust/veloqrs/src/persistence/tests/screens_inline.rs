@@ -4809,7 +4809,11 @@ fn an_activity_lists_the_route_changes_that_name_it_after_the_history_grows() {
     assert_eq!(joined.route_name.as_deref(), Some("River loop"));
     assert_eq!(joined.match_percentage, Some(96.0));
     assert_eq!(joined.event.routes[0].id, "r_1");
-    assert!(pooled::activity_detail_data(conn, "a9", 1).route_changes.is_empty());
+    assert!(
+        pooled::activity_detail_data(conn, "a9", 1)
+            .route_changes
+            .is_empty()
+    );
 }
 
 /// Scenario: a route's history holds five told changes written in one second
@@ -4919,4 +4923,122 @@ fn launch_names_the_held_ids_no_stored_activity_has() {
     assert_eq!(stats.unstored_candidate_ids, vec!["gone", "also-gone"]);
     let none = engine.launch_data(None, &[]).unwrap();
     assert!(none.unstored_candidate_ids.is_empty());
+}
+
+mod activity_weather {
+    use crate::FfiWeatherSource;
+    use crate::net::types::StreamDto;
+    use crate::persistence::PersistentEngine;
+
+    fn series(kind: &str, data: &[f64]) -> StreamDto {
+        StreamDto {
+            kind: kind.into(),
+            data: data.iter().map(|v| Some(*v)).collect(),
+            data2: None,
+            lists: None,
+        }
+    }
+
+    fn engine_with(id: &str, streams: &[StreamDto]) -> PersistentEngine {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        if !streams.is_empty() {
+            engine.store_activity_streams(id, streams).expect("streams");
+        }
+        engine
+    }
+
+    fn weather_of(engine: &PersistentEngine, id: &str) -> Option<crate::FfiActivityWeather> {
+        super::pooled::activity_detail_data(&engine.db, id, 1).weather
+    }
+
+    #[test]
+    fn the_stored_series_give_their_lowest_and_highest_and_a_mean_bearing() {
+        let engine = engine_with(
+            "w",
+            &[
+                series("weather_temp", &[8.0, 11.0, 14.0]),
+                series("wind_speed", &[2.0, 6.0, 4.0]),
+                series("wind_gust", &[5.0, 11.0, 7.0]),
+                series("wind_deg", &[350.0, 10.0, 350.0]),
+            ],
+        );
+        let weather = weather_of(&engine, "w").expect("weather");
+        assert_eq!(weather.temp_min, Some(8.0));
+        assert_eq!(weather.temp_max, Some(14.0));
+        assert_eq!(weather.wind_min, Some(2.0));
+        assert_eq!(weather.wind_max, Some(6.0));
+        assert_eq!(weather.gust_max, Some(11.0));
+        assert_eq!(weather.feels_like_min, None);
+        assert_eq!(weather.feels_like_max, None);
+        let from = weather.wind_from.expect("bearing");
+        assert!(from < 10.0 || from > 350.0, "north, not south: {from}");
+        assert_eq!(weather.source, FfiWeatherSource::IntervalsIcu);
+    }
+
+    #[test]
+    fn an_activity_with_no_weather_row_has_no_weather() {
+        let engine = engine_with("w", &[series("heartrate", &[140.0, 150.0])]);
+        assert!(weather_of(&engine, "w").is_none());
+        assert!(weather_of(&engine, "absent").is_none());
+    }
+
+    #[test]
+    fn only_the_series_held_are_answered() {
+        let engine = engine_with("w", &[series("weather_temp", &[8.0, 14.0])]);
+        let weather = weather_of(&engine, "w").expect("weather");
+        assert_eq!(weather.temp_min, Some(8.0));
+        assert_eq!(weather.temp_max, Some(14.0));
+        assert_eq!(weather.wind_min, None);
+        assert_eq!(weather.wind_max, None);
+        assert_eq!(weather.gust_max, None);
+        assert_eq!(weather.wind_from, None);
+    }
+
+    #[test]
+    fn a_dead_calm_has_no_bearing() {
+        let engine = engine_with(
+            "w",
+            &[
+                series("wind_speed", &[0.0, 0.0]),
+                series("wind_deg", &[90.0, 90.0]),
+            ],
+        );
+        let weather = weather_of(&engine, "w").expect("weather");
+        assert_eq!(weather.wind_max, Some(0.0));
+        assert_eq!(weather.wind_from, None);
+    }
+
+    #[test]
+    fn seeded_series_are_bracketed_and_the_bearing_stays_on_the_compass() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move |span: f64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % 100_000) as f64 / 100_000.0 * span
+        };
+        for round in 0..40 {
+            let len = 1 + (next(30.0) as usize);
+            let temp: Vec<f64> = (0..len).map(|_| next(60.0) - 20.0).collect();
+            let speed: Vec<f64> = (0..len).map(|_| next(25.0)).collect();
+            let deg: Vec<f64> = (0..len).map(|_| next(360.0)).collect();
+            let id = format!("r{round}");
+            let engine = engine_with(
+                &id,
+                &[
+                    series("weather_temp", &temp),
+                    series("wind_speed", &speed),
+                    series("wind_deg", &deg),
+                ],
+            );
+            let weather = weather_of(&engine, &id).expect("weather");
+            let (lo, hi) = (weather.temp_min.unwrap(), weather.temp_max.unwrap());
+            assert!(temp.iter().all(|t| lo <= t + 1e-2 && *t <= hi + 1e-2));
+            let (lo, hi) = (weather.wind_min.unwrap(), weather.wind_max.unwrap());
+            assert!(speed.iter().all(|s| lo <= s + 1e-2 && *s <= hi + 1e-2));
+            if let Some(from) = weather.wind_from {
+                assert!((0.0..360.0).contains(&from), "{from}");
+            }
+        }
+    }
 }

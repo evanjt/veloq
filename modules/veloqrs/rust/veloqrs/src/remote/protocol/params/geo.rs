@@ -254,6 +254,37 @@ pub struct FfiLinkNearbyPlaces {
     pub places: Vec<crate::persistence::nearby_routes::NearbyPlace>,
 }
 
+/// What `nearby.fit` is asked: the planned entry by its owner and key, the point, the ground
+/// wanted, and how each line comes back.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkFitAsk {
+    pub owner: crate::persistence::calendar::FfiPlanOwner,
+    /// The entry's key under its owner.
+    pub key: String,
+    /// Unit: degree.
+    pub latitude: f64,
+    /// Unit: degree.
+    pub longitude: f64,
+    pub terrain: crate::persistence::screens::fitting_places::FfiFitTerrain,
+    /// Cap each line to at most this many points. Absent or zero keeps the read's default.
+    #[serde(default)]
+    /// Unit: count.
+    pub max_points: u32,
+    /// Carry each line as `packedLine` in place of `encodedCoords`.
+    #[serde(default)]
+    pub packed: bool,
+}
+
+/// The places that suit a planned session, best fit first, each with why it fits.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkNearbyFit {
+    /// Where the list was looked for: always the asked point here.
+    pub anchor: crate::persistence::screens::fitting_places::FfiFitAnchor,
+    pub places: Vec<crate::persistence::screens::fitting_places::FfiFittingPlace>,
+}
+
 /// What `geo.sectionVersion` is asked: one stored geometry version of one section.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]

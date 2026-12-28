@@ -3,7 +3,7 @@ title: De grafieken lezen
 description: Eén baan per stream, de markering die je vinger volgt, de intervaltabel en de zones.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ De chips zetten banen aan en uit:
 | Helling | afgevlakt hellingspercentage |
 | W'bal | W'-balans, van intervals.icu |
 | Temp | de temperatuur van het apparaat |
+| {{label chartTypes.airTemp}} | luchttemperatuur |
+| {{label chartTypes.feels}} | gevoelstemperatuur |
+| {{label chartTypes.wind}} | windsnelheid, met het windstreek op het punt waar je naartoe sleept |
+| {{label chartTypes.gust}} | snelheid van windstoten |
+
+De vier weerbanen zijn het weer dat intervals.icu voor de activiteit heeft, dus een activiteit zonder weer heeft zo'n chip niet. Veloq vraagt geen weerdienst. De titel van elke baan eindigt met zijn bron, zodat de temperatuur van het apparaat en die van het weer niet door elkaar raken.
 
 Een chip is er alleen als de activiteit de stream heeft, dus een zwemtraining heeft geen chip Verm, en je krijgt nooit snelheid en tempo samen. Hellingcorrectietempo en W'-balans komen van intervals.icu, dus een activiteit uit een bestand, een opname of een gezondheidsopslag heeft geen van beide.
 

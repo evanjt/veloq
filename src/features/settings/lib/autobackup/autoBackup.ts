@@ -458,6 +458,15 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     }
   };
 
+  // With no place chosen, the device copy included, the schedule writes nothing and owes nothing,
+  // and a failure the phone kept from runs nobody chose is forgotten. Checked before the key is
+  // read, so a key that cannot be read shows no failure for a library that chose nothing.
+  if (!force && isDeviceCopyStopped() && !(await anyCarrierAvailable())) {
+    clearBackupFailure(DEVICE_FAILURE_ID);
+    clearKeyReadFailure();
+    return NOTHING_WRITTEN;
+  }
+
   // Nothing leaves the phone unencrypted, and nothing is sealed under a key the
   // athlete cannot recover, so the run writes and sends nothing until then. A
   // plain record an earlier version left stays on the phone until a sealed run
@@ -491,12 +500,6 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     return NOTHING_WRITTEN;
   }
   if (libraryMoved()) return NOTHING_WRITTEN;
-  // With the device copy stopped and no other place set, the schedule has nowhere to send a copy,
-  // and the private one would only sit on the phone.
-  if (!force && targets === 'all' && isDeviceCopyStopped() && !(await anyCarrierAvailable())) {
-    return NOTHING_WRITTEN;
-  }
-
   const timestamp = new Date().toISOString();
   const carriers: Record<string, CarrierOutcome> = {};
 

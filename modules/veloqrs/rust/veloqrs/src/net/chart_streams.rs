@@ -103,6 +103,11 @@ pub fn encode_chart_streams_in_shape(
         distance: series("distance", &mut parsed.distance.iter().copied()),
         grade_smooth: series("grade_smooth", &mut grade.iter().copied()),
         temp: series("temp", &mut parsed.temp.iter().copied()),
+        weather_temp: series("weather_temp", &mut parsed.weather_temp.iter().copied()),
+        feels_like: series("feels_like", &mut parsed.feels_like.iter().copied()),
+        wind_speed: series("wind_speed", &mut parsed.wind_speed.iter().copied()),
+        wind_gust: series("wind_gust", &mut parsed.wind_gust.iter().copied()),
+        wind_deg: series("wind_deg", &mut parsed.wind_deg.iter().copied()),
         wbal: series("wbal", &mut parsed.wbal.iter().copied()),
         gap: series("gap", &mut parsed.gap.iter().copied()),
         // A trackless activity has no hill to expect, and a simulated world

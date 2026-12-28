@@ -42,6 +42,7 @@ import { useFFITimer } from '@/shared/debug/useFFITimer';
 import { measuresPower, isSwimmingActivity } from '@/shared/activity/activityUtils';
 import type {
   FfiActivityHeldBack,
+  FfiActivityWeather,
   HrZoneBand,
   PowerZoneBand,
   ActivityFitnessImpact,
@@ -196,6 +197,8 @@ interface ActivityChartsSectionProps {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Whether intervals.icu has served the ride's figures, from the detail screen read */
   origins?: { serverFigures: boolean } | null | undefined;
+  /** The bounds of the stored weather series, from the detail screen read */
+  weather?: FfiActivityWeather | null | undefined;
   /** The cards and lanes in the athlete's order, from the detail screen read; hidden ones included */
   blocks?: readonly FfiLayoutBlock[] | undefined;
   /** The layout was changed in the editor, so the detail screen reads it again */
@@ -252,6 +255,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   notificationClaim,
   heldBack,
   origins,
+  weather,
   blocks = NO_BLOCKS,
   onLayoutChanged,
   transitionSettled,
@@ -708,6 +712,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     summary={summary}
                     heldBack={heldBack}
                     origins={origins}
+                    weather={weather}
                     shownLanes={statLanesShown}
                   />
                 </ComponentErrorBoundary>

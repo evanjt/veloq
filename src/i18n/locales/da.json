@@ -236,6 +236,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "Vind",
       "windSpeed": "{{speed}} vind",
+      "temperatureRange": "Temperaturinterval",
+      "feelsLikeRange": "Føles som, interval",
+      "windRange": "Vindinterval",
+      "strongestGust": "Kraftigste vindstød",
+      "windFrom": "Vind fra",
+      "compass": {
+        "N": "N",
+        "NE": "NØ",
+        "E": "Ø",
+        "SE": "SØ",
+        "S": "S",
+        "SW": "SV",
+        "W": "V",
+        "NW": "NV"
+      },
       "fatigueThatDay": "Træthed den dag (ATL)",
       "fitnessThatDay": "Fitness den dag (CTL)",
       "yourForm": "Din form",
@@ -879,7 +894,7 @@
     "sectionRecoveryKey": "Gendannelsesnøgle",
     "sectionRestore": "Gendan",
     "recoveryKeyNotSaved": "Ikke gemt",
-    "recoveryKeyNoScreenLock": "Denne telefon har ingen skærmlås, så alle, der holder den, kan se denne nøgle.",
+    "recoveryKeyNeedsScreenLock": "Sæt først en skærmlås på denne telefon for at se gendannelsesnøglen.",
     "recoveryKeySavedOn": "Gemt {{date}}",
     "recoveryKeyChange": "Skift",
     "recoveryKeyNotShownMessage": "Nøglen vises, når denne enhed har bekræftet, at det er dig.",
@@ -985,6 +1000,7 @@
   },
   "backupDestinations": {
     "device": "denne enhed",
+    "deviceTitle": "Denne enhed",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Opsæt",
@@ -1040,16 +1056,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "Luft",
+    "airTemperature": "Lufttemperatur",
     "cad": "Kad",
     "elev": "Højde",
+    "feels": "Føles",
     "gap": "Tempo (hældn.)",
     "grade": "Hældning",
+    "gust": "Vindstød",
     "hr": "Puls",
     "pace": "Tempo",
     "power": "Effekt",
     "speed": "Fart",
     "temp": "Temp.",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "Vind",
+    "windGust": "Vindstød",
+    "withSource": "{{name}}, {{source}}"
   },
   "common": {
     "sheetSize": "Arkets størrelse",
@@ -2432,7 +2455,8 @@
       "following": "Følger {{name}}",
       "pr": "Rekord {{time}}",
       "nearby": "I nærheden",
-      "allRoutes": "Alle ruter"
+      "allRoutes": "Alle ruter",
+      "fitsPlan": "Passer til planen"
     },
     "guidance": {
       "remaining": "{{distance}} tilbage",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "{{count}} ældre aktiviteter fra i år er ikke hentet",
     "calendarRange": "{{start}} til {{end}}",
     "seasonComparison": "Årssammenligning",
+    "toDate": "indtil nu",
+    "monthToDate": "{{month}} indtil nu",
     "sixCalendarMonths": "6 mdr.",
     "swimPaceCurve": "Svømmetempokurve",
     "thisMonth": "Denne måned",
@@ -4472,6 +4498,8 @@
       "runUnderSecond": "Under et sekund",
       "rebuildKept": "Biblioteket er genopbygget, alt er bevaret",
       "rebuildLost": "Biblioteket er genopbygget, {{lost}} kunne ikke læses",
+      "rebuildHideLost": "Viser de mistede aktiviteter",
+      "rebuildLostNoDay": "Dag ukendt",
       "checkSound": "Tjekket {{time}}. Intet unormalt fundet.",
       "checkIndexRebuilt": "Tjekket {{time}}. Et indeks blev genopbygget.",
       "checkRulesBroken": "Tjekket {{time}}. Nogle rækker bryder bibliotekets regler.",
@@ -5212,7 +5240,7 @@
     "notifyAskTitle": "Tillad notifikationer?",
     "notifyAsk": "En tilknyttet enhed kan bede denne telefon om at vise en notifikation, når den ikke har kunnet opdatere i et døgn.",
     "notificationsOff": "Notifikationer er slået fra, så en tilknyttet enhed kan ikke bede denne telefon om at åbne Veloq.",
-    "copyConfirm": "Denne browser gemmer en forseglet kopi af dit bibliotek på den computer, indtil forbindelsen fjernes.",
+    "copyConfirm": "Denne browser gemmer en kopi af dit bibliotek på den computer, indtil forbindelsen fjernes. Alle, der kan bruge den browser, kan læse den.",
     "onceTitle": "Kun denne ene gang",
     "onceDetail": "Forbind computeren kun til én session. Forbindelsen ophører få minutter efter, at den lukkes, eller efter nogle timer, og intet gemmes.",
     "localNetworkAskTitle": "Forbind på dette Wi-Fi?",
@@ -5315,7 +5343,7 @@
       "title": "Siden blev ikke fundet",
       "body": "Der findes ingen side på {{address}}."
     },
-    "footer": "Dine data går direkte fra din telefon til denne side. Der bliver en forseglet kopi på denne computer, medmindre du slår det fra.",
+    "footer": "Dine data går direkte fra din telefon til denne side. Der bliver en kopi i denne browser, medmindre du slår det fra, og alle, der kan bruge browseren, kan læse den.",
     "footerNoCopy": "Dine data går direkte fra din telefon til denne side. Der bliver ingen kopi af dem på denne computer.",
     "unlink": "Fjern tilknytningen til denne browser",
     "unlinkConfirm": {
@@ -6899,7 +6927,7 @@
     },
     "copy": {
       "switch": "Behold en kopi på denne computer",
-      "firstLink": "Siden gemmer en forseglet kopi af dit bibliotek på denne computer, indtil du fjerner forbindelsen. Slå dette fra for ikke at gemme nogen."
+      "firstLink": "Siden gemmer en kopi af dit bibliotek i denne browser, indtil du fjerner forbindelsen. Alle, der kan bruge browseren, kan læse den. Slå dette fra for ikke at gemme nogen."
     },
     "sync": {
       "current": "Opdateret",
@@ -9303,11 +9331,11 @@
     "resultWellnessUnread": "Nogle velværefiler kunne ikke læses til ende, så der kan mangle dage. Importér filen igen for at læse dem.",
     "wellnessAgain": "Importér igen",
     "guideTitle": "Hent hele din historik",
-    "guideIntro": "En kontoeksport samler alle aktiviteter og eventuelle wellness-dage i én fil. Åbn en type for at se, hvordan du henter den.",
-    "guideActivitiesTitle": "Et regneark med aktiviteter og filer",
-    "guideActivitiesSteps": "Anmod om en kopi af dine data fra kontoens indstillinger eller privatlivssiden. Eksporten indeholder et regneark med aktiviteter og en mappe med aktivitetsfiler.",
-    "guideDeviceTitle": "En eksport fra enhedskontoen",
-    "guideDeviceSteps": "Anmod om din dataeksport fra kontoens side for privatliv eller datahåndtering. Den dækker aktiviteter og daglige wellness-data som skridt, søvn og hvilepuls.",
+    "guideIntro": "En kontoeksport samler alle aktiviteter og eventuelle wellness-dage i én fil. Åbn din tjeneste for at se, hvordan du henter den.",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "På Strava-webstedet skal du åbne Indstillinger, derefter Min konto, derefter Download eller slet din konto, og anmode om dit arkiv. Det indeholder et regneark med aktiviteter og en mappe med aktivitetsfiler.",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "På Garmin-webstedet skal du åbne din konto, derefter Datastyring, derefter Eksportér dine data, og anmode om eksporten. Den dækker aktiviteter og daglige wellness-data som skridt, søvn og hvilepuls.",
     "guideZip": "Den kommer som en e-mail med en zip-fil. Gem zip-filen på telefonen, og vælg den så her. Flere zip-filer kan vælges på én gang.",
     "refusedByRestore": "En gendannelse af optegnelser kører. Prøv igen, når den slutter."
   },
@@ -9511,7 +9539,7 @@
     "needsPosition": "Tillad din placering for at filtrere efter afstand",
     "faster": "Hurtigere",
     "slower": "Langsommere",
-    "trendNote": "De seneste 3 gennemkørsler mod de 3 før, ingen mere end cirka to år ældre end den seneste",
+    "trendNote": "De seneste 3 gennemkørsler mod op til 9 før, vist kun når ændringen er større end strækningens egen spredning, ingen før seks gennemkørsler, ingen mere end cirka to år ældre end den seneste",
     "length": "Længde",
     "usualTime": "Sædvanlig tid",
     "months": "Måneder",
@@ -9744,7 +9772,27 @@
     "changePlanEntry": "Skift planpost",
     "addHelpSent": "Gemt i Veloq og dets backup og sendt til intervals.icu.",
     "addAnother": "Tilføj en til",
-    "pickDate": "Vælg en dato"
+    "pickDate": "Vælg en dato",
+    "placesRow": "Ruter der passer",
+    "placesFor": "Steder til {{name}}",
+    "placesNearYou": "Tæt på dig",
+    "placesNearStart": "Tæt på hvor du plejer at starte",
+    "placesNowhere": "Intet sted at søge endnu",
+    "placesNearMe": "Tæt på mig",
+    "placesAll": "Alle",
+    "placesFlat": "Fladt",
+    "placesClimbs": "Stigninger",
+    "placesEmpty": "Ingen gemt plads passer her i nærheden",
+    "fitNearest": "Nærmeste først",
+    "fitDistance": "{{place}} · planlagt {{planned}}",
+    "fitTime": "Seneste {{place}} · planlagt {{planned}}",
+    "fitWorkDistance": "{{place}} · arbejdsdel {{planned}}",
+    "fitWorkTime": "Bedste {{place}} · arbejdsdel {{planned}}",
+    "startHere": "Start her",
+    "placeChoose": "Vælg",
+    "placeClear": "Fjern valg",
+    "placeChosen": "{{place}} valgt til {{entry}}",
+    "placeCleared": "Sted fjernet fra {{entry}}"
   },
   "plan": {
     "title": "Plan",

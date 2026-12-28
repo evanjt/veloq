@@ -1,5 +1,6 @@
 {
   "da": {
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
@@ -351,7 +352,11 @@
     "plan.race.note": "Note is the same word in this language.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "de-CH": {
     "notice.offline": "Offline is the same word in this language.",
@@ -604,9 +609,18 @@
     "weekPlan.planRow": "Plan is the same word in this language.",
     "plan.title": "Plan is the same word in this language.",
     "planLibrary.workouts": "Workouts is the same word in this language.",
-    "planLibrary.name": "Name is the same word in this language."
+    "planLibrary.name": "Name is the same word in this language.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "activity.stats.compass.SW": "The compass point is written the same in this language.",
+    "activity.stats.compass.W": "The compass point is written the same in this language.",
+    "activity.stats.compass.NW": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "de-DE": {
+    "chartTypes.wind": "Wind is the same word in this language.",
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
@@ -918,7 +932,14 @@
     "planLibrary.name": "Name is the same word in this language.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.targetPace": "Established German loanword or technical term."
+    "weekPlan.targetPace": "Established German loanword or technical term.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "activity.stats.compass.SW": "The compass point is written the same in this language.",
+    "activity.stats.compass.W": "The compass point is written the same in this language.",
+    "activity.stats.compass.NW": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "es-419": {
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
@@ -1228,6 +1249,7 @@
     "stats.vsSpan": "The abbreviation vs and a placeholder, the same in this language."
   },
   "es": {
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
@@ -1424,9 +1446,18 @@
     "plan.weeks.days": "d is the day abbreviation in this language.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.E": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "fr": {
+    "chartTypes.airTemp": "Air is the same word in this language.",
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
@@ -1822,9 +1853,17 @@
     "garminWatch.sections.listTitle": "Sections is the same word in this language.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadence": "Cadence is the same word in this language."
+    "weekPlan.cadence": "Cadence is the same word in this language.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.E": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "it": {
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
@@ -2116,7 +2155,14 @@
     "activity.places.changes.scored.ftp": "FTP is the same abbreviation in this language.",
     "activityDetail.edit.changes.fields.sport": "Sport is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.E": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "ja": {
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -2226,9 +2272,13 @@
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
     "activity.places.changes.scored.ftp": "FTP is the same abbreviation in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "nl": {
+    "chartTypes.wind": "Wind is the same word in this language.",
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "thresholds.changes.was": "Was is the same word in this language, before a placeholder.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.setNumber": "The Dutch word for set is spelled the same.",
@@ -2781,9 +2831,15 @@
     "planLibrary.weeks_one": "Week is the same word in this language, after a placeholder.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.W": "The compass point is written the same in this language.",
+    "activity.stats.compass.NW": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "pl": {
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "connectPage.calendar.category.plan": "Plan is the same word in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
@@ -3014,7 +3070,17 @@
     "plan.columnPlanned": "Plan is the same word in this language.",
     "plan.weeks.days": "d is the day abbreviation in this language.",
     "garminWatch.watchPlan.title": "Plan is the same word in this language.",
-    "planExchange.group": "intervals.icu is the product name, kept as written."
+    "planExchange.group": "intervals.icu is the product name, kept as written.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.E": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "activity.stats.compass.SW": "The compass point is written the same in this language.",
+    "activity.stats.compass.W": "The compass point is written the same in this language.",
+    "activity.stats.compass.NW": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "pt-BR": {
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
@@ -3217,9 +3283,16 @@
     "fitnessScreen.volumeCard.total": "Portuguese word with the same spelling.",
     "plan.weeks.days": "d is the day abbreviation in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "pt": {
+    "chartTypes.withSource": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
     "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
@@ -3447,7 +3520,13 @@
     "activity.places.changes.scored.ftp": "FTP is the same abbreviation in this language.",
     "plan.weeks.days": "d is the day abbreviation in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "activity.stats.compass.N": "The compass point is written the same in this language.",
+    "activity.stats.compass.NE": "The compass point is written the same in this language.",
+    "activity.stats.compass.SE": "The compass point is written the same in this language.",
+    "activity.stats.compass.S": "The compass point is written the same in this language.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   },
   "zh-Hans": {
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -3543,6 +3622,8 @@
     "activity.stats.intervalsIcu": "intervals.icu is the product name, kept as written.",
     "activity.places.changes.scored.ftp": "FTP is the same abbreviation in this language.",
     "planExchange.group": "intervals.icu is the product name, kept as written.",
-    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol."
+    "weekPlan.cadenceValue": "A placeholder and the conventional unit symbol.",
+    "importCollection.guideActivitiesTitle": "Strava is a brand name, kept as written.",
+    "importCollection.guideDeviceTitle": "Garmin is a brand name, kept as written."
   }
 }

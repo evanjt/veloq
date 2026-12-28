@@ -102,6 +102,21 @@ pub struct FfiActivityStreams {
     pub grade_smooth: Vec<u8>,
     #[serde(with = "crate::remote::bytes")]
     pub temp: Vec<u8>,
+    /// Air temperature at the activity, in degrees Celsius.
+    #[serde(with = "crate::remote::bytes")]
+    pub weather_temp: Vec<u8>,
+    /// Feels-like temperature at the activity, in degrees Celsius.
+    #[serde(with = "crate::remote::bytes")]
+    pub feels_like: Vec<u8>,
+    /// Wind speed in metres per second.
+    #[serde(with = "crate::remote::bytes")]
+    pub wind_speed: Vec<u8>,
+    /// Wind gust in metres per second.
+    #[serde(with = "crate::remote::bytes")]
+    pub wind_gust: Vec<u8>,
+    /// Wind direction in degrees.
+    #[serde(with = "crate::remote::bytes")]
+    pub wind_deg: Vec<u8>,
     /// W' balance in joules remaining.
     #[serde(with = "crate::remote::bytes")]
     pub wbal: Vec<u8>,

@@ -14,7 +14,7 @@
 //! restore lands in the file the engine now has open.
 
 use crate::poison::Recover;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::sync::Mutex;
 
 struct Writer {
@@ -63,12 +63,7 @@ pub(crate) fn release_memory() {
 /// The file already exists and is already WAL, because the engine opened it
 /// before the read pool was bound, so this neither creates it nor converts it.
 fn open_writer(path: &str) -> rusqlite::Result<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_URI,
-    )?;
+    let conn = super::library_file::open_library(path, super::library_file::Access::ReadWrite)?;
     // The engine's connection waits this long for another writer, and this
     // one waits for the engine's transactions the same way.
     conn.busy_timeout(std::time::Duration::from_secs(5))?;

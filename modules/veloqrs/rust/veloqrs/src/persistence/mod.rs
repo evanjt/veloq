@@ -99,6 +99,7 @@ pub mod backup_destinations;
 pub mod body_check;
 pub(crate) mod garmin_link;
 pub mod library;
+mod library_file;
 pub use library::check as library_check;
 pub(crate) use library::export as library_export;
 pub use library::rebuild as library_rebuild;
@@ -119,6 +120,7 @@ pub mod job_runs;
 pub mod job_skips;
 pub(crate) mod kept_ids;
 pub(crate) mod library_events;
+pub mod library_key;
 pub use library::sources as library_sources;
 pub mod link;
 pub(crate) use link::endpoints as link_endpoints;
@@ -163,6 +165,7 @@ pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
 pub mod plan_links;
 pub mod plan_pairs;
+pub mod plan_places;
 pub mod plan_stand_ins;
 pub mod plan_step_logs;
 pub mod plan_steps;
@@ -881,7 +884,11 @@ impl PersistentEngine {
         #[cfg(any(test, feature = "synthetic"))]
         let fill_from_template = false
             || (mode == EngineOpenMode::Foreground && schema::template::names_no_file(db_path));
-        let mut db = Connection::open(db_path)?;
+        let mut db = if mode == EngineOpenMode::Foreign {
+            library_file::open_foreign(db_path, library_file::Access::Create)?
+        } else {
+            library_file::open_library(db_path, library_file::Access::Create)?
+        };
         if mode == EngineOpenMode::Foreign {
             record_backup::harden_foreign_connection(&db)?;
         }

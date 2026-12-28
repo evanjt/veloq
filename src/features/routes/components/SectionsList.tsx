@@ -17,7 +17,7 @@ import { useElevationBackfill } from '@/features/routes/hooks/useElevationBackfi
 import { useTheme } from '@/shared/app';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, opacity, spacing, themePalette, typography } from '@/theme';
+import { colors, darkColors, layout, opacity, spacing, themePalette, typography } from '@/theme';
 import {
   DEFAULT_SECTION_HIDE_FLAGS,
   hidesBeyondDefault,
@@ -27,7 +27,7 @@ import {
   type SectionsSortOption,
 } from '@/features/routes/lib/routesScreenQuery';
 import { filterSummary } from '@/shared/format/filterSummary';
-import { Button, Divider, EmptyState, ErrorState } from '@/shared/ui';
+import { Button, Divider, EmptyState, ErrorState, useScrollEndInset } from '@/shared/ui';
 import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkeleton';
 import { SectionRow } from './SectionRow';
 import { SectionSwipeAction, sectionSwipeAction, sectionSwipeKind } from './SectionSwipeAction';
@@ -307,6 +307,7 @@ export const SectionsList = memo(function SectionsList({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { scrolled, onScroll } = useListScrolled();
+  const scrollEndInset = useScrollEndInset();
   const listRef = useRef<FlatList<SectionListRow>>(null);
   useScrollToTopOnReselect('/insights', listRef);
 
@@ -654,7 +655,10 @@ export const SectionsList = memo(function SectionsList({
         ItemSeparatorComponent={RowSeparator}
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={renderFooter}
-        contentContainerStyle={regularSections.length === 0 ? styles.emptyList : styles.list}
+        contentContainerStyle={[
+          regularSections.length === 0 && styles.emptyList,
+          { paddingBottom: layout.screenPadding + scrollEndInset },
+        ]}
         ListHeaderComponentStyle={{ margin: 0, padding: 0 }}
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}
@@ -688,9 +692,6 @@ const styles = StyleSheet.create({
   },
   flatList: {
     marginTop: 0,
-  },
-  list: {
-    paddingBottom: spacing.xxl,
   },
   emptyList: {
     flexGrow: 1,

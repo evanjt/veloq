@@ -17,7 +17,7 @@ use super::activities::detail_body_present;
 use super::fitness::derivations::pooled::SYNC_PACE_WINDOW_DAYS;
 use super::ride_parts::Part;
 use super::source_kind::Origin;
-use super::streams::{FROM_THE_TRACK, SeriesIndex, stocking_asks_for};
+use super::streams::{FROM_THE_TRACK, SeriesIndex, WEATHER_SERIES, stocking_asks_for};
 
 pub(crate) mod pooled {
     use super::*;
@@ -89,13 +89,15 @@ pub(crate) mod pooled {
         // track's. So for a chart of the track, a series those fetches ask
         // for and did not store is one upstream does not have, and it is left
         // out the way the server's own body leaves it out. A selection that
-        // does not chart the track is served only whole.
+        // does not chart the track is served only whole. A weather series the
+        // stream pass has not yet asked for, on a library stocked before the
+        // ask named them, is left out too: the chart draws the rest meanwhile.
         let charts_the_track = wanted.iter().any(|kind| FROM_THE_TRACK.contains(kind));
         let stocked = charts_the_track && !stored.is_empty();
         let available = |kind: &&str| {
             FROM_THE_TRACK.contains(kind)
                 || stored.iter().any(|item| &item.kind.as_str() == kind)
-                || (stocked && stocking_asks_for(kind))
+                || (stocked && (stocking_asks_for(kind) || WEATHER_SERIES.contains(kind)))
         };
         if !wanted.iter().all(available) {
             return None;

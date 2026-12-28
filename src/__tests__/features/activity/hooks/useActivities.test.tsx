@@ -1,4 +1,5 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
+import { ENGINE_DETAIL_STREAM_TYPES } from '@/__tests__/__shared__/veloqrsStub';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { useActivity, useActivityStreams } from '@/features/activity/hooks/useActivities';
@@ -31,6 +32,7 @@ jest.mock('@/shared/native/engine', () => {
 });
 
 const engine = {
+  detailStreamTypes: () => ENGINE_DETAIL_STREAM_TYPES,
   getActivityRecord: jest.fn(() => ({ id: 'a1', name: 'Morning ride', isDetail: true })),
   getActivityIntervals: jest.fn(() => ({ intervals: [] })),
   getActivityStreams: jest.fn(() => streamBuffers({ time: [0, 1, 2] })),
@@ -74,6 +76,7 @@ const lockedRead = () => {
 };
 
 const engineUseActivitiesBodyStoredWakesOnlyItsOwnBody = {
+  detailStreamTypes: () => ENGINE_DETAIL_STREAM_TYPES,
   getActivityStreams: jest.fn(() => streamBuffers({ time: [0, 1, 2] })),
   syncActivityStreams: jest.fn(),
   subscribe: jest.fn((_channel: string, _listener: (payload?: unknown) => void) => () => {}),
@@ -89,6 +92,7 @@ function announce(payload: unknown) {
 }
 
 const engineUseActivitiesStreamsReadOncePerRender = {
+  detailStreamTypes: () => ENGINE_DETAIL_STREAM_TYPES,
   getActivityStreams: jest.fn(
     () => streamBuffers({ time: [0, 1, 2] }) as ReturnType<typeof streamBuffers> | null
   ),

@@ -129,7 +129,7 @@ fn test_ready_newest_activities_failure_releases_bulk() {
 fn owing(id: &str) -> Option<crate::persistence::BodiesOwed> {
     with_persistent_engine(|engine| {
         engine
-            .activity_owing_bodies(id, DETAIL_STREAM_TYPES_KEY)
+            .activity_owing_bodies(id, detail_stream_types_key())
             .expect("owed read")
     })
     .expect("engine")
@@ -362,4 +362,49 @@ fn test_a_403_on_one_activitys_streams_is_withheld_and_not_asked_again() {
 
     assert!(run_with_bulk(&server, false).is_ok());
     assert_eq!(refused.hits(), 1);
+}
+
+/// The series the detail screen's charts read, including the weather lanes,
+/// sorted and comma-joined as the screen builds its stored-body key.
+const DETAIL_READ_KEY: &str = "altitude,cadence,distance,feels_like,fixed_altitude,ga_velocity,\
+     grade_smooth,heartrate,latlng,temp,time,velocity_smooth,w_bal,watts,weather_temp,\
+     wind_deg,wind_gust,wind_speed";
+
+/// Scenario: a first open fetches an activity's detail streams.
+///
+/// Expected behaviour: the request names the weather series, and the body is
+/// stored under the key the detail screen reads, so a later open finds it and
+/// the activity no longer owes its streams.
+#[test]
+fn test_first_use_stores_weather_streams_under_the_detail_read_key() {
+    let _guard = serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
+    library_of(1);
+    let server = MockServer::start();
+    let asked = server.mock(|when, then| {
+        when.method(GET)
+            .path("/activity/r0/streams.json")
+            .query_param("types", DETAIL_READ_KEY);
+        then.status(200).json_body(json!([]));
+    });
+    mock_all_bodies(&server);
+
+    assert!(run_with_bulk(&server, false).is_ok());
+
+    assert_eq!(asked.hits(), 1);
+    let stored = with_persistent_engine(|engine| engine.get_stream_body("r0", DETAIL_READ_KEY))
+        .expect("engine")
+        .expect("read");
+    assert!(stored.is_some());
+    assert!(owing("r0").is_none_or(|gap| !gap.streams));
+}
+
+/// The list the front end reads over the bridge is the one the stored body's
+/// key is built from, so the read and the first-use write cannot drift.
+#[test]
+fn test_detail_stream_types_key_is_the_sorted_list_the_engine_exports() {
+    let mut types = crate::objects::activities::ActivityManager::new().detail_stream_types();
+    types.sort();
+    assert_eq!(types.join(","), detail_stream_types_key());
+    assert_eq!(detail_stream_types_key(), DETAIL_READ_KEY);
 }

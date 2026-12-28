@@ -1,6 +1,8 @@
+import { FlatList, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, act } from '@testing-library/react-native';
 import type { FfiCatalogueEmptyReason, GroupWithPolyline, SectionWithPolyline } from 'veloqrs';
 import { RoutesList } from '@/features/routes/components/RoutesList';
+import { TAB_BAR_SAFE_PADDING } from '@/shared/ui/tabBarClearance';
 import { SectionsList } from '@/features/routes/components/SectionsList';
 import type { CutoverSummary } from '@/features/routes/hooks/useCutoverSummary';
 import type { DetectionHold } from '@/features/routes/hooks/useDetectionHold';
@@ -534,6 +536,65 @@ describe('RoutesList', () => {
         screen.getByTestId(`route-row-${id}-touch`).props.accessibilityLabel as string;
       expect(label('a')).toContain('narrow.usualTimeRow');
       expect(label('b')).not.toContain('narrow.usualTimeRow');
+    });
+  });
+
+  describe('RoutesList end padding', () => {
+    /**
+     * Scenario: the Routes list ends under the tab bar, which floats over its foot.
+     *
+     * Expected behaviour: on a tab route the content's bottom padding clears the bar, for a page
+     * of routes and for an empty one, so the last row is not part covered.
+     */
+    let segments: jest.SpyInstance;
+
+    beforeEach(() => {
+      segments = jest
+        .spyOn(jest.requireMock('expo-router'), 'useSegments')
+        .mockReturnValue(['(tabs)', 'insights']);
+    });
+
+    afterEach(() => {
+      segments.mockRestore();
+    });
+
+    const route = {
+      groupId: 'a',
+      representativeId: 'a-rep',
+      activityCount: 3,
+      customName: 'Quarry a',
+      bounds: { minLat: 10, maxLat: 12, minLng: 10, maxLng: 12 },
+      distanceMeters: 8000,
+      encodedPolyline: new Uint8Array(),
+      sportTypes: ['Ride'],
+      bestTime: undefined,
+    } as unknown as GroupWithPolyline;
+
+    const cases: [string, GroupWithPolyline[]][] = [
+      ['a page of routes', [route]],
+      ['an empty page', []],
+    ];
+
+    it.each(cases)('ends the content above the tab bar over %s', (_name, batchGroups) => {
+      const tree = render(
+        <RoutesList
+          onRefresh={jest.fn()}
+          batchGroups={batchGroups}
+          sortOption="activities"
+          onSortChange={jest.fn()}
+          onSearchChange={jest.fn()}
+          onSportChange={jest.fn()}
+          onClearFilters={jest.fn()}
+          searchQuery=""
+          totalGroupCount={batchGroups.length}
+          shownGroupCount={batchGroups.length}
+        />
+      );
+
+      const { paddingBottom } = StyleSheet.flatten(
+        tree.UNSAFE_getByType(FlatList).props.contentContainerStyle
+      );
+      expect(paddingBottom).toBeGreaterThanOrEqual(TAB_BAR_SAFE_PADDING);
     });
   });
 });

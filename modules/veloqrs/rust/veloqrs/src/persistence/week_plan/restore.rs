@@ -155,7 +155,9 @@ impl PlanRestore {
     pub(crate) fn follow(&self, row: &mut RecordRow) {
         let column = match row.table.as_str() {
             "strength_sessions" => "line_id",
-            "plan_pairs" if row.values.get("owner").and_then(Value::as_str) == Some("athlete") => {
+            "plan_pairs" | "plan_places"
+                if row.values.get("owner").and_then(Value::as_str) == Some("athlete") =>
+            {
                 "entry"
             }
             "plan_links" => "subject",

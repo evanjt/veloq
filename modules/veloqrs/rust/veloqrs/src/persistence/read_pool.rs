@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::{cell::Cell, thread_local};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 
 /// Idle connections kept for reuse. Each costs a file descriptor and a page
 /// cache, and readers are short, so a handful covers the screens that overlap
@@ -191,12 +191,7 @@ fn give_back(conn: Connection, generation: u64) {
 /// the shared-memory index rather than having to create one it has no
 /// permission to.
 pub(crate) fn open_reader(path: &str) -> rusqlite::Result<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_URI,
-    )?;
+    let conn = super::library_file::open_library(path, super::library_file::Access::ReadOnly)?;
     // Matches the write connection. A reader under WAL does not wait on the
     // writer, but it does wait on a checkpoint that is recovering the log.
     conn.busy_timeout(std::time::Duration::from_secs(5))?;

@@ -974,7 +974,7 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
   );
 }
 
-/** The kinds of account export the importer reads, by what they hold rather than who makes them. */
+/** Rows carry the service's name because the athlete looks for their own, while the importer still reads by shape. */
 const GUIDE_ROWS: readonly { kind: string; title: ParseKeys; steps: ParseKeys }[] = [
   {
     kind: 'activities',

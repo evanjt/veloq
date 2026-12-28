@@ -3,7 +3,7 @@ title: グラフの読み方
 description: ストリームごとに 1 本のレーン、指についてくるマーカー、インターバルの表とゾーン。
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ claims:
 | Grade | 平滑化した勾配 |
 | W'bal | W' バランス。intervals.icu から |
 | Temp | デバイスの温度 |
+| {{label chartTypes.airTemp}} | 気温 |
+| {{label chartTypes.feels}} | 体感温度 |
+| {{label chartTypes.wind}} | 風速。ドラッグした地点では風の方位も出ます |
+| {{label chartTypes.gust}} | 突風の速度 |
+
+4 つの天気レーンは、intervals.icu がそのアクティビティについて持つ天気なので、天気のないアクティビティにはこのチップがありません。Veloq は天気のサービスには問い合わせません。各レーンのタイトルは出どころで終わるので、端末の温度と天気の温度を取り違えることはありません。
 
 チップが出るのは、そのアクティビティにストリームがあるときだけです。だから水泳に Power チップはありませんし、速度とペースが同時に出ることもありません。勾配補正ペースと W' バランスは intervals.icu から来るので、ファイル、記録、ヘルスストアから来たアクティビティにはどちらもありません。
 

@@ -78,11 +78,9 @@ pub(super) fn settle_found_originals(
 /// stays free, and a write landing mid-export is waited out rather than
 /// failing the export on a transient busy.
 pub(super) fn open_export_connection(db_path: &str) -> Result<rusqlite::Connection, String> {
-    let db = rusqlite::Connection::open_with_flags(
+    let db = super::super::library_file::open_library(
         db_path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_URI,
+        super::super::library_file::Access::ReadOnly,
     )
     .map_err(|e| format!("Failed to open export source: {}", e))?;
     db.busy_timeout(std::time::Duration::from_secs(5))

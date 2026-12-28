@@ -3,8 +3,8 @@
 //! transaction as the catalogue save. What this file holds:
 //! - two stories, vault because the ledger is not a core promise: corridor
 //!   rides arrive a week apart and then fork, and ground is left and returned
-//!   to. Each checks that every change fired is written once, that each row
-//!   naming a geometry version decodes, that each child names its parent and
+//!   to. Each checks that every change fired is written once, that each told
+//!   row naming a geometry version decodes (a quiet row's line is pruned), that each child names its parent and
 //!   that an activity near a change lists it on its own read,
 //! - a promotion mutation (trim, reference change, accept, expand, reset)
 //!   drops the pin,
@@ -138,8 +138,9 @@ fn details_of(row: &veloqrs::persistence::sections::SectionHistoryEvent) -> serd
         .unwrap_or(serde_json::Value::Null)
 }
 
-/// No two rows of one ledger are the same change written twice, and each row
-/// that names a geometry version has a line stored under it.
+/// No two rows of one ledger are the same change written twice, and each told
+/// row that names a geometry version has a line stored under it. A quiet row's
+/// line is pruned by design, so it is not asked for.
 fn assert_written_once_and_decodable(engine: &veloqrs::PersistentEngine, id: &str) {
     let rows = ledger(engine, id);
     for (i, row) in rows.iter().enumerate() {
@@ -151,11 +152,37 @@ fn assert_written_once_and_decodable(engine: &veloqrs::PersistentEngine, id: &st
                 row.kind
             );
         }
-        if let Some(version) = row.geometry_version {
+        if let Some(version) = row.geometry_version.filter(|_| !row.quiet) {
             let line = engine
                 .section_geometry_polyline(id, version)
                 .unwrap_or_else(|| panic!("{id}: the {} row names version {version}", row.kind));
             assert!(line.len() >= 2, "{id}: version {version} holds no line");
+        }
+    }
+}
+
+/// One arrival must not tell one change twice: among the rows an arrival
+/// added to a ledger, a split and a re-cut are two changes. The rows of one
+/// second are no evidence, so the arrival is the unit. `seen` holds the last
+/// row id of each ledger already checked.
+fn assert_arrival_wrote_split_or_recut(
+    engine: &veloqrs::PersistentEngine,
+    seen: &mut std::collections::BTreeMap<String, i64>,
+) {
+    for section in engine.get_sections() {
+        let rows = ledger(engine, &section.id);
+        let last = seen.get(&section.id).copied().unwrap_or(0);
+        let added: Vec<_> = rows.iter().filter(|row| row.id > last).collect();
+        let split = added.iter().any(|row| row.kind == "split");
+        let recut = added.iter().any(|row| row.kind == "recut" && !row.quiet);
+        assert!(
+            !(split && recut),
+            "{}: one arrival wrote a split row and a re-cut row, ledger {:?}",
+            section.id,
+            kinds(&rows)
+        );
+        if let Some(row) = rows.last() {
+            seen.insert(section.id.clone(), row.id);
         }
     }
 }
@@ -179,8 +206,10 @@ fn a_corridor_that_forks_months_later_records_each_change_once() {
             ride
         })
         .collect::<Vec<_>>();
+    let mut seen = std::collections::BTreeMap::new();
     for ride in &trunk_rides {
         ingest_step(&mut engine, "corridor", &[ride]);
+        assert_arrival_wrote_split_or_recut(&engine, &mut seen);
     }
     let forks = fork_rides("cf", 9, 70)
         .into_iter()
@@ -192,8 +221,10 @@ fn a_corridor_that_forks_months_later_records_each_change_once() {
         .collect::<Vec<_>>();
     for ride in &forks {
         ingest_step(&mut engine, "fork", &[ride]);
+        assert_arrival_wrote_split_or_recut(&engine, &mut seen);
     }
     drain(&mut engine, "fill", DEBOUNCE + 1);
+    assert_arrival_wrote_split_or_recut(&engine, &mut seen);
 
     let live: Vec<String> = engine.get_sections().iter().map(|s| s.id.clone()).collect();
     assert!(!live.is_empty(), "corpus fault: no section stands");
@@ -203,15 +234,6 @@ fn a_corridor_that_forks_months_later_records_each_change_once() {
         let formed = kinds(&rows).iter().filter(|k| **k == "formed").count();
         assert_eq!(formed, 1, "{id}: formed once, ledger {:?}", kinds(&rows));
         assert_written_once_and_decodable(&engine, id);
-        for split in rows.iter().filter(|row| row.kind == "split") {
-            assert!(
-                !rows
-                    .iter()
-                    .any(|row| row.kind == "recut" && row.at == split.at),
-                "{id}: one split wrote a split row and a re-cut row, ledger {:?}",
-                kinds(&rows)
-            );
-        }
         fired.extend(rows.iter().map(|row| row.kind.clone()));
     }
     assert!(
@@ -280,17 +302,29 @@ fn ground_left_and_returned_to_reads_dissolved_then_restored_on_one_id() {
     let cold = ingest_step(&mut engine, "cold", &pool).snapshot;
     let (id_a, fp_a) = section_on(&cold, &corridor_ground(0.0)).expect("corpus fault: corridor A");
 
+    assert_written_once_and_decodable(&engine, &id_a);
     for aid in &fp_a.activity_ids {
         engine.remove_activity(aid).expect("remove_activity");
     }
     drain(&mut engine, "gone", DEBOUNCE);
     let left = ledger(&engine, &id_a);
+    // Each ride the athlete removed writes its own row between the two.
+    let kinds_left = kinds(&left);
+    assert_eq!(kinds_left.first(), Some(&"formed"), "{kinds_left:?}");
+    assert_eq!(kinds_left.last(), Some(&"dissolved"), "{kinds_left:?}");
     assert_eq!(
-        kinds(&left),
-        ["formed", "dissolved"],
-        "the dissolve is written once"
+        kinds_left.iter().filter(|k| **k == "dissolved").count(),
+        1,
+        "the dissolve is written once: {kinds_left:?}"
     );
-    assert_written_once_and_decodable(&engine, &id_a);
+    assert!(
+        kinds_left[1..kinds_left.len() - 1]
+            .iter()
+            .all(|k| *k == "activity_removed"),
+        "{kinds_left:?}"
+    );
+    // With every ride gone there is no stream left to cut a line from, so the
+    // lines are read again once the rides are back.
 
     let back: Vec<&LifecycleActivity> = rides_a
         .iter()
@@ -302,9 +336,15 @@ fn ground_left_and_returned_to_reads_dissolved_then_restored_on_one_id() {
         "the ground did not come back under its id"
     );
     let rows = ledger(&engine, &id_a);
-    assert_eq!(kinds(&rows), ["formed", "dissolved", "restored"]);
+    let restored_at = rows.len() - 1;
+    assert_eq!(kinds(&rows)[restored_at], "restored", "{:?}", kinds(&rows));
+    assert_eq!(
+        kinds(&rows)[..restored_at],
+        kinds_left[..],
+        "the restore adds only its own row"
+    );
     assert!(
-        rows[2].geometry_version.is_some(),
+        rows[restored_at].geometry_version.is_some(),
         "the restore is not versioned"
     );
     assert_written_once_and_decodable(&engine, &id_a);

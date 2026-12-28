@@ -14,7 +14,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -56,7 +56,7 @@ A day after a computer is linked, the phone posts one notification that names it
 
 ## What it can see
 
-A linked browser can read anything in your library that its rights allow, and the phone shows who is reading while it happens. There is no copy on a Veloq server. By default the page keeps a sealed copy on the computer so it still opens when the phone is away, and the account menu has a switch to keep none. The detail of what crosses the link is in [what the link sends](../advanced/what-the-link-sends/).
+A linked browser can read anything in your library that its rights allow, and the phone shows who is reading while it happens. There is no copy on a Veloq server. By default the page keeps a copy in the browser so it still opens when the phone is away, and the account menu has a switch to keep none. The copy is encrypted under a key kept in the same browser storage, so it is as private as that computer's account and disk: anyone who can use that browser can read it. On a shared computer, link for one sitting or turn the copy off. The detail of what crosses the link is in [what the link sends](../advanced/what-the-link-sends/).
 
 ## How long it lasts
 

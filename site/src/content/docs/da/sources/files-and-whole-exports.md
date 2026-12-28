@@ -3,7 +3,7 @@ title: Filer og hele eksporter
 description: Hent aktivitetsfiler, mapper, arkiver og en hel kontoeksport ind i Veloq, og hvad der springes over.
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ Skærmen ligger under Indstillinger, i gruppen **{{label settings.groupKeeps}}**
 
 ## En hel kontoeksport
 
-En eksport fra en kontotjeneste indeholder dine aktiviteter og nogle gange din daglige wellness i én fil. Bed tjenesten om den fra dens side om privatliv eller data. Den kommer som en mail med en zip: gem zip-filen på telefonen, og vælg den så her. Du kan vælge flere zip-filer på én gang. **{{label importCollection.guideTitle}}** på samme skærm fortæller, hvordan du beder om hver slags.
+En eksport fra en kontotjeneste indeholder dine aktiviteter og nogle gange din daglige wellness i én fil. Bed tjenesten om den fra dens side om privatliv eller data. Den kommer som en mail med en zip: gem zip-filen på telefonen, og vælg den så her. Du kan vælge flere zip-filer på én gang. **{{label importCollection.guideTitle}}** på samme skærm har en række for hver tjeneste, **{{label importCollection.guideActivitiesTitle}}** og **{{label importCollection.guideDeviceTitle}}**, der siger, hvor du beder om den.
 
 Før noget bliver gemt, viser skærmen, hvad den har fundet: hvor mange aktiviteter der er nye, hvor mange der matcher en, du allerede har, og kun udfylder det, den mangler, og eventuelle, den ikke kunne læse.
 

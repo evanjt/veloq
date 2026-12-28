@@ -11,9 +11,9 @@ import React, { memo, useMemo, useRef } from 'react';
 import { View, StyleSheet, FlatList } from 'react-native';
 import type { FfiCatalogueEmptyReason, GroupWithPolyline } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
-import { spacing } from '@/theme';
+import { layout, spacing } from '@/theme';
 import { filterSummary } from '@/shared/format/filterSummary';
-import { Divider, EmptyState, ErrorState } from '@/shared/ui';
+import { Divider, EmptyState, ErrorState, useScrollEndInset } from '@/shared/ui';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkeleton';
@@ -113,6 +113,7 @@ export const RoutesList = memo(function RoutesList({
 }: RoutesListProps) {
   const { t } = useTranslation();
   const { scrolled, onScroll } = useListScrolled();
+  const scrollEndInset = useScrollEndInset();
   const listRef = useRef<FlatList<RouteGroup>>(null);
   useScrollToTopOnReselect('/insights', listRef);
 
@@ -245,7 +246,10 @@ export const RoutesList = memo(function RoutesList({
         ItemSeparatorComponent={RowSeparator}
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={renderFooter}
-        contentContainerStyle={groups.length === 0 ? styles.emptyList : styles.list}
+        contentContainerStyle={[
+          groups.length === 0 ? styles.emptyList : styles.list,
+          { paddingBottom: layout.screenPadding + scrollEndInset },
+        ]}
         showsVerticalScrollIndicator={false}
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -280,7 +284,6 @@ const styles = StyleSheet.create({
   },
   list: {
     paddingTop: spacing.md,
-    paddingBottom: spacing.xxl,
   },
   emptyList: {
     flexGrow: 1,

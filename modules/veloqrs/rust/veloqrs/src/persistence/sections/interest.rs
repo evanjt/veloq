@@ -341,9 +341,9 @@ impl RankPlan {
                 Some("the engine is suspended".to_string()),
             )
         })?;
-        let conn = rusqlite::Connection::open_with_flags(
+        let conn = crate::persistence::library_file::open_library(
             path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            crate::persistence::library_file::Access::ReadOnly,
         )?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         self.compute(&conn)

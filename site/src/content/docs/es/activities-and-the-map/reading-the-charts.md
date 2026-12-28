@@ -3,7 +3,7 @@ title: Leer los gráficos
 description: Un carril por flujo, el marcador que sigue tu dedo, la tabla de intervalos y las zonas.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Las fichas activan y desactivan los carriles:
 | Grade | pendiente suavizada |
 | W'bal | balance de W', de intervals.icu |
 | Temp | la temperatura del dispositivo |
+| {{label chartTypes.airTemp}} | temperatura del aire |
+| {{label chartTypes.feels}} | sensación térmica |
+| {{label chartTypes.wind}} | velocidad del viento, con el punto cardinal del viento en el punto al que arrastras |
+| {{label chartTypes.gust}} | velocidad de las rachas de viento |
+
+Los cuatro carriles de clima son el clima que intervals.icu guarda para la actividad, así que una actividad sin clima no tiene esa ficha. Veloq no consulta ningún servicio de clima. El título de cada carril termina con su origen, para que la temperatura del dispositivo y la del clima no se confundan.
 
 Una ficha solo aparece cuando la actividad tiene ese flujo, así que una natación no tiene ficha de Power, y nunca ves velocidad y ritmo a la vez. El ritmo ajustado por pendiente y el balance de W' vienen de intervals.icu, así que una actividad de un archivo, una grabación o un almacén de salud no tiene ninguno de los dos.
 

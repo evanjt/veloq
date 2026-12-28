@@ -8,7 +8,9 @@
  * Android, a caller's own value wins, and `screenListInsets` is the same fact for a `FlatList`.
  * On iOS the scroll view insets itself for the keyboard. On Android it is padded by exactly the
  * part of it the keyboard covers, measured in window coordinates, and by nothing once the keyboard
- * hides. On both, a tap with the keyboard up reaches the control it lands on.
+ * hides. Window coordinates start at the top of the screen, as the keyboard's do, so the status
+ * bar is not added again: counting it twice left a dead band above the keyboard. On both, a tap
+ * with the keyboard up reaches the control it lands on.
  */
 
 import type { KeyboardEvent, StyleProp, ViewStyle } from 'react-native';
@@ -101,9 +103,9 @@ afterEach(() => {
 });
 
 describe('ScreenScrollView and the keyboard', () => {
-  it('pads by the part the keyboard covers on Android, counting the status bar', async () => {
+  it('pads by the part the keyboard covers on Android, from the top of the screen', async () => {
     const ui = loadFor('android');
-    // Measured from under the status bar: the view spans 124 to 624 on screen.
+    // The window starts at the top of the screen, under a 24 point status bar.
     ui.measuredAt(100, 500);
     const padding = await renderForm(ui);
 
@@ -111,7 +113,7 @@ describe('ScreenScrollView and the keyboard', () => {
 
     await ui.emit('keyboardDidShow', keyboardAt(340));
 
-    expect(padding()).toBe(284);
+    expect(padding()).toBe(260);
 
     await ui.emit('keyboardDidHide');
 
@@ -119,12 +121,12 @@ describe('ScreenScrollView and the keyboard', () => {
 
     await ui.emit('keyboardDidShow', keyboardAt(400));
 
-    expect(padding()).toBe(224);
+    expect(padding()).toBe(200);
   });
 
   it('pads nothing on Android for a view that ends at the keyboard or above it', async () => {
     const ui = loadFor('android');
-    ui.measuredAt(0, 316);
+    ui.measuredAt(0, 340);
     const padding = await renderForm(ui);
 
     await ui.emit('keyboardDidShow', keyboardAt(340));

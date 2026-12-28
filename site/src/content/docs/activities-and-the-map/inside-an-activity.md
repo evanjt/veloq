@@ -32,6 +32,8 @@ claims:
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
     proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
+    proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
 Tap a card in the feed and the activity opens.
@@ -93,7 +95,7 @@ A few of them say where they came from:
 
 - **Needs intervals.icu** stands where heart rate recovery, strain or weather would be, for an activity intervals.icu has not served.
 - **New ground** is the share of the map squares you touched that no earlier activity had. See [new ground](../../maps-and-charts/advanced/new-ground/).
-- **{{label activity.stats.conditions}}** gives the temperature from the weather intervals.icu holds for the activity, and the card names intervals.icu. A sensor reading is your device's, and the card names it **{{label activity.stats.deviceSensor}}**.
+- **{{label activity.stats.conditions}}** gives the temperature from the weather intervals.icu holds for the activity, and the card names intervals.icu. Its details list the range of temperature and of feels like, the range of wind, the strongest gust and the direction the wind came from, as {{label activity.stats.temperatureRange}}, {{label activity.stats.feelsLikeRange}}, {{label activity.stats.windRange}}, {{label activity.stats.strongestGust}} and {{label activity.stats.windFrom}}, read from the weather series intervals.icu holds. A row appears only for a series held. A sensor reading is your device's, and the card names it **{{label activity.stats.deviceSensor}}**.
 
 ## Where it is
 

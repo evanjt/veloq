@@ -268,6 +268,14 @@ const ENUM_FIELD_UNITS = new Map([
   ['FfiMapEmptyReason.tracksPending.pending', 'count'],
   ['FfiMapEmptyReason.noGps.activities', 'count'],
   ['FfiSourceRun.paused.resumesAtMs', 'epoch_millisecond'],
+  ['FfiPlaceFit.distance.plannedMeters', 'metre'],
+  ['FfiPlaceFit.distance.placeMeters', 'metre'],
+  ['FfiPlaceFit.time.plannedSeconds', 'second'],
+  ['FfiPlaceFit.time.lastSeconds', 'second'],
+  ['FfiPlaceFit.workDistance.plannedMeters', 'metre'],
+  ['FfiPlaceFit.workDistance.placeMeters', 'metre'],
+  ['FfiPlaceFit.workTime.plannedSeconds', 'second'],
+  ['FfiPlaceFit.workTime.bestSeconds', 'second'],
 ]);
 
 /**
@@ -275,7 +283,7 @@ const ENUM_FIELD_UNITS = new Map([
  * `rename_all_fields`. Every other enum keeps its field names as the engine
  * spells them, so a field with a capital in the bindings stops the run there.
  */
-const CAMEL_FIELD_ENUMS = new Set(['FfiSourceRun']);
+const CAMEL_FIELD_ENUMS = new Set(['FfiSourceRun', 'FfiPlaceFit']);
 
 /**
  * A data-carrying enum as serde writes it with `rename_all = "camelCase"`: a

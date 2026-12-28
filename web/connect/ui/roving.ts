@@ -41,7 +41,11 @@ function settle(container: HTMLElement, remembered: { current: HTMLElement | nul
   const items = itemsOf(container);
   const stop =
     remembered.current && items.includes(remembered.current) ? remembered.current : items[0];
-  for (const item of items) item.tabIndex = item === stop ? 0 : -1;
+  // Written only on a change: the observer watches `tabindex`, and an equal write would wake it again.
+  for (const item of items) {
+    const want = item === stop ? 0 : -1;
+    if (item.tabIndex !== want || !item.hasAttribute('tabindex')) item.tabIndex = want;
+  }
   remembered.current = stop ?? null;
 }
 
@@ -49,9 +53,10 @@ function settle(container: HTMLElement, remembered: { current: HTMLElement | nul
  * Make the container's controls one tab stop with arrow-key movement. The container carries
  * `data-roving` so a nested group keeps its own controls.
  */
-export function useRoving(ref: RefObject<HTMLElement | null>): void {
+export function useRoving(ref: RefObject<HTMLElement | null>, enabled = true): void {
   useEffect(() => {
     const container = ref.current;
+    if (!enabled) return undefined;
     // A renderer without a document hands back a stand-in node with no controls to move among.
     if (!container || typeof container.querySelectorAll !== 'function') return undefined;
     const remembered: { current: HTMLElement | null } = { current: null };
@@ -62,7 +67,7 @@ export function useRoving(ref: RefObject<HTMLElement | null>): void {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['disabled'],
+      attributeFilter: ['disabled', 'tabindex'],
     });
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as HTMLElement;
@@ -89,5 +94,5 @@ export function useRoving(ref: RefObject<HTMLElement | null>): void {
       container.removeEventListener('focusin', onFocusIn);
       container.removeEventListener('keydown', onKeyDown);
     };
-  }, [ref]);
+  }, [ref, enabled]);
 }

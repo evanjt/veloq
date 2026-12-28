@@ -4,12 +4,15 @@
     "app com.apple.developer.healthkit.access=[]": "Health data read access without clinical records, declared by the health plugin",
     "app com.apple.security.application-groups=[\"group.${bundleId}\"]": "data shared with the widget and extensions",
     "app aps-environment=\"production\"": "push delivery",
+    "app com.apple.developer.default-data-protection=\"NSFileProtectionCompleteUntilFirstUserAuthentication\"": "library files stay readable to a push or a recording once the phone was unlocked since boot",
     "app com.apple.developer.icloud-container-identifiers=[\"iCloud.${bundleId}\"]": "iCloud backup container, declared by the cloud storage plugin",
     "app com.apple.developer.icloud-services=[\"CloudDocuments\"]": "iCloud backup through documents, declared by the cloud storage plugin",
     "app com.apple.developer.icloud-container-environment=\"Production\"": "iCloud backup in the production container, declared by the cloud storage plugin",
     "app com.apple.developer.ubiquity-container-identifiers=[\"iCloud.${bundleId}\"]": "iCloud backup file access, declared by the cloud storage plugin",
     "VeloqWidget com.apple.security.application-groups=[\"group.${bundleId}\"]": "widget reads the snapshot the app writes to the shared container",
+    "VeloqWidget com.apple.developer.default-data-protection=\"NSFileProtectionCompleteUntilFirstUserAuthentication\"": "widget reads the shared snapshot while the phone is locked",
     "VeloqPushExtension com.apple.security.application-groups=[\"group.${bundleId}\"]": "push extension reads the shared container",
+    "VeloqPushExtension com.apple.developer.default-data-protection=\"NSFileProtectionCompleteUntilFirstUserAuthentication\"": "push extension reads the shared container while the phone is locked",
     "expo-sharing-extension com.apple.security.application-groups=[\"group.${bundleId}\"]": "share extension hands files to the app through the shared container"
   },
   "backgroundModes": {

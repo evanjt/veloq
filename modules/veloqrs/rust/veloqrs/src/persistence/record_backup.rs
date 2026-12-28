@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, types::ValueRef};
+use rusqlite::{Connection, OptionalExtension, types::ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -16,7 +16,10 @@ use super::tables::{BackupScope, Scoping, record_columns_of, record_rows_of, sco
 use super::{PersistentEngine, codec};
 
 mod file;
+mod writer;
 pub(crate) use file::*;
+pub(crate) use writer::{bounded_device_name, set_writer_device};
+use writer::{writer_device_name, writer_install_id};
 
 pub(crate) const RECORD_VERSION: u32 = 1;
 
@@ -140,56 +143,6 @@ pub(crate) struct RecordPayload {
     /// from an older database file, or written before this field, carries none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) install_id: Option<String>,
-}
-
-/// The name this phone gives itself in the records it writes, as the platform
-/// reports it. Held for the life of the process, since it is the phone's and
-/// not the library's.
-static WRITER_DEVICE_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// The id of this install in the records it writes. Held for the life of the
-/// process, beside the name.
-static WRITER_INSTALL_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// The longest device name a record carries or a check reports, in characters.
-const DEVICE_NAME_LIMIT: usize = 64;
-
-/// A device name as a record carries it: trimmed and bounded, or `None` when
-/// it is blank. A name read from a record came from outside the app, so a
-/// check bounds it the same way.
-pub(crate) fn bounded_device_name(name: &str) -> Option<String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(trimmed.chars().take(DEVICE_NAME_LIMIT).collect())
-}
-
-/// Set the name and install id the records this phone writes carry. A blank
-/// value clears it, so the records carry none.
-pub(crate) fn set_writer_device(name: &str, install_id: &str) {
-    *WRITER_DEVICE_NAME
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = bounded_device_name(name);
-    *WRITER_INSTALL_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = bounded_device_name(install_id);
-}
-
-/// The name the records this phone writes carry, if one was set.
-fn writer_device_name() -> Option<String> {
-    WRITER_DEVICE_NAME
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-}
-
-/// The install id the records this phone writes carry, if one was set.
-fn writer_install_id() -> Option<String> {
-    WRITER_INSTALL_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
 }
 
 /// Where a record backup is going, which decides what it may hold. Either
@@ -890,6 +843,10 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // After the lines, so a pair on a line the restore merged into a held one
     // names the held line. Each is placed under its activity's key at once.
     ("plan_pairs", "1 = 1 ORDER BY decided_at, activity_id"),
+    // After the lines, so a choice on a line the restore merged into a held one
+    // names the held line. A choice whose place is gone still goes, so a later
+    // detection that brings the place back shows it.
+    ("plan_places", "1 = 1 ORDER BY owner, entry"),
     // Activity data: only a backup with activity data carries it, and each is
     // placed under its activity's key at once.
     ("plan_step_logs", "1 = 1 ORDER BY activity_id"),
@@ -1577,9 +1534,7 @@ pub struct FfiBackupValidation {
 /// Opens the file read-only. Test support: the Rust tests that open a backup
 /// copy are its only callers.
 pub fn validate_backup_database(path: String) -> Result<FfiBackupValidation, crate::VeloqError> {
-    use rusqlite::{Connection, OpenFlags};
-
-    let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let conn = super::library_file::open_foreign(&path, super::library_file::Access::ReadOnly)
         .map_err(|e| crate::VeloqError::database(format!("Cannot open backup: {}", e)))?;
 
     let schema_version: String = super::schema_info::get(&conn, "schema_version")
@@ -3129,8 +3084,14 @@ mod tests {
                 [],
             )
             .unwrap();
-        crate::persistence::ride_sources::depart(&engine.db, SourceKind::Intervals, "a", "i100", 50)
-            .unwrap();
+        crate::persistence::ride_sources::depart(
+            &engine.db,
+            SourceKind::Intervals,
+            "a",
+            "i100",
+            50,
+        )
+        .unwrap();
 
         let payload = collect_record_payload(&engine.db).unwrap();
 

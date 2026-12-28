@@ -4,7 +4,9 @@
 // is not offered at zero unless it is on.
 
 import { Group } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+import { useRoving } from './roving';
 
 export function Chip(props: {
   selected: boolean;
@@ -47,9 +49,23 @@ export function Chip(props: {
   );
 }
 
+/** A group on its own is one tab stop moved by the arrows; inside a roving row it joins the row. */
 export function ChipGroup(props: { label: string; children: ReactNode }) {
+  const group = useRef<HTMLDivElement>(null);
+  const [alone, setAlone] = useState(false);
+  useLayoutEffect(() => {
+    setAlone(group.current?.parentElement?.closest('[data-roving]') === null);
+  }, []);
+  useRoving(group, alone);
   return (
-    <Group role="group" aria-label={props.label} data-kit="chips" gap="var(--web-space-xs-plus)">
+    <Group
+      ref={group}
+      role="group"
+      aria-label={props.label}
+      data-kit="chips"
+      data-roving={alone || undefined}
+      gap="var(--web-space-xs-plus)"
+    >
       {props.children}
     </Group>
   );

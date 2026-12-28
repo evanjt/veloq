@@ -302,10 +302,32 @@ describe('SeasonComparison', () => {
       /** The first instant of the periods the device holds only part of. */
       let owedFrom: number[] = [];
 
+      /**
+       * The hours last year's June held up to today, where a test sets them: the
+       * engine's to-date span of last year, which is part of the whole month.
+       */
+      let lastYearToDateHours: number | null = null;
+
       const engine = {
         getFitnessScreenData: fitnessScreenRead({
           months: () => rows,
-          period: (startTs, endTs) => periodFrom(rows, startTs, endTs),
+          period: (startTs, endTs) => {
+            const juneLastYear = Date.UTC(YEAR - 1, 5, 1) / 1000;
+            if (
+              lastYearToDateHours !== null &&
+              startTs === juneLastYear &&
+              endTs < Date.UTC(YEAR - 1, 6, 1) / 1000
+            ) {
+              return {
+                count: 1,
+                totalDuration: lastYearToDateHours * 3600,
+                totalDistance: 1000,
+                totalTss: 10,
+                loadlessCount: 0,
+              };
+            }
+            return periodFrom(rows, startTs, endTs);
+          },
           coverage: (startTs) =>
             owedFrom.includes(startTs) ? RangeCoverage.NotFetched : RangeCoverage.Loaded,
         }),
@@ -328,15 +350,20 @@ describe('SeasonComparison', () => {
         );
       }
 
-      /** Long-press the first month, which opens the tooltip on January. */
-      async function scrubJanuary() {
+      /** Long-press the chart at `x`, which opens the tooltip on the month under it. */
+      async function scrubTo(x: number) {
         const chart = screen.getByTestId('season-chart-surface');
         await act(async () => {
           await fireEvent(chart!, 'layout', {
             nativeEvent: { layout: { width: 360, height: 200 } },
           });
         });
-        await scrub(scrubPan(pans), 10);
+        await scrub(scrubPan(pans), x);
+      }
+
+      /** Long-press the first month, which opens the tooltip on January. */
+      function scrubJanuary() {
+        return scrubTo(10);
       }
 
       beforeEach(() => {
@@ -345,6 +372,7 @@ describe('SeasonComparison', () => {
         jest.setSystemTime(new Date(2026, 5, 17, 12));
         rows = DEFAULT_ROWS;
         owedFrom = [];
+        lastYearToDateHours = null;
         client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
         (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
           engine as unknown as ReturnType<typeof getEngine>
@@ -426,6 +454,33 @@ describe('SeasonComparison', () => {
           await scrubJanuary();
 
           expect(screen.getByText('-50%')).toBeTruthy();
+        });
+
+        it('prints the current month to date on both sides, as the change it states is judged', async () => {
+          // June last year held 40h, 20h of it by today's date; June this year holds 24h so far.
+          setRows([month(YEAR - 1, 6, 40), month(YEAR, 6, 24)]);
+          lastYearToDateHours = 20;
+
+          await renderCard();
+          await scrubTo(165);
+
+          expect(screen.getByTestId('season-tooltip-to-date')).toBeTruthy();
+          expect(screen.getByText('20h')).toBeTruthy();
+          expect(screen.getByText('24h')).toBeTruthy();
+          expect(screen.getByText('+20%')).toBeTruthy();
+          expect(screen.queryByText('40h')).toBeNull();
+        });
+
+        it('prints a past month as its whole months, with no to-date label', async () => {
+          setRows([month(YEAR - 1, 3, 40), month(YEAR, 3, 10)]);
+
+          await renderCard();
+          // March spans x 60 to 90 of 360.
+          await scrubTo(75);
+
+          expect(screen.queryByTestId('season-tooltip-to-date')).toBeNull();
+          expect(screen.getByText('40h')).toBeTruthy();
+          expect(screen.getByText('10h')).toBeTruthy();
         });
       });
 

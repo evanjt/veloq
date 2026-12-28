@@ -236,6 +236,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "Wind",
       "windSpeed": "{{speed}} Wind",
+      "temperatureRange": "Temperaturbereich",
+      "feelsLikeRange": "Gefühlt, Bereich",
+      "windRange": "Windbereich",
+      "strongestGust": "Stärkste Böe",
+      "windFrom": "Wind aus",
+      "compass": {
+        "N": "N",
+        "NE": "NO",
+        "E": "O",
+        "SE": "SO",
+        "S": "S",
+        "SW": "SW",
+        "W": "W",
+        "NW": "NW"
+      },
       "fatigueThatDay": "Ermüdung an dem Tag (ATL)",
       "fitnessThatDay": "Fitness an dem Tag (CTL)",
       "yourForm": "Deine Form",
@@ -879,7 +894,7 @@
     "sectionRecoveryKey": "Wiederherstellungsschlüssel",
     "sectionRestore": "Wiederherstellen",
     "recoveryKeyNotSaved": "Nicht gesichert",
-    "recoveryKeyNoScreenLock": "Dieses Handy hat keine Bildschirmsperre, daher kann jeder, der es in der Hand hält, diesen Schlüssel sehen.",
+    "recoveryKeyNeedsScreenLock": "Richte zuerst eine Bildschirmsperre auf diesem Telefon ein, um den Wiederherstellungsschlüssel zu sehen.",
     "recoveryKeySavedOn": "Gesichert am {{date}}",
     "recoveryKeyChange": "Ändern",
     "recoveryKeyNotShownMessage": "Der Schlüssel wird angezeigt, nachdem dieses Gerät bestätigt hat, dass du es bist.",
@@ -985,6 +1000,7 @@
   },
   "backupDestinations": {
     "device": "dieses Gerät",
+    "deviceTitle": "Dieses Gerät",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Einrichten",
@@ -1040,16 +1056,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "Luft",
+    "airTemperature": "Lufttemperatur",
     "cad": "Kad",
     "elev": "Höhe",
+    "feels": "Gefühlt",
     "gap": "GAP",
     "grade": "Steigung",
+    "gust": "Böen",
     "hr": "HF",
     "pace": "Pace",
     "power": "Leist",
     "speed": "Tempo",
     "temp": "Temp",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "Wind",
+    "windGust": "Windböen",
+    "withSource": "{{name}}, {{source}}"
   },
   "common": {
     "sheetSize": "Größe des Blatts",
@@ -2432,7 +2455,8 @@
       "following": "Folgt {{name}}",
       "pr": "Bestzeit {{time}}",
       "nearby": "In der Nähe",
-      "allRoutes": "Alle Routen"
+      "allRoutes": "Alle Routen",
+      "fitsPlan": "Passt zum Plan"
     },
     "guidance": {
       "remaining": "noch {{distance}}",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "{{count}} ältere Aktivitäten aus diesem Jahr sind nicht heruntergeladen",
     "calendarRange": "{{start}} bis {{end}}",
     "seasonComparison": "Jahresvergleich",
+    "toDate": "bisher",
+    "monthToDate": "{{month}} bisher",
     "sixCalendarMonths": "6 Mon.",
     "swimPaceCurve": "Schwimmtempokurve",
     "thisMonth": "Dieser Monat",
@@ -4472,6 +4498,8 @@
       "runUnderSecond": "Unter einer Sekunde",
       "rebuildKept": "Bibliothek neu aufgebaut, alles behalten",
       "rebuildLost": "Bibliothek neu aufgebaut, nicht lesbar: {{lost}}",
+      "rebuildHideLost": "Die verlorenen Aktivitäten werden angezeigt",
+      "rebuildLostNoDay": "Tag unbekannt",
       "checkSound": "Geprüft {{time}}. Nichts Auffälliges gefunden.",
       "checkIndexRebuilt": "Geprüft {{time}}. Ein Index wurde neu aufgebaut.",
       "checkRulesBroken": "Geprüft {{time}}. Einige Zeilen verletzen die Regeln der Bibliothek.",
@@ -5212,7 +5240,7 @@
     "notifyAskTitle": "Benachrichtigungen erlauben?",
     "notifyAsk": "Ein verknüpftes Gerät kann dieses Telefon bitten, eine Benachrichtigung anzuzeigen, wenn es einen Tag lang nicht aktualisiert werden konnte.",
     "notificationsOff": "Benachrichtigungen sind ausgeschaltet, daher kann ein verknüpftes Gerät dieses Telefon nicht bitten, Veloq zu öffnen.",
-    "copyConfirm": "Dieser Browser behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird.",
+    "copyConfirm": "Dieser Browser behält eine Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird. Wer diesen Browser benutzen kann, kann sie lesen.",
     "onceTitle": "Nur dieses Mal",
     "onceDetail": "Diesen Computer nur für eine Sitzung verbinden. Die Verbindung endet wenige Minuten nach dem Schließen oder nach einigen Stunden, und nichts wird gespeichert.",
     "localNetworkAskTitle": "Im selben WLAN verbinden?",
@@ -5315,7 +5343,7 @@
       "title": "Seite nicht gefunden",
       "body": "Unter {{address}} gibt es keine Seite."
     },
-    "footer": "Deine Daten gehen direkt vom Telefon auf diese Seite. Standardmäßig bleibt eine versiegelte Kopie auf diesem Computer, außer du schaltest das aus.",
+    "footer": "Deine Daten gehen direkt vom Telefon auf diese Seite. Eine Kopie bleibt in diesem Browser, außer du schaltest das aus, und wer diesen Browser benutzen kann, kann sie lesen.",
     "footerNoCopy": "Deine Daten gehen direkt vom Telefon auf diese Seite. Auf diesem Computer bleibt keine Kopie davon.",
     "unlink": "Diesen Browser trennen",
     "unlinkConfirm": {
@@ -6899,7 +6927,7 @@
     },
     "copy": {
       "switch": "Eine Kopie auf diesem Computer behalten",
-      "firstLink": "Diese Seite behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis du die Verknüpfung löst. Schalte dies aus, um keine zu behalten."
+      "firstLink": "Diese Seite behält eine Kopie deiner Bibliothek in diesem Browser, bis du die Verknüpfung löst. Wer diesen Browser benutzen kann, kann sie lesen. Schalte dies aus, um keine zu behalten."
     },
     "sync": {
       "current": "Auf dem neuesten Stand",
@@ -9303,11 +9331,11 @@
     "resultWellnessUnread": "Einige Wohlbefinden-Dateien konnten nicht bis zum Ende gelesen werden, daher können Tage fehlen. Importiere die Datei erneut, um sie zu lesen.",
     "wellnessAgain": "Erneut importieren",
     "guideTitle": "Hol dir deine ganze Historie",
-    "guideIntro": "Ein Kontoexport bringt alle Aktivitäten und alle Wellness-Tage in einer Datei. Öffne eine Art, um zu sehen, wie du sie bekommst.",
-    "guideActivitiesTitle": "Eine Tabelle mit Aktivitäten und Dateien",
-    "guideActivitiesSteps": "Fordere eine Kopie deiner Daten in den Einstellungen oder auf der Datenschutzseite deines Kontos an. Der Export enthält eine Aktivitäten-Tabelle und einen Ordner mit Aktivitätsdateien.",
-    "guideDeviceTitle": "Ein Export aus dem Geräte-Konto",
-    "guideDeviceSteps": "Fordere deinen Datenexport auf der Datenschutz- oder Datenverwaltungsseite deines Kontos an. Er umfasst Aktivitäten und tägliche Wellness-Daten wie Schritte, Schlaf und Ruhepuls.",
+    "guideIntro": "Ein Kontoexport bringt alle Aktivitäten und alle Wellness-Tage in einer Datei. Öffne deinen Dienst, um zu sehen, wie du ihn bekommst.",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "Öffne auf der Strava-Website Einstellungen, dann Mein Konto, dann Dein Konto herunterladen oder löschen, und fordere dein Archiv an. Es enthält eine Aktivitäten-Tabelle und einen Ordner mit Aktivitätsdateien.",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "Öffne auf der Garmin-Website dein Konto, dann Datenverwaltung, dann Daten exportieren, und fordere den Export an. Er umfasst Aktivitäten und tägliche Wellness-Daten wie Schritte, Schlaf und Ruhepuls.",
     "guideZip": "Er kommt als E-Mail mit einer ZIP-Datei. Speichere die ZIP-Datei auf diesem Telefon und wähle sie dann hier aus. Mehrere ZIP-Dateien können gleichzeitig gewählt werden.",
     "refusedByRestore": "Eine Wiederherstellung der Aufzeichnungen läuft. Versuche es erneut, wenn sie endet."
   },
@@ -9511,7 +9539,7 @@
     "needsPosition": "Standortzugriff erlauben, um nach Entfernung zu filtern",
     "faster": "Schneller",
     "slower": "Langsamer",
-    "trendNote": "Die letzten 3 Durchfahrten gegenüber den 3 davor, keine mehr als etwa zwei Jahre älter als die letzte",
+    "trendNote": "Die letzten 3 Durchfahrten gegenüber bis zu 9 davor, nur gezeigt, wenn die Änderung größer ist als die eigene Streuung des Abschnitts, keine vor sechs Durchfahrten, keine mehr als etwa zwei Jahre älter als die letzte",
     "length": "Länge",
     "usualTime": "Übliche Zeit",
     "months": "Monate",
@@ -9744,7 +9772,27 @@
     "changePlanEntry": "Planeintrag ändern",
     "addHelpSent": "In Veloq und seinem Backup gespeichert und an intervals.icu gesendet.",
     "addAnother": "Weiteren hinzufügen",
-    "pickDate": "Datum wählen"
+    "pickDate": "Datum wählen",
+    "placesRow": "Passende Strecken",
+    "placesFor": "Orte für {{name}}",
+    "placesNearYou": "In deiner Nähe",
+    "placesNearStart": "In der Nähe deines üblichen Starts",
+    "placesNowhere": "Noch kein Suchort",
+    "placesNearMe": "In meiner Nähe",
+    "placesAll": "Alle",
+    "placesFlat": "Flach",
+    "placesClimbs": "Anstiege",
+    "placesEmpty": "Hier passt kein gespeicherter Ort",
+    "fitNearest": "Nächste zuerst",
+    "fitDistance": "{{place}} · geplant {{planned}}",
+    "fitTime": "Zuletzt {{place}} · geplant {{planned}}",
+    "fitWorkDistance": "{{place}} · Belastungsteil {{planned}}",
+    "fitWorkTime": "Beste {{place}} · Belastungsteil {{planned}}",
+    "startHere": "Hier starten",
+    "placeChoose": "Wählen",
+    "placeClear": "Auswahl entfernen",
+    "placeChosen": "{{place}} für {{entry}} gewählt",
+    "placeCleared": "Ort von {{entry}} entfernt"
   },
   "plan": {
     "title": "Plan",

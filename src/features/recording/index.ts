@@ -108,7 +108,13 @@ export {
 } from './lib/holdRecordingOnSignOut';
 export { promptInterruptedRecording } from './lib/interruptedRecording';
 export type { NearbyRouteView } from './lib/nearbyRouteView';
-export { defaultEntrySport, entrySportChips, recordingEntryHref } from './lib/recordEntry';
+export {
+  defaultEntrySport,
+  entrySportChips,
+  planEntryHref,
+  plannedEntryRef,
+  recordingEntryHref,
+} from './lib/recordEntry';
 export { locationServicesOffMessage } from './lib/locationServicesCopy';
 export {
   ALL_DATA_FIELDS,

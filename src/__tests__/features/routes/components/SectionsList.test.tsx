@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import * as RN from 'react-native';
-import { Alert, StyleSheet, type ViewStyle } from 'react-native';
+import { Alert, FlatList, StyleSheet, type ViewStyle } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { router } from 'expo-router';
@@ -18,6 +18,7 @@ import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import type { FrequentSection } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { CatalogueListHeader } from '@/features/routes/components/CatalogueListHeader';
+import { TAB_BAR_SAFE_PADDING } from '@/shared/ui/tabBarClearance';
 
 jest.mock('@/shared/app/historyRange', () => ({
   openHistoryRange: jest.fn(),
@@ -562,6 +563,60 @@ describe('SectionsList', () => {
         expect(link).toBe(tree.getByTestId('sections-named-corridors-link'));
         expect(router.push).toHaveBeenCalledWith('/named-corridors');
       });
+    });
+  });
+
+  describe('SectionsList end padding', () => {
+    /**
+     * Scenario: the Sections tab's list ends under the tab bar, which floats over its foot.
+     *
+     * Expected behaviour: on a tab route the content's bottom padding clears the bar, for a page
+     * of sections and for an empty one, so the last link is not part covered.
+     */
+    let segments: jest.SpyInstance;
+
+    beforeAll(async () => {
+      await initialiseI18n('en-AU');
+    });
+
+    beforeEach(async () => {
+      await changeLanguage('en-AU');
+      segments = jest
+        .spyOn(jest.requireMock('expo-router'), 'useSegments')
+        .mockReturnValue(['(tabs)', 'insights']);
+    });
+
+    afterEach(() => {
+      segments.mockRestore();
+    });
+
+    const cases: [string, SectionWithPolyline[]][] = [
+      ['a page of sections', [record('auto_a', 'Alpha', { visitCount: 1 })]],
+      ['an empty page', []],
+    ];
+
+    it.each(cases)('ends the content above the tab bar over %s', (_name, batchSections) => {
+      const tree = render(
+        <SectionsList
+          batchSections={batchSections}
+          totalSectionCount={batchSections.length}
+          sortOption="name"
+          onSortChange={jest.fn()}
+          searchQuery=""
+          onSearchChange={jest.fn()}
+          hiddenFilters={PLAIN_FILTERS}
+          onHiddenFiltersChange={jest.fn()}
+          unacceptedAutoCount={0}
+          acceptedAutoCount={batchSections.length}
+          customSectionCount={0}
+          removedSectionCount={0}
+        />
+      );
+
+      const { paddingBottom } = StyleSheet.flatten(
+        tree.UNSAFE_getByType(FlatList).props.contentContainerStyle
+      );
+      expect(paddingBottom).toBeGreaterThanOrEqual(TAB_BAR_SAFE_PADDING);
     });
   });
 

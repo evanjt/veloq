@@ -3,7 +3,7 @@ title: Rutas y secciones en cinco minutos
 description: Qué son las rutas y las secciones, dónde viven en la app y las dos cosas que conviene hacer primero.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Cada sección guarda un solo trazado real: la línea que siguió una de tus prop
 
 El botón **{{label narrow.climb}}** filtra la lista por desnivel, una medida cada vez. **{{label narrow.climbTotal}}** usa la cifra que muestra cada fila: el desnivel positivo de una sección que sube, el negativo de una que baja, y el mayor de los dos en una que no hace ni lo uno ni lo otro. Va en metros, o en pies con unidades imperiales. **{{label narrow.climbGrade}}** usa la pendiente media de la sección en porcentaje, con signo, así que una bajada tiene pendiente negativa. Una sección sin cifra para la medida elegida queda fuera mientras haya un rango de esa medida activo, y al elegir la otra medida se borra el rango que tenías. Las unidades métricas o imperiales siguen el ajuste de [pantalla, unidades e idioma](../../activities-and-the-map/display-units-and-language/).
 
-Toca **{{label routes.filters}}** para abrir el mismo panel de filtros que usa la lista de rutas. Los botones **Within**, de cinco a cincuenta kilómetros, conservan las secciones que están a la distancia que elijas desde donde estás, y necesitan tu ubicación. **{{label narrow.faster}}** y **{{label narrow.slower}}** conservan las secciones cuyos pasos recientes fueron en esa dirección. Solo se puede activar uno de los dos. La nota de debajo dice: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** y **{{label narrow.kindDescents}}** conservan todas las secciones, solo las que suben o solo las que bajan. **{{label narrow.lastDone}}** conserva las secciones que has hecho en los últimos 7, 30, 90 o 365 días. Desnivel, longitud y última vez se abren de uno en uno.
+Toca **{{label routes.filters}}** para abrir el mismo panel de filtros que usa la lista de rutas. Los botones **Within**, de cinco a cincuenta kilómetros, conservan las secciones que están a la distancia que elijas desde donde estás, y necesitan tu ubicación. **{{label narrow.faster}}** y **{{label narrow.slower}}** conservan las secciones cuyos últimos 3 pasos fueron en esa dirección por encima de la dispersión propia de la sección, cuando tiene seis pasos. Solo se puede activar uno de los dos. La nota de debajo dice: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** y **{{label narrow.kindDescents}}** conservan todas las secciones, solo las que suben o solo las que bajan. **{{label narrow.lastDone}}** conserva las secciones que has hecho en los últimos 7, 30, 90 o 365 días. Desnivel, longitud y última vez se abren de uno en uno.
 
 Con el panel cerrado, cada filtro activo aparece como un chip sobre la lista. Toca la cruz de un chip para quitar solo ese filtro. **{{label narrow.clearAll}}** los quita todos cuando hay dos o más activos.
 

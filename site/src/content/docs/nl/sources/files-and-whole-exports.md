@@ -3,7 +3,7 @@ title: Bestanden en complete exports
 description: Activiteitenbestanden, mappen, archieven en een export van een heel account in Veloq binnenhalen, en wat wordt overgeslagen.
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ Het scherm staat onder Instellingen, in de groep **{{label settings.groupKeeps}}
 
 ## Een export van een heel account
 
-Een export van een accountdienst bevat je activiteiten, en soms je dagelijkse welzijn, in één bestand. Vraag hem aan bij de dienst, op de privacy- of gegevenspagina. Hij komt als e-mail met een zip: sla de zip op de telefoon op en kies hem dan hier. Er kunnen meerdere zips tegelijk worden gekozen. **{{label importCollection.guideTitle}}**, op hetzelfde scherm, zegt hoe je elke soort aanvraagt.
+Een export van een accountdienst bevat je activiteiten, en soms je dagelijkse welzijn, in één bestand. Vraag hem aan bij de dienst, op de privacy- of gegevenspagina. Hij komt als e-mail met een zip: sla de zip op de telefoon op en kies hem dan hier. Er kunnen meerdere zips tegelijk worden gekozen. **{{label importCollection.guideTitle}}**, op hetzelfde scherm, heeft een rij per dienst, **{{label importCollection.guideActivitiesTitle}}** en **{{label importCollection.guideDeviceTitle}}**, die zegt waar je hem aanvraagt.
 
 Voordat er iets wordt opgeslagen toont het scherm wat het vond: hoeveel activiteiten nieuw zijn, hoeveel overeenkomen met een die je al hebt en alleen aanvullen wat eraan ontbreekt, en welke het niet kon lezen.
 

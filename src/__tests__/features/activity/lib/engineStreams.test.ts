@@ -1,10 +1,11 @@
 import {
   readStreams,
   requestStreams,
-  DETAIL_STREAM_TYPES,
+  detailStreamTypes,
   streamTypesKey,
   PREVIEW_STREAM_TYPES,
 } from '@/features/activity/lib/engineStreams';
+import { ENGINE_DETAIL_STREAM_TYPES } from '@/__tests__/__shared__/veloqrsStub';
 import { resolveDetailCoordinates } from '@/features/activity/lib/detailCoordinates';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { getActivityStreams } from '@/shared/demo/activity';
@@ -49,6 +50,7 @@ jest.mock('@/shared/native/engine', () => ({
 }));
 
 const engine = {
+  detailStreamTypes: () => ENGINE_DETAIL_STREAM_TYPES,
   getActivityStreams: jest.fn(),
   syncActivityStreams: jest.fn(),
 };
@@ -102,11 +104,14 @@ function countObjects(roots: unknown[]): number {
 }
 
 function openActivity(samples: number): { objects: number; points: number } {
-  const engine = { getActivityStreams: jest.fn(() => longRide(samples)) };
+  const engine = {
+    detailStreamTypes: () => ENGINE_DETAIL_STREAM_TYPES,
+    getActivityStreams: jest.fn(() => longRide(samples)),
+  };
   (getEngine as jest.Mock).mockReturnValue(engine);
   mockDecoded.length = 0;
 
-  const streams = readStreams('ride-1', DETAIL_STREAM_TYPES);
+  const streams = readStreams('ride-1', detailStreamTypes());
   const coordinates = resolveDetailCoordinates({ streamLatLng: streams?.latlng });
 
   return {
@@ -144,7 +149,7 @@ describe('engineStreams', () => {
       engine.getActivityStreams.mockReturnValue(null);
       setDemoMode(true);
 
-      const streams = readStreams('demo-test-0', DETAIL_STREAM_TYPES);
+      const streams = readStreams('demo-test-0', detailStreamTypes());
 
       expect(streams).not.toBeNull();
       expect(streams?.time?.length).toBeGreaterThan(0);
@@ -155,7 +160,7 @@ describe('engineStreams', () => {
       engine.getActivityStreams.mockReturnValue(null);
       setDemoMode(true);
 
-      const streams = readStreams('demo-test-0', DETAIL_STREAM_TYPES)!;
+      const streams = readStreams('demo-test-0', detailStreamTypes())!;
       const generated = getActivityStreams('demo-test-0')!;
 
       expect(streams.time).toBeInstanceOf(Float64Array);
@@ -171,7 +176,7 @@ describe('engineStreams', () => {
       engine.getActivityStreams.mockReturnValue(streamBuffers({ time: [0, 5, 10] }));
       setDemoMode(true);
 
-      const streams = readStreams('demo-test-0', DETAIL_STREAM_TYPES);
+      const streams = readStreams('demo-test-0', detailStreamTypes());
 
       expect(streams?.time).toEqual(new Float64Array([0, 5, 10]));
     });
@@ -180,19 +185,19 @@ describe('engineStreams', () => {
       engine.getActivityStreams.mockReturnValue(null);
       setDemoMode(false);
 
-      expect(readStreams('some-live-id', DETAIL_STREAM_TYPES)).toBeNull();
+      expect(readStreams('some-live-id', detailStreamTypes())).toBeNull();
     });
 
     it('never asks Rust to fetch streams while in demo mode', () => {
       setDemoMode(true);
-      requestStreams('demo-test-0', DETAIL_STREAM_TYPES);
+      requestStreams('demo-test-0', detailStreamTypes());
       expect(engine.syncActivityStreams).not.toHaveBeenCalled();
 
       setDemoMode(false);
-      requestStreams('live-id', DETAIL_STREAM_TYPES);
+      requestStreams('live-id', detailStreamTypes());
       expect(engine.syncActivityStreams).toHaveBeenCalledWith(
         'live-id',
-        [...DETAIL_STREAM_TYPES].sort().join(',')
+        [...detailStreamTypes()].sort().join(',')
       );
     });
   });
@@ -220,18 +225,18 @@ describe('engineStreams', () => {
     it('reads and requests the shipped selections under the same key', () => {
       engine.getActivityStreams.mockReturnValue(null);
 
-      readStreams('a1', DETAIL_STREAM_TYPES);
-      requestStreams('a1', DETAIL_STREAM_TYPES);
+      readStreams('a1', detailStreamTypes());
+      requestStreams('a1', detailStreamTypes());
 
       const readKey = engine.getActivityStreams.mock.calls[0][1];
       const requestKey = engine.syncActivityStreams.mock.calls[0][1];
       expect(readKey).toBe(requestKey);
-      expect(readKey).toBe(streamTypesKey(DETAIL_STREAM_TYPES));
-      expect(readKey).toBe([...DETAIL_STREAM_TYPES].sort().join(','));
+      expect(readKey).toBe(streamTypesKey(detailStreamTypes()));
+      expect(readKey).toBe([...detailStreamTypes()].sort().join(','));
     });
 
     it('keeps the preview selection distinct from the detail selection', () => {
-      expect(streamTypesKey(PREVIEW_STREAM_TYPES)).not.toBe(streamTypesKey(DETAIL_STREAM_TYPES));
+      expect(streamTypesKey(PREVIEW_STREAM_TYPES)).not.toBe(streamTypesKey(detailStreamTypes()));
     });
   });
 });

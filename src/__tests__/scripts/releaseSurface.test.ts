@@ -278,6 +278,11 @@ describe('iOS release surface', () => {
     const appGroups = {
       'com.apple.security.application-groups': [`group.${BUNDLE}`],
     };
+    // What the app groups plugin writes beside the group.
+    const protection = {
+      'com.apple.developer.default-data-protection':
+        'NSFileProtectionCompleteUntilFirstUserAuthentication',
+    };
     const surface = () =>
       ios.iosSurfaceOf({
         bundleId: BUNDLE,
@@ -286,7 +291,7 @@ describe('iOS release surface', () => {
           CFBundleURLTypes: [{ CFBundleURLSchemes: ['veloq', BUNDLE] }],
         },
         entitlements: {
-          app: { ...cloud, ...appGroups },
+          app: { ...cloud, ...appGroups, ...protection },
           VeloqWidget: tracked('widget/ios/VeloqWidget/VeloqWidget.entitlements'),
           VeloqPushExtension: tracked(
             'push/ios/VeloqPushExtension/VeloqPushExtension.entitlements'
@@ -299,7 +304,16 @@ describe('iOS release surface', () => {
       const found = surface();
       const problems: string[] = ios.iosSurfaceProblems(found, record);
       expect(problems.filter((p) => /^added (entitlement|URL scheme)/.test(p))).toEqual([]);
-      expect(found.entitlements.filter((l: string) => /^(Veloq|expo)/.test(l))).toHaveLength(3);
+      const unlocked =
+        'com.apple.developer.default-data-protection="NSFileProtectionCompleteUntilFirstUserAuthentication"';
+      const group = 'com.apple.security.application-groups=["group.${bundleId}"]';
+      expect(found.entitlements.filter((l: string) => /^(Veloq|expo)/.test(l))).toEqual([
+        `VeloqPushExtension ${unlocked}`,
+        `VeloqPushExtension ${group}`,
+        `VeloqWidget ${unlocked}`,
+        `VeloqWidget ${group}`,
+        `expo-sharing-extension ${group}`,
+      ]);
     });
   });
 

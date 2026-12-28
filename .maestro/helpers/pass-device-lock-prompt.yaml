@@ -9,13 +9,18 @@ appId: ${APP_ID}
       id: "recovery-key-screen"
     timeout: 8000
     optional: true
-- runFlow:
-    when:
+# The PIN pad can need a second back after the prompt's first screen, so back is pressed until the
+# screen shows, at most three times.
+- repeat:
+    while:
       platform: Android
       notVisible:
         id: "recovery-key-screen"
+    times: 3
     commands:
       - back
+      - waitForAnimationToEnd:
+          timeout: 2000
 - extendedWaitUntil:
     visible:
       id: "recovery-key-screen"

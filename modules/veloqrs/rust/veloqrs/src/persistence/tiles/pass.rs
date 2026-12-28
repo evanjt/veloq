@@ -203,7 +203,11 @@ impl Drop for TilePassGuard {
             && crate::persistence::engine_install() == self.install
             && let Some(_write) = crate::persistence::suspension::begin_write()
         {
-            let released = Connection::open(&self.db_path).and_then(|db| {
+            let released = crate::persistence::library_file::open_library(
+                &self.db_path,
+                crate::persistence::library_file::Access::Create,
+            )
+            .and_then(|db| {
                 db.busy_timeout(Duration::from_secs(5))?;
                 crate::persistence::attempts::release_job_in(&db, &tile_pass_key(), release, at)
             });

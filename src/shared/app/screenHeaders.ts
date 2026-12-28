@@ -55,6 +55,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/rename': null,
   'sheets/plan-day': null,
   'sheets/plan-activity': null,
+  'sheets/plan-places': null,
   'sheets/plan-for-activity': null,
   'sheets/plan-line': null,
   'sheets/plan-week': null,
@@ -277,6 +278,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/rename': 'form',
   'sheets/plan-day': 'choose',
   'sheets/plan-activity': 'choose',
+  'sheets/plan-places': 'choose',
   'sheets/plan-for-activity': 'choose',
   'sheets/plan-line': 'choose',
   'sheets/plan-week': 'choose',
@@ -357,6 +359,7 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/activity-labels',
   'sheets/plan-day',
   'sheets/plan-activity',
+  'sheets/plan-places',
   'sheets/plan-for-activity',
   'sheets/plan-line',
   'sheets/plan-week',
@@ -704,18 +707,31 @@ export function sheetHasDetents(name: string): boolean {
  * the home indicator, and only a resizable one, which reaches the screen's bottom edge, is
  * padded. `wraps` is false for a route in `SCROLL_ROOT_SHEETS` on iOS, where the frame draws no
  * view of its own and its scroll view takes the fill and the padding.
+ *
+ * `padsKeyboard` is true for an Android sheet with stops, which rises to its highest stop and
+ * stays behind the keyboard, so its frame pads by the part covered. An Android sheet sized to its
+ * content is lifted above the keyboard natively, and the lift is capped by its content height, so
+ * padding it would cut the lift short. iOS lifts every sheet itself.
  */
 export function sheetFrame(
   name: string,
   os: string,
   bottomInset: number
-): { handle: boolean; paddingBottom: number; wraps: boolean } {
+): { handle: boolean; paddingBottom: number; wraps: boolean; padsKeyboard: boolean } {
   const resizable = sheetHasDetents(name);
-  if (os === 'android') return { handle: resizable, paddingBottom: bottomInset, wraps: true };
+  if (os === 'android') {
+    return {
+      handle: resizable,
+      paddingBottom: bottomInset,
+      wraps: true,
+      padsKeyboard: Array.isArray(sheetDetents(name)),
+    };
+  }
   return {
     handle: false,
     paddingBottom: resizable ? bottomInset : 0,
     wraps: !SCROLL_ROOT_SHEETS.has(name),
+    padsKeyboard: false,
   };
 }
 

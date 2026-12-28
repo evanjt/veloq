@@ -177,6 +177,7 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("plan_workouts", Scoping::Whole(Metadata)),
     ("plan_templates", Scoping::Whole(Metadata)),
     ("plan_pairs", Scoping::Whole(Metadata)),
+    ("plan_places", Scoping::Whole(Metadata)),
     ("plan_step_logs", Scoping::Whole(Activity)),
     ("plan_stand_ins", Scoping::Whole(Metadata)),
     ("plan_links", Scoping::Whole(Metadata)),

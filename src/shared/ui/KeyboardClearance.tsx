@@ -14,7 +14,6 @@ import {
   type ViewStyle,
   type ViewInstance,
 } from 'react-native';
-import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 
 /** Whether the keyboard has to be cleared by padding, read once. */
 export const padsForKeyboard = Platform.OS === 'android';
@@ -31,9 +30,8 @@ function keyboardOverlap(viewTop: number, viewHeight: number, keyboardTop: numbe
  * On Android, pads its children by the part of it the keyboard covers, and is a plain wrapper on
  * iOS, where a scroll view insets itself and a sheet rises above the keyboard. The overlap is
  * measured in window coordinates rather than from the parent's layout, so it holds under a
- * native header and anywhere down the tree.
- * Android measures a view from the visible frame, which starts under the status bar, while the
- * keyboard's top is reported from the top of the screen, so the top inset is added back.
+ * native header and anywhere down the tree. The edge-to-edge window starts at the top of the
+ * screen, where the keyboard's top is reported from too, so the status bar is not added.
  */
 export function KeyboardClearance({ children }: { children: ReactNode }) {
   return padsForKeyboard ? <KeyboardPadding>{children}</KeyboardPadding> : <>{children}</>;
@@ -93,7 +91,6 @@ export function KeyboardLift({
 function KeyboardPadding({ children }: { children: ReactNode }) {
   const ref = useRef<ViewInstance>(null);
   const keyboard = useRef<KeyboardEvent | null>(null);
-  const { top } = useWindowInsets();
   const [bottom, setBottom] = useState(0);
 
   const measure = useCallback(() => {
@@ -104,9 +101,9 @@ function KeyboardPadding({ children }: { children: ReactNode }) {
     }
     ref.current?.measureInWindow((_x, y, _width, height) => {
       if (keyboard.current !== event) return;
-      setBottom(keyboardOverlap(y + top, height, event.endCoordinates.screenY));
+      setBottom(keyboardOverlap(y, height, event.endCoordinates.screenY));
     });
-  }, [top]);
+  }, []);
 
   useEffect(() => {
     let settle: ReturnType<typeof setTimeout> | undefined;

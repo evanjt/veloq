@@ -3,7 +3,7 @@ title: Achtergrondtaken
 description: Wat het scherm met achtergrondtaken opsomt, wat de pagina van een taak toont en wat het detail van een run zegt over hoe hij eindigde.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -191,6 +191,8 @@ Een run die is vastgelegd voordat Veloq het einde van elke run bijhield zegt "{{
 ## Wat de bibliotheekcontrole vond
 
 De pagina van de bibliotheekcontrole opent met een zin over de laatste controle: wanneer hij liep en of hij niets verkeerds vond, een index herbouwde, rijen vond die de regels van de bibliotheek breken, schade vond, of niet kon draaien en het opnieuw probeert. De indexen die hij herbouwde en de regels die SQLite meldde staan achter **Technical details**.
+
+Een herbouw van de bibliotheek die enkele activiteiten niet kon behouden, heeft een rij op die pagina. Tik erop om te zien wat verloren ging, elk per dag, sport en bron.
 
 ## Het volledige logboek
 

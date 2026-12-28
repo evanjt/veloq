@@ -1275,11 +1275,9 @@ pub(crate) fn seal_objects(
 /// or writes the whole of it, a pack run and a pack restore alike. The engine's connection stays free,
 /// and the other writers are waited out the way the engine waits for them.
 pub(crate) fn open_run_connection(db_path: &str) -> Result<Connection, String> {
-    let conn = Connection::open_with_flags(
+    let conn = crate::persistence::library_file::open_library(
         db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        crate::persistence::library_file::Access::ReadWrite,
     )
     .map_err(|e| format!("Failed to open the library for the pack run: {e}"))?;
     conn.busy_timeout(std::time::Duration::from_secs(5))

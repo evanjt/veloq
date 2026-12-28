@@ -3,7 +3,7 @@ title: Hintergrundaufgaben
 description: Was der Bildschirm für Hintergrundaufgaben auflistet, was die Seite einer Aufgabe zeigt und was die Details eines Laufs über sein Ende sagen.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ Ein Lauf, der aufgezeichnet wurde, bevor Veloq das Ende jedes Laufs festhielt, s
 ## Was die Bibliotheksprüfung gefunden hat
 
 Die Seite der Bibliotheksprüfung beginnt mit einem Satz zur letzten Prüfung: wann sie lief und ob sie nichts Falsches fand, einen Index neu aufgebaut hat, Zeilen fand, die gegen die Regeln der Bibliothek verstoßen, Schäden fand oder nicht laufen konnte und es erneut versucht. Die neu aufgebauten Indizes und die Zeilen, die SQLite gemeldet hat, stehen hinter **Technische Details**.
+
+Eine Bibliotheksneuerstellung, die einige Aktivitäten nicht behalten konnte, hat auf dieser Seite eine Zeile. Tippe darauf, um aufzulisten, was verloren ging, jeweils nach Tag, Sportart und Quelle.
 
 ## Das vollständige Protokoll
 

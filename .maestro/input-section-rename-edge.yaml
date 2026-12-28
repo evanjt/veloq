@@ -39,6 +39,9 @@ tags:
       - extendedWaitUntil:
           visible: "Rename section"
           timeout: 5000
+      # Typing blind passes with the field under the keyboard, so Cancel must be on screen.
+      - assertVisible:
+          id: "rename-cancel"
       - eraseText:
           charactersToErase: 200
       - inputText: "A Very Long Section Name That Exceeds Normal Length Expectations And Should Be Handled Gracefully By The App"

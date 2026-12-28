@@ -24,6 +24,12 @@ const round = (x: number, per: number) => Math.round(x * per) / per;
 /** The days a first sync window spans, ending on the reference day. */
 const FIRST_WINDOW_DAYS = 90;
 
+/**
+ * A wall time read as UTC, the zone the stored fixture was written in. The demo dates its
+ * activities in local wall time, so reading them in the run's own zone would move every start.
+ */
+const wallAsUtc = (local: string) => Date.parse(`${local}Z`);
+
 /** Build the demo library as it stands at `now` and stage its first sync. */
 export function stagedDemoArrivals(now: string): StagedArrival[] {
   let staged: StagedArrival[] = [];
@@ -39,7 +45,9 @@ export function stagedDemoArrivals(now: string): StagedArrival[] {
         require('@/shared/activity/streamWindow') as typeof import('@/shared/activity/streamWindow');
       const routeOf = (id: string) =>
         (demo.getActivity(id) as { _routeId?: string | null } | undefined)?._routeId ?? null;
-      const from = new Date(Date.now() - FIRST_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+      const from = new Date(wallAsUtc(now) - FIRST_WINDOW_DAYS * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
       const candidates = demo.fixtures.activities
         .filter((a) => a.start_date_local >= from && a.type !== 'WeightTraining')
         .filter((a) => (demo.getActivityMap(a.id, false)?.latlngs?.length ?? 0) >= 4)
@@ -49,7 +57,8 @@ export function stagedDemoArrivals(now: string): StagedArrival[] {
               activityId: a.id,
               sportType: a.type ?? 'Ride',
               startDate: activityStartEpoch(a.start_date_local),
-            }) as unknown as ActivitySportMapping
+              startLocal: a.start_date_local,
+            }) as unknown as ActivitySportMapping & { startLocal: string }
         );
       const split = splitDemoArrivals(candidates, routeOf, getRouteCoordinates);
       const late = new Set(split.late.map((c) => c.activityId));
@@ -59,11 +68,10 @@ export function stagedDemoArrivals(now: string): StagedArrival[] {
         const isLate = late.has(c.activityId);
         const coords = isLate ? split.reshape(c.activityId, latlngs) : latlngs;
         const kept = coords === latlngs;
-        const startMs = Number(c.startDate);
         return {
           id: c.activityId,
           sport: c.sportType,
-          start: Math.round(startMs > 1e12 ? startMs / 1000 : startMs),
+          start: Math.round(wallAsUtc(c.startLocal) / 1000),
           late: isLate,
           coords: coords.map(([lat, lng]) => [round(lat, 1e7), round(lng, 1e7)]),
           heights: coords.map((_, i) => {

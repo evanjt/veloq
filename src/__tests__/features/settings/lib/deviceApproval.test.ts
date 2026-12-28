@@ -26,9 +26,9 @@ describe('requestDeviceApproval', () => {
     expect(await requestDeviceApproval('decryptedExport', local)).toBeNull();
   });
 
-  it('gives an approval without a prompt on a phone with no lock set', async () => {
-    const local = lock(LocalAuthentication.SecurityLevel.NONE, false);
-    expect(await requestDeviceApproval('widenScope', local)).not.toBeNull();
+  it('gives none, without a prompt, on a phone with no lock set', async () => {
+    const local = lock(LocalAuthentication.SecurityLevel.NONE, true);
+    expect(await requestDeviceApproval('widenScope', local)).toBeNull();
     expect(local.authenticateAsync).not.toHaveBeenCalled();
   });
 

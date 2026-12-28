@@ -68,7 +68,10 @@ fn build(path: &std::path::Path) -> rusqlite::Result<()> {
     let seq = BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = path.with_extension(format!("tmp{}-{seq}", std::process::id()));
     let built = (|| {
-        let mut conn = Connection::open(&temp)?;
+        let mut conn = super::super::library_file::open_library(
+            &temp,
+            super::super::library_file::Access::Create,
+        )?;
         PersistentEngine::init_schema(&mut conn)?;
         conn.pragma_update(None, "journal_mode", "DELETE")
     })();
@@ -128,7 +131,10 @@ pub(in crate::persistence) fn load_from(path: &std::path::Path, dst: &mut Connec
         }
     }
     let mut copy = || -> rusqlite::Result<()> {
-        let src = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let src = super::super::library_file::open_library(
+            path,
+            super::super::library_file::Access::ReadOnly,
+        )?;
         let backup = Backup::new(&src, dst)?;
         backup.run_to_completion(1000, std::time::Duration::ZERO, None)
     };

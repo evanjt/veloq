@@ -7,7 +7,6 @@
 
 use crate::FrequentSection;
 use crate::observer::Announcement;
-use rusqlite::{Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -819,9 +818,9 @@ impl PersistentEngine {
             let sender = tx;
             let started = Instant::now();
 
-            let conn = match Connection::open_with_flags(
+            let conn = match crate::persistence::library_file::open_library(
                 &db_path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                crate::persistence::library_file::Access::ReadOnly,
             ) {
                 Ok(c) => {
                     let _ = c.busy_timeout(std::time::Duration::from_secs(5));

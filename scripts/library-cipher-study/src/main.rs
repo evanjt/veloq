@@ -1,13 +1,14 @@
 //! Compares a plain SQLite library with an encrypted one at the SQLite level:
 //! open, reads, a sync-sized write, a backup, the conversion and what a reader
-//! without the key sees. Build once with `--features plain` and once with
-//! `--features cipher`; `run.sh` drives both and prints one table.
+//! without the key sees. Build once with `--features plain` and once for each
+//! crypto provider (`openssl`, `awslc`, `rustcrypto`); `run.sh` drives them all,
+//! checks that each provider opens the others' files, and prints one table.
 //!
 //! The library is synthetic: its row counts and blob sizes follow an activity
 //! library, its bytes do not. Timings are medians over fresh connections with a
 //! warm OS page cache, so they measure the cipher and not the disk.
 
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{params, Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -40,7 +41,19 @@ impl Rng {
 }
 
 fn keyed() -> bool {
-    cfg!(feature = "cipher") && std::env::var("STUDY_PLAIN_FILE").is_err()
+    cfg!(feature = "keyed") && std::env::var("STUDY_PLAIN_FILE").is_err()
+}
+
+fn label() -> &'static str {
+    if cfg!(feature = "openssl") {
+        "openssl"
+    } else if cfg!(feature = "awslc") {
+        "awslc"
+    } else if cfg!(feature = "rustcrypto") {
+        "rustcrypto"
+    } else {
+        "plain"
+    }
 }
 
 fn apply_key(conn: &Connection, key: &str) -> rusqlite::Result<()> {
@@ -157,7 +170,7 @@ fn file_len(path: &Path) -> u64 {
 }
 
 fn bench(path: &Path, n: usize) {
-    let label = if keyed() { "cipher" } else { "plain" };
+    let label = label();
     let size = file_len(path);
 
     let open_ms = timed(201, || {
@@ -249,20 +262,10 @@ fn bench(path: &Path, n: usize) {
     );
     drop(conn);
 
-    // The online backup, which a record backup and a pre-upgrade copy both use.
-    let copy = path.with_extension("copy");
     let backup_ms = timed(5, || {
-        let _ = std::fs::remove_file(&copy);
-        let src = open(path);
-        let mut dst = Connection::open(&copy).unwrap();
-        if keyed() {
-            apply_key(&dst, KEY).unwrap();
-        }
-        let b = rusqlite::backup::Backup::new(&src, &mut dst).unwrap();
-        b.run_to_completion(1024, std::time::Duration::ZERO, None)
-            .unwrap();
+        backup_once(path);
     });
-    let _ = std::fs::remove_file(&copy);
+    let _ = std::fs::remove_file(path.with_extension("copy"));
 
     println!(
         "ROW {label} n={n} size_mb={:.1} open_ms={open_ms:.3} feed_ms={feed_ms:.3} \
@@ -272,7 +275,32 @@ fn bench(path: &Path, n: usize) {
     );
 }
 
-#[cfg(feature = "cipher")]
+/// The online backup, which a record backup and a pre-upgrade copy both use.
+/// Returns the copy, which the caller removes outside its timing.
+fn backup_once(path: &Path) -> PathBuf {
+    let copy = path.with_extension("copy");
+    let _ = std::fs::remove_file(&copy);
+    let src = open(path);
+    let mut dst = Connection::open(&copy).unwrap();
+    if keyed() {
+        apply_key(&dst, KEY).unwrap();
+    }
+    let b = rusqlite::backup::Backup::new(&src, &mut dst).unwrap();
+    b.run_to_completion(1024, std::time::Duration::ZERO, None)
+        .unwrap();
+    copy
+}
+
+/// Whole-file copies only, one line each, for run.sh to interleave providers.
+fn copies(path: &Path, runs: usize) {
+    for _ in 0..runs {
+        let t = Instant::now();
+        let copy = backup_once(path);
+        println!("COPY {} ms={:.1}", label(), t.elapsed().as_secs_f64() * 1e3);
+        let _ = std::fs::remove_file(copy);
+    }
+}
+
 fn count_rows(conn: &Connection) -> (i64, i64, i64, i64) {
     let one = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
     (
@@ -283,7 +311,7 @@ fn count_rows(conn: &Connection) -> (i64, i64, i64, i64) {
     )
 }
 
-#[cfg(feature = "cipher")]
+#[cfg(feature = "keyed")]
 fn content_sum(conn: &Connection) -> i64 {
     // Each blob reaches the sum through its length and its first and last
     // bytes; `quick_check` covers page integrity.
@@ -300,7 +328,7 @@ fn content_sum(conn: &Connection) -> i64 {
 }
 
 /// Plain library in, encrypted library out, through the cipher's own export.
-#[cfg(feature = "cipher")]
+#[cfg(feature = "keyed")]
 fn convert(plain: &Path, out: &Path) {
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", out.display()));
@@ -329,12 +357,147 @@ fn convert(plain: &Path, out: &Path) {
         .unwrap();
     println!(
         "CONVERT plain_mb={:.1} sealed_mb={:.1} export_ms={export_ms:.0} total_ms={:.0} \
-         rows_equal={} quick_check={check}",
+         rows_equal={} quick_check={check} provider={}",
         file_len(plain) as f64 / 1e6,
         file_len(out) as f64 / 1e6,
         t.elapsed().as_secs_f64() * 1e3,
-        before == after
+        before == after,
+        label()
     );
+}
+
+/// FNV-1a over every value of every row, read in key order, so two libraries
+/// hash alike only when every row is equal.
+fn digest(path: &Path) {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    if keyed() {
+        apply_key(&conn, KEY).unwrap();
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for sql in [
+        "SELECT * FROM activities ORDER BY id",
+        "SELECT * FROM tracks ORDER BY activity_id",
+        "SELECT * FROM streams ORDER BY activity_id",
+        "SELECT * FROM tiles ORDER BY z, x, y",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let columns = stmt.column_count();
+        let mut rows = stmt.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            for i in 0..columns {
+                use rusqlite::types::ValueRef;
+                match row.get_ref(i).unwrap() {
+                    ValueRef::Null => feed(b"n"),
+                    ValueRef::Integer(v) => {
+                        feed(b"i");
+                        feed(&v.to_le_bytes());
+                    }
+                    ValueRef::Real(v) => {
+                        feed(b"r");
+                        feed(&v.to_le_bytes());
+                    }
+                    ValueRef::Text(v) | ValueRef::Blob(v) => {
+                        feed(b"b");
+                        feed(&(v.len() as u64).to_le_bytes());
+                        feed(v);
+                    }
+                }
+            }
+        }
+    }
+    let (a, t, s, z) = count_rows(&conn);
+    let check: String = conn
+        .query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .unwrap();
+    println!("DIGEST rows={a},{t},{s},{z} hash={hash:016x} quick_check={check}");
+}
+
+/// The provider's own page cipher and page HMAC, timed outside SQLite, so a gap
+/// in the whole-file copy can be put down to one primitive or the other. Sizes
+/// are the cipher's defaults: a 4,096-byte page with 80 bytes reserved.
+#[cfg(feature = "keyed")]
+fn prims(pages: usize) {
+    use library_cipher_study::provider_abi::sqlcipher_get_provider;
+    // A keyed open registers the provider.
+    let conn = Connection::open_in_memory().unwrap();
+    apply_key(&conn, KEY).unwrap();
+    conn.execute_batch("CREATE TABLE t(a)").unwrap();
+    let p = unsafe { &*sqlcipher_get_provider() };
+    let ctx = std::ptr::null_mut();
+    let key = [7u8; 32];
+    let iv = [9u8; 16];
+    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+    let page = rng.blob(4096);
+    let mut out = vec![0u8; 4096];
+    let mut tag = [0u8; 64];
+    let pgno = 7u32.to_le_bytes();
+    let mb = (pages * 4096) as f64 / 1e6;
+    let report = |what: &str, f: &mut dyn FnMut()| {
+        let ms = timed(5, || {
+            for _ in 0..pages {
+                f();
+            }
+        });
+        println!(
+            "PRIM {} {what} ns_per_page={:.0} mb_per_s={:.0}",
+            label(),
+            ms * 1e6 / pages as f64,
+            mb / (ms / 1e3)
+        );
+    };
+    report("encrypt", &mut || unsafe {
+        assert_eq!(
+            (p.cipher)(
+                ctx,
+                1,
+                key.as_ptr(),
+                32,
+                iv.as_ptr(),
+                page.as_ptr(),
+                4016,
+                out.as_mut_ptr()
+            ),
+            0
+        );
+    });
+    let sealed = out.clone();
+    report("decrypt", &mut || unsafe {
+        assert_eq!(
+            (p.cipher)(
+                ctx,
+                0,
+                key.as_ptr(),
+                32,
+                iv.as_ptr(),
+                sealed.as_ptr(),
+                4016,
+                out.as_mut_ptr()
+            ),
+            0
+        );
+    });
+    report("hmac_sha512", &mut || unsafe {
+        assert_eq!(
+            (p.hmac)(
+                ctx,
+                2,
+                key.as_ptr(),
+                32,
+                page.as_ptr(),
+                4032,
+                pgno.as_ptr(),
+                4,
+                tag.as_mut_ptr()
+            ),
+            0
+        );
+    });
 }
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
@@ -346,7 +509,8 @@ fn inspect(path: &Path) {
     // Leave rows in the WAL so the sidecar is inspected with live content.
     {
         let conn = open(path);
-        conn.execute_batch("PRAGMA wal_autocheckpoint = 0;").unwrap();
+        conn.execute_batch("PRAGMA wal_autocheckpoint = 0;")
+            .unwrap();
         conn.execute(
             "UPDATE activities SET name = ?1 WHERE id = 'act-1'",
             params![format!("{NAME_MARK} Two")],
@@ -372,11 +536,13 @@ fn inspect(path: &Path) {
     let attempt = |what: &str, key: Option<&str>| {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
         if let Some(key) = key {
-            if cfg!(feature = "cipher") {
+            if cfg!(feature = "keyed") {
                 apply_key(&conn, key).unwrap();
             }
         }
-        let got = conn.query_row("SELECT count(*) FROM activities", [], |r| r.get::<_, i64>(0));
+        let got = conn.query_row("SELECT count(*) FROM activities", [], |r| {
+            r.get::<_, i64>(0)
+        });
         match got {
             Ok(n) => println!("OPEN {what}: ok rows={n}"),
             Err(rusqlite::Error::SqliteFailure(e, msg)) => println!(
@@ -392,16 +558,26 @@ fn inspect(path: &Path) {
 }
 
 fn main() {
+    std::hint::black_box(library_cipher_study::provider_anchor());
     let args: Vec<String> = std::env::args().collect();
     let path = PathBuf::from(args.get(2).expect("path"));
     match args[1].as_str() {
         "facts" => {
             let conn = Connection::open_in_memory().unwrap();
+            // The provider pragmas answer only on a keyed connection.
+            if keyed() {
+                conn.execute_batch(&format!("PRAGMA key = \"{KEY}\";"))
+                    .unwrap();
+            }
             let v: String = conn
                 .query_row("SELECT sqlite_version()", [], |r| r.get(0))
                 .unwrap();
             println!("FACTS sqlite={v}");
-            for pragma in ["cipher_version", "cipher_provider", "cipher_provider_version"] {
+            for pragma in [
+                "cipher_version",
+                "cipher_provider",
+                "cipher_provider_version",
+            ] {
                 let got: Option<String> = conn
                     .query_row(&format!("PRAGMA {pragma}"), [], |r| r.get(0))
                     .ok();
@@ -411,7 +587,11 @@ fn main() {
         "gen" => generate(&path, args[3].parse().unwrap()),
         "bench" => bench(&path, args[3].parse().unwrap()),
         "inspect" => inspect(&path),
-        #[cfg(feature = "cipher")]
+        "digest" => digest(&path),
+        "copy" => copies(&path, args[3].parse().unwrap()),
+        #[cfg(feature = "keyed")]
+        "prims" => prims(args[2].parse().unwrap()),
+        #[cfg(feature = "keyed")]
         "convert" => convert(&path, Path::new(&args[3])),
         other => panic!("unknown command {other}"),
     }

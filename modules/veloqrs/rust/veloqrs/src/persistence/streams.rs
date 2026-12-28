@@ -21,6 +21,50 @@ use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::types::StreamDto;
 use crate::persistence::ride_sources::refillable_sql;
 
+/// The weather series, as an SQL list. The library ask named them only after
+/// 0.4.1 shipped, so a library stocked before then holds none of them.
+macro_rules! weather_series_sql {
+    () => {
+        "'wind_speed','wind_gust','wind_deg','weather_temp','feels_like'"
+    };
+}
+
+/// The weather series, which the library ask named only after 0.4.1 shipped.
+pub(crate) const WEATHER_SERIES: [&str; 5] = [
+    "wind_speed",
+    "wind_gust",
+    "wind_deg",
+    "weather_temp",
+    "feels_like",
+];
+
+/// Whether `a.id` is owed the weather ask: its track is stored, its body says
+/// upstream holds weather, it holds series in the track's index and no weather
+/// series, and no answer to the weather ask has come back since its version
+/// last changed. A `time` row marks rows in the server's own index, which a
+/// write in the track's index would replace, so such an activity is not owed.
+macro_rules! weather_owed_sql {
+    () => {
+        concat!(
+            "(g.activity_id IS NOT NULL
+              AND COALESCE(b.weather_asked, 0) = 0
+              AND NOT EXISTS (
+                     SELECT 1 FROM activity_streams s
+                      WHERE s.activity_id = a.id
+                        AND s.kind IN ('time',",
+            weather_series_sql!(),
+            "))
+              AND EXISTS (
+                     SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id)
+              AND EXISTS (
+                     SELECT 1 FROM activity_bodies ab
+                      WHERE ab.activity_id = a.id
+                        AND json_valid(ab.raw)
+                        AND json_extract(ab.raw, '$.has_weather') = 1))"
+        )
+    };
+}
+
 pub(crate) mod pooled {
     use super::*;
 
@@ -125,11 +169,13 @@ pub(crate) mod pooled {
     /// those series times its samples: the clock's sample count, else the
     /// track's, else its moving seconds. One with no body, no list, or a list
     /// naming nothing requested is counted as moving seconds for the flat rate,
-    /// so it is never priced at nothing.
+    /// so it is never priced at nothing. An activity owed only the weather
+    /// ask is counted as the weather series its body lists.
     pub(crate) fn backfill_estimate(
         conn: &Connection,
         attempt_limit: u32,
     ) -> SqlResult<BackfillEstimate> {
+        let weather = weather_series_sql!();
         let (count, series_samples, unlisted_seconds): (i64, i64, i64) = conn.query_row(
             &format!(
                 "SELECT COUNT(*),
@@ -142,7 +188,10 @@ pub(crate) mod pooled {
                                              '$.stream_types') st
                              WHERE ab.activity_id = a.id
                                AND st.type = 'text'
-                               AND instr(',' || ?2 || ',', ',' || st.value || ',') > 0)
+                               AND instr(',' || ?2 || ',', ',' || st.value || ',') > 0
+                               AND (st.value IN ({weather})
+                                    OR NOT EXISTS (SELECT 1 FROM activity_streams s
+                                                    WHERE s.activity_id = a.id)))
                              AS listed,
                            COALESCE((SELECT t.point_count FROM time_streams t
                                       WHERE t.activity_id = a.id),
@@ -196,7 +245,8 @@ pub(crate) fn source_refills(conn: &Connection, activity_id: &str) -> SqlResult<
 /// An activity is a candidate when its track is stored, or when it has none and
 /// the census says upstream holds a series for it. An activity upstream holds
 /// a track for that this device has not stored yet belongs to the track fetch,
-/// which widens for it.
+/// which widens for it. An activity that holds series is a candidate only for
+/// the weather ask (`weather_owed_sql`).
 ///
 /// Whether a row is upstream is `origin::intervals_upstream` over the id
 /// held in `ride_sources`, so a key minted here that no id names waits. Demo rows are out: they carry no upstream copy and demo mode
@@ -205,15 +255,18 @@ pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
     "FROM activities a
                LEFT JOIN gps_tracks g ON g.activity_id = a.id
                LEFT JOIN activity_stream_backfill b ON b.activity_id = a.id
-              WHERE (g.activity_id IS NOT NULL
-                     OR EXISTS (
-                        SELECT 1 FROM activity_census c
-                         WHERE (c.intervals_id = a.id OR ",
+              WHERE (((g.activity_id IS NOT NULL
+                       OR EXISTS (
+                          SELECT 1 FROM activity_census c
+                           WHERE (c.intervals_id = a.id OR ",
     crate::persistence::ride_sources::intervals_names_sql!("a.id", "c.intervals_id"),
     ")
-                           AND c.has_series = 1 AND c.has_latlng = 0))
-                AND NOT EXISTS (
-                        SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id)
+                             AND c.has_series = 1 AND c.has_latlng = 0))
+                      AND NOT EXISTS (
+                          SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id))
+                     OR ",
+    weather_owed_sql!(),
+    ")
                 AND a.id NOT LIKE 'demo-%'
                 AND ",
     refillable_sql!(),
@@ -261,10 +314,14 @@ pub(super) fn reopen_changed_streams_on(conn: &Connection) -> SqlResult<u64> {
     Ok(reopened as u64)
 }
 
-/// The queue read, in the order the athlete watches it fill.
+/// The queue read, in the order the athlete watches it fill. An activity that
+/// holds series is in the queue only for the weather ask, so holding any is
+/// what marks the weather ask.
 pub(crate) fn stream_gap_queue_sql() -> String {
     format!(
-        "SELECT a.id, g.point_count {STREAM_GAP_FROM_WHERE}
+        "SELECT a.id, g.point_count,
+                EXISTS (SELECT 1 FROM activity_streams s WHERE s.activity_id = a.id)
+         {STREAM_GAP_FROM_WHERE}
               ORDER BY a.start_date IS NULL, a.start_date DESC, a.id"
     )
 }
@@ -281,13 +338,17 @@ pub(crate) fn stream_gap_count_sql() -> String {
 /// only arrives as a fetched body.
 pub const FROM_THE_TRACK: [&str; 4] = ["latlng", "altitude", "fixed_altitude", "time"];
 
-/// Whether the fetches that stock an activity with a track ask upstream for
-/// `kind`. The wide sync and the stream pass both ask for the whole
+/// Whether every fetch that stocked an activity with a track asked upstream
+/// for `kind`. The wide sync and the stream pass both ask for the whole
 /// [`DEFAULT_STREAM_TYPES`] set and store every non-empty series in the
 /// answer, so for an activity they stocked, a series in that set with no row
 /// is one upstream does not hold. A series outside it was never asked about.
+///
+/// The weather series are left out: a library stocked before the set named
+/// them holds none, so a missing weather row may be one the stream pass's
+/// weather ask has not reached yet.
 pub(crate) fn stocking_asks_for(kind: &str) -> bool {
-    DEFAULT_STREAM_TYPES.split(',').any(|asked| asked == kind)
+    !WEATHER_SERIES.contains(&kind) && DEFAULT_STREAM_TYPES.split(',').any(|asked| asked == kind)
 }
 
 /// The index one activity's stored series are addressed by.
@@ -347,6 +408,10 @@ pub struct StreamGap {
     /// an activity with no track, whose series stay in the server's own
     /// sample index.
     pub point_count: Option<usize>,
+    /// The activity holds its series and is owed only the weather series,
+    /// which the ask that stocked it did not name. Always with a
+    /// `point_count`.
+    pub weather_only: bool,
 }
 
 /// The device's wall clock now, stamped as UTC: the space an activity's
@@ -550,6 +615,7 @@ impl PersistentEngine {
             Ok(StreamGap {
                 activity_id: row.get(0)?,
                 point_count: row.get::<_, Option<i64>>(1)?.map(|n| n.max(0) as usize),
+                weather_only: row.get(2)?,
             })
         })?;
         rows.collect()
@@ -622,6 +688,28 @@ impl PersistentEngine {
                     updated_at = excluded.updated_at"
             ),
             params![activity_id, reason, unreachable],
+        )?;
+        Ok(())
+    }
+
+    /// Record that upstream answered the weather ask for an activity stocked
+    /// before the library ask named the weather series, whether or not it sent
+    /// any, so the pass does not ask again until the activity's version
+    /// changes. Not an attempt: an answer settles the ask.
+    pub fn record_weather_asked(&self, activity_id: &str) -> SqlResult<()> {
+        self.db.execute(
+            &format!(
+                "INSERT INTO activity_stream_backfill
+                    (activity_id, attempts, updated_at, settled_version, weather_asked)
+                 VALUES (?1, 0, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}), 1)
+                 ON CONFLICT(activity_id) DO UPDATE SET
+                    weather_asked = 1,
+                    failure = NULL,
+                    unreachable = 0,
+                    settled_version = excluded.settled_version,
+                    updated_at = excluded.updated_at"
+            ),
+            params![activity_id],
         )?;
         Ok(())
     }
@@ -1092,6 +1180,139 @@ mod tests {
         // The rollback ran, so the connection is not left inside a
         // transaction and the next writer can begin its own.
         assert!(engine.db.is_autocommit());
+    }
+
+    /// Seeds an activity with a stored track, the series kinds named, and a
+    /// body that says whether upstream holds weather.
+    fn seed_stocked(engine: &PersistentEngine, id: &str, kinds: &[&str], has_weather: bool) {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                 VALUES (?1, 'Ride', 0, 0, 0, 0, 1740000000)",
+                params![id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO gps_tracks (activity_id, track_data, point_count, elevation_state)
+                 VALUES (?1, X'00', 3, ?2)",
+                params![id, i64::from(crate::persistence::ELEVATION_STATE_UNKNOWN)],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, ?2)",
+                params![id, format!("{{\"has_weather\":{has_weather}}}")],
+            )
+            .unwrap();
+        let rows: Vec<StreamDto> = kinds
+            .iter()
+            .map(|k| series(k, &[Some(1.0), Some(2.0), Some(3.0)]))
+            .collect();
+        engine.store_activity_streams(id, &rows).unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+                 SELECT ?1, 'time', X'00', 3 WHERE ?2",
+                params![id, kinds.contains(&"time")],
+            )
+            .unwrap();
+    }
+
+    fn weather_owed(engine: &PersistentEngine) -> Vec<String> {
+        let mut ids: Vec<String> = engine
+            .activities_missing_streams(3)
+            .unwrap()
+            .into_iter()
+            .inspect(|gap| {
+                assert!(
+                    gap.weather_only,
+                    "{} owed more than weather",
+                    gap.activity_id
+                )
+            })
+            .map(|gap| gap.activity_id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Scenario: a library stocked before the library ask named the weather
+    /// series holds heart rate for rides whose bodies say upstream has weather.
+    ///
+    /// Expected behaviour: only a stocked track whose body says weather, that
+    /// holds no weather row and no server-indexed `time` row, is queued, and
+    /// only for the weather ask.
+    #[test]
+    fn a_stocked_activity_is_owed_weather_only_when_upstream_holds_it_and_it_holds_none() {
+        // (body says weather, stored kinds, owed)
+        let table: [(bool, &[&str], bool); 5] = [
+            (true, &["heartrate"], true),
+            (false, &["heartrate"], false),
+            (true, &["heartrate", "weather_temp"], false),
+            (true, &["heartrate", "feels_like"], false),
+            (true, &["heartrate", "time"], false),
+        ];
+        for (at, (has_weather, kinds, owed)) in table.into_iter().enumerate() {
+            let (_dir, engine) = engine();
+            seed_stocked(&engine, "i1", kinds, has_weather);
+            connect_intervals_holding_synced_rows(&engine.db);
+
+            let expected = if owed { vec!["i1".to_string()] } else { vec![] };
+            assert_eq!(weather_owed(&engine), expected, "row {at}: {kinds:?}");
+            assert_eq!(
+                engine.stream_backfill_remaining(3).unwrap(),
+                expected.len(),
+                "row {at}: the count and the queue agree"
+            );
+        }
+    }
+
+    /// Scenario: upstream answered the weather ask, with or without weather,
+    /// and later the activity's version in the census moves on.
+    ///
+    /// Expected behaviour: the answered activity is not queued again until its
+    /// version changes, then it is asked once more.
+    #[test]
+    fn an_answered_weather_ask_is_not_repeated_until_the_version_changes() {
+        let (_dir, engine) = engine();
+        seed_stocked(&engine, "i1", &["heartrate"], true);
+        connect_intervals_holding_synced_rows(&engine.db);
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local, icu_sync_date)
+                 VALUES ('a1', 'i1', '2026-09-01T08:00:00', 'v1')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(weather_owed(&engine), vec!["i1".to_string()]);
+
+        engine.record_weather_asked("i1").unwrap();
+        assert!(weather_owed(&engine).is_empty(), "asked, so not owed");
+        let attempts: i64 = engine
+            .db
+            .query_row(
+                "SELECT attempts FROM activity_stream_backfill WHERE activity_id = 'i1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(attempts, 0, "an answer is not an attempt");
+
+        reopen_changed_streams_on(&engine.db).unwrap();
+        assert!(weather_owed(&engine).is_empty(), "same version stays asked");
+
+        engine
+            .db
+            .execute("UPDATE activity_census SET icu_sync_date = 'v2'", [])
+            .unwrap();
+        reopen_changed_streams_on(&engine.db).unwrap();
+        assert_eq!(weather_owed(&engine), vec!["i1".to_string()]);
     }
 }
 

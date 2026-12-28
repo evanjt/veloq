@@ -7,6 +7,8 @@ import type {
   PlanFillSheetInput,
   PlanMoveSheetInput,
   PlanLineSheetInput,
+  PlanPlacesAnswer,
+  PlanPlacesSheetInput,
   PlanStepsSheetInput,
 } from '@/features/fitness/lib/weekPlanSheet';
 import type { FfiPairCandidate, FfiWeekPlanCommand } from 'veloqrs';
@@ -113,6 +115,8 @@ export {
   type SeriesScope,
   type ActivityAction,
   type PlanActivitySheetInput,
+  type PlanPlacesAnswer,
+  type PlanPlacesSheetInput,
   type PlanDayAnswer,
   type PlanDaySheetInput,
 } from './lib/weekPlanSheet';
@@ -173,6 +177,7 @@ declare module '@/shared/app/sheetRequest' {
     'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
     'sheets/plan-day': { input: PlanDaySheetInput; result: PlanDayAnswer };
     'sheets/plan-activity': { input: PlanActivitySheetInput; result: FfiPairCandidate };
+    'sheets/plan-places': { input: PlanPlacesSheetInput; result: PlanPlacesAnswer };
     'sheets/plan-for-activity': { input: PlanForActivitySheetInput; result: PlanForActivityChoice };
     'sheets/plan-line': { input: PlanLineSheetInput; result: FfiWeekPlanCommand[] };
     'sheets/plan-fill': { input: PlanFillSheetInput; result: FfiWeekPlanCommand };

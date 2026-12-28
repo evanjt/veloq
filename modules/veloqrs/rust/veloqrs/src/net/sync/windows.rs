@@ -50,8 +50,10 @@ pub(crate) async fn ready_newest_activities(
 ) -> Result<(), NetError> {
     let _download_slot = crate::net::tracks::queue::claim_interactive_download();
     let owed = crate::persistence::with_persistent_engine_blocking_for(install, |engine| {
-        engine
-            .newest_activities_owing_bodies(FIRST_USE_ACTIVITIES as usize, DETAIL_STREAM_TYPES_KEY)
+        engine.newest_activities_owing_bodies(
+            FIRST_USE_ACTIVITIES as usize,
+            detail_stream_types_key(),
+        )
     })
     .await
     .ok_or(NetError::EngineClosed)?
@@ -189,7 +191,7 @@ pub(crate) async fn ready_activity(
     if gap.streams && !absent("streams") {
         kinds.push("streams");
         let fetched = source
-            .streams_body(upstream, DETAIL_STREAM_TYPES_KEY, dispatch)
+            .streams_body(upstream, detail_stream_types_key(), dispatch)
             .await;
         outcomes.push(match fetched {
             Ok(body) => {
@@ -200,7 +202,7 @@ pub(crate) async fn ready_activity(
                     Ok(()) => {
                         let id = id.clone();
                         store_body_or_fail(install, "streams", id.clone(), move |engine| {
-                            engine.set_stream_body(&id, DETAIL_STREAM_TYPES_KEY, &body)
+                            engine.set_stream_body(&id, detail_stream_types_key(), &body)
                         })
                         .await
                     }
@@ -217,7 +219,7 @@ pub(crate) async fn ready_activity(
         let held = {
             let id = id.clone();
             crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
-                engine.get_stream_body(&id, DETAIL_STREAM_TYPES_KEY)
+                engine.get_stream_body(&id, detail_stream_types_key())
             })
             .await
         };
@@ -342,7 +344,7 @@ pub(crate) async fn ready_owed_activity(
 ) -> Result<bool, NetError> {
     let owed = |id: String| async move {
         crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
-            engine.activity_owing_bodies(&id, DETAIL_STREAM_TYPES_KEY)
+            engine.activity_owing_bodies(&id, detail_stream_types_key())
         })
         .await
         .ok_or(NetError::EngineClosed)?

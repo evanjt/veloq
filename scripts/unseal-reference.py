@@ -23,18 +23,19 @@ stored, so a reader never re-serialises the header.
 
 Header (every field required, no other field allowed; byte fields are standard
 base64 with padding):
-    kind     "record" | "pack" | "manifest" | "wellness" | "activity"
+    kind     "record" | "pack" | "manifest" | "wellness" | "activity" |
+             "library-key"
     kdf      {alg: "argon2id", version: 19, m_kib, t, p, salt (16 bytes)}
     cipher   "aes-256-gcm"
     key_id   8 bytes, names the data key and groups the archives of one library
     wraps    list of {by: "secret" | "recovery" | "platform", nonce (12 bytes),
-             wrapped (48 bytes)}; a role appears at most once. A record has at
-             least one wrap. A pack, a manifest, a wellness object and an
-             activity object have none.
+             wrapped (48 bytes)}; a role appears at most once. A record and a
+             library key have at least one wrap. A pack, a manifest, a
+             wellness object and an activity object have none.
     payload  {nonce (12 bytes), encoding}, the encoding being "record-zip" for
              a record or an activity object, "pack-zip" for a pack,
-             "manifest-json" for a manifest and "wellness-json" for a wellness
-             object
+             "manifest-json" for a manifest, "wellness-json" for a wellness
+             object and "library-key" for a library key
 
 Cost bounds a reader accepts before deriving anything: p 1 to 4, t 1 to 16,
 m_kib from 8*p to 262144. Argon2 version 19 is 0x13.
@@ -124,6 +125,14 @@ described further here. The object is named
 `veloq-activity-<key_id as lowercase base32>.sealed`, and the manifest's
 `activity` field lists it.
 
+Library key
+-----------
+The payload is 48 bytes, the library file's 32-byte key and then its 16-byte
+salt, followed by the library's id as UTF-8. The wraps are the backup key's, so
+the recovery key or the platform key opens it. A reader gives the key to the
+library whose id follows it and to no other. The object is kept beside the
+library on the phone, inside the file `routes.db.keys`, and is never uploaded.
+
 Rules for later versions: a reader dispatches on the version and on every
 header field and never on a default; a later version is added beside this one
 and never changes what version 1 means.
@@ -164,6 +173,7 @@ ENCODINGS = {
     "manifest": "manifest-json",
     "wellness": "wellness-json",
     "activity": "record-zip",
+    "library-key": "library-key",
 }
 HEADER_FIELDS = {"kind", "kdf", "cipher", "key_id", "wraps", "payload"}
 KDF_FIELDS = {"alg", "version", "m_kib", "t", "p", "salt"}
@@ -225,8 +235,10 @@ def parse(data):
         )
     if len({by for by, _, _ in wraps}) != len(wraps):
         raise SealError("a role is wrapped twice")
-    if (kind == "record") == (not wraps):
-        raise SealError("a record carries wraps and a pack, manifest, wellness or activity object carries none")
+    if (kind in ("record", "library-key")) == (not wraps):
+        raise SealError(
+            "a record and a library key carry wraps and a pack, manifest, wellness or activity object carries none"
+        )
     return {
         "kind": kind,
         "kdf": kdf,

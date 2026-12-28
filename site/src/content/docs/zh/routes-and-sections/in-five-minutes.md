@@ -3,7 +3,7 @@ title: 五分钟了解路线和路段
 description: 路线和路段是什么，它们在应用的哪里，以及最值得先做的两件事。
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ claims:
 
 **{{label narrow.climb}}** 按钮按爬升来筛选列表，每次只用一种度量。**{{label narrow.climbTotal}}** 用每一行所印的数值：上坡路段的爬升，下坡路段的下降，两者都不是的则取其中较大的。单位是米，使用英制单位时是英尺。**{{label narrow.climbGrade}}** 用路段的平均坡度，以百分比表示并带正负号，所以下坡的坡度是负的。你选的度量没有数值的路段，在设置了该范围时会被排除，选另一种度量会清除你已设置的范围。公制还是英制，由[显示、单位和语言](../../activities-and-the-map/display-units-and-language/)里的设置决定。
 
-点 **{{label routes.filters}}** 打开与路线列表相同的筛选面板。**范围**按钮从五公里到五十公里，保留离你当前位置在所选距离以内的路段，需要你的位置。**{{label narrow.faster}}** 和 **{{label narrow.slower}}** 保留近期几次经过朝那个方向变化的路段。两者只能设置一个。它们下面的说明写着：{{label narrow.trendNote}}。**{{label narrow.kindAll}}**、**{{label narrow.kindClimbs}}** 和 **{{label narrow.kindDescents}}** 分别保留所有路段、只保留上坡的，或者只保留下坡的。**{{label narrow.lastDone}}** 保留你在最近 7、30、90 或 365 天内骑过的路段。爬升、长度和最近一次一次只能展开一个。
+点 **{{label routes.filters}}** 打开与路线列表相同的筛选面板。**范围**按钮从五公里到五十公里，保留离你当前位置在所选距离以内的路段，需要你的位置。**{{label narrow.faster}}** 和 **{{label narrow.slower}}** 保留最近 3 次经过朝那个方向变化、且变化大于该路段自身波动的路段，前提是它已有 6 次经过。两者只能设置一个。它们下面的说明写着：{{label narrow.trendNote}}。**{{label narrow.kindAll}}**、**{{label narrow.kindClimbs}}** 和 **{{label narrow.kindDescents}}** 分别保留所有路段、只保留上坡的，或者只保留下坡的。**{{label narrow.lastDone}}** 保留你在最近 7、30、90 或 365 天内骑过的路段。爬升、长度和最近一次一次只能展开一个。
 
 面板收起时，每个已设置的筛选条件会在列表上方显示为一个标签。点标签上的叉，只会移除这一个条件。设置了两个或更多时，**{{label narrow.clearAll}}** 可以全部移除。
 

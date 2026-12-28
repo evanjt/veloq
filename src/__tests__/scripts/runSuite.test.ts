@@ -127,6 +127,8 @@ function run(
           // A restart revives the device, which is what makes a second one useful.
           MAESTRO_RESTART_CMD: `echo restarted >> ${dir}/restarts.log; touch ${dir}/alive`,
           MAESTRO_HEALTH_CMD: `test -f ${dir}/alive`,
+          // The serial is invented, so no PIN goes to whatever adb finds under it.
+          MAESTRO_NO_PIN: '1',
           ...(device ? { MAESTRO_DEVICE: device } : {}),
         },
       }
@@ -469,7 +471,12 @@ describe('suiteDeviceDeath', () => {
         pathSuiteDeviceDeath.resolve(__dirname, '../../../.maestro'),
         pathSuiteDeviceDeath.join(dir, '.maestro')
       );
-      const base: NodeJS.ProcessEnv = { ...process.env, MAESTRO_BIN: bin, ...env };
+      const base: NodeJS.ProcessEnv = {
+        ...process.env,
+        MAESTRO_BIN: bin,
+        MAESTRO_NO_PIN: '1',
+        ...env,
+      };
       delete base.VELOQ_DEVICE_LOCK_HELD;
       if (!env.CI) delete base.CI;
       execFileSync(
@@ -502,6 +509,77 @@ describe('suiteDeviceDeath', () => {
       expect(calls[0]).toContain('held=1');
       expect(calls[0]).toContain('--device emulator-5554');
     });
+
+    /**
+     * Scenario: another session's Maestro run holds the host, and this suite is
+     * started by hand. Maestro forwards one fixed host port, so a second run on
+     * the host fails to launch the app.
+     *
+     * Expected behaviour: the suite queues on the host's Maestro lock and starts
+     * Maestro once it is released.
+     */
+    it('waits for the host Maestro lock before it starts Maestro', async () => {
+      const dir = fsSuiteDeviceDeath.mkdtempSync(
+        pathSuiteDeviceDeath.join(os.tmpdir(), 'run-suite-host-')
+      );
+      const bin = pathSuiteDeviceDeath.join(dir, 'maestro');
+      fsSuiteDeviceDeath.writeFileSync(
+        bin,
+        `#!/usr/bin/env bash\necho "$*" >> "${dir}/calls.log"\nexit 0\n`,
+        {
+          mode: 0o755,
+        }
+      );
+      fsSuiteDeviceDeath.symlinkSync(
+        pathSuiteDeviceDeath.resolve(__dirname, '../../../.maestro'),
+        pathSuiteDeviceDeath.join(dir, '.maestro')
+      );
+      const hostLock = pathSuiteDeviceDeath.join(dir, 'maestro.lock');
+      const holder = spawn('flock', [hostLock, 'sleep', '30'], { stdio: 'ignore', detached: true });
+      const deadline = Date.now() + 10000;
+      // The holder owns the lock once it has created the file.
+      while (!fsSuiteDeviceDeath.existsSync(hostLock)) {
+        if (Date.now() > deadline) throw new Error('the lock holder never started');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        MAESTRO_BIN: bin,
+        MAESTRO_NO_PIN: '1',
+        ANDROID_SERIAL: 'emulator-5554',
+        VELOQ_DEVICE_LOCK: pathSuiteDeviceDeath.join(dir, 'device.lock'),
+        VELOQ_MAESTRO_LOCK: hostLock,
+      };
+      delete env.CI;
+      delete env.VELOQ_DEVICE_LOCK_HELD;
+      delete env.VELOQ_MAESTRO_LOCK_HELD;
+      const child = spawn(
+        'bash',
+        [
+          SCRIPT,
+          pathSuiteDeviceDeath.join(dir, 'out.xml'),
+          pathSuiteDeviceDeath.join(dir, 'debug'),
+        ],
+        { cwd: dir, stdio: 'ignore', env }
+      );
+      const exited = new Promise<number | null>((resolve) => child.on('exit', (c) => resolve(c)));
+
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const startedWhileHeld = fsSuiteDeviceDeath.existsSync(
+        pathSuiteDeviceDeath.join(dir, 'calls.log')
+      );
+
+      // The lock is held by flock's child, so the whole group goes.
+      process.kill(-holder.pid!, 'SIGKILL');
+      const code = await exited;
+
+      expect(startedWhileHeld).toBe(false);
+      expect(code).toBe(0);
+      expect(
+        fsSuiteDeviceDeath.readFileSync(pathSuiteDeviceDeath.join(dir, 'calls.log'), 'utf8')
+      ).toContain('test');
+    }, 30000);
   });
 
   /**

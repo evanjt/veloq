@@ -1,8 +1,8 @@
 /**
  * A folder the athlete picks on their own storage: an iOS Files folder, which
  * may sit in a cloud drive, or an Android storage-access folder. On Android,
- * until one is picked, the shared `Documents/Veloq`, written through the media
- * store.
+ * once the athlete turns the device copy on and until a folder is picked, the
+ * shared `Documents/Veloq`, written through the media store.
  *
  * Each run adds one record file and deletes only a plain zip an older build
  * left, once a sealed copy is verified: the folder is the athlete's, so what

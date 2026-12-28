@@ -6,7 +6,7 @@
 //! alone would have written.
 
 use super::*;
-use crate::net::sync::{DETAIL_STREAM_TYPES_KEY, ready_newest_activities};
+use crate::net::sync::{detail_stream_types_key, ready_newest_activities};
 use crate::test_globals::serial_global_state;
 use httpmock::prelude::*;
 use serde_json::{Value, json};
@@ -327,7 +327,7 @@ fn stored_detail(id: &str) -> Option<String> {
 
 fn stored_streams(id: &str) -> Option<String> {
     crate::persistence::with_persistent_engine(|engine| {
-        engine.get_stream_body(id, DETAIL_STREAM_TYPES_KEY)
+        engine.get_stream_body(id, detail_stream_types_key())
     })
     .expect("the engine")
     .expect("the read")

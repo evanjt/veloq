@@ -105,21 +105,8 @@ esac
 # The host lock, taken only once every refusal above has had its say, so a run
 # that would be refused does not queue first. The holder writes itself into the
 # lock file, which a waiter reads to say whom it waits for.
-if [ -z "${VELOQ_MAESTRO_LOCK_HELD:-}" ] && command -v flock >/dev/null 2>&1; then
-  if ! flock -n "$VELOQ_MAESTRO_LOCK_PATH" true 2>/dev/null; then
-    echo "with-maestro: another Maestro run holds this host, waiting for it to end:" >&2
-    echo "with-maestro:   $(cat "$VELOQ_MAESTRO_LOCK_PATH" 2>/dev/null || echo unknown)" >&2
-    echo "with-maestro: Maestro forwards one fixed host port to its driver, so two runs" >&2
-    echo "with-maestro: on one host break each other even on different devices." >&2
-  fi
-  VELOQ_MAESTRO_LOCK_HELD=1
-  export VELOQ_MAESTRO_LOCK_HELD
-  exec flock "$VELOQ_MAESTRO_LOCK_PATH" "$0" "$@"
-fi
-if [ -n "${VELOQ_MAESTRO_LOCK_HELD:-}" ] && [ -w "$VELOQ_MAESTRO_LOCK_PATH" ]; then
-  printf 'pid=%s serial=%s dir=%s since=%s\n' "$$" "${expected:-none}" "$PWD" \
-    "$(date '+%Y-%m-%dT%H:%M:%S')" >"$VELOQ_MAESTRO_LOCK_PATH"
-fi
+veloq_exec_under_maestro_lock with-maestro "$0" "$@"
+veloq_record_maestro_holder
 
 # Every flow names its app as ${APP_ID}, so the run passes one unless the
 # caller already did: the development build by default, which is the app a

@@ -3,7 +3,7 @@ title: Der Plan-Bildschirm
 description: Eine Woche deines Plans neben dem, was du getan hast, wie du ihn öffnest und wie du der Woche etwas hinzufügst oder eine andere kopierst.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Ist der Tag eines Eintrags vorbei und wurde keine Aktivität zugeordnet, zeigt s
 Öffnest du einen Tag, bekommt jeder Eintrag eine kleine Tabelle, **{{label weekPlan.planned}}** links und **{{label weekPlan.done}}** rechts, ohne Unterschied, Prozentwert oder Farbe dazwischen. Die Zeilen sind **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** und **{{label metrics.trainingLoad}}**, bei einer Krafteinheit danach eine Zeile pro Übung, mit den geplanten Sätzen neben den protokollierten. Eine Zahl, die keine Quelle geliefert hat, ist ein Strich, nie eine Schätzung. Bei einem Eintrag ohne Plan entfällt die Spalte „geplant“.
 
 **{{label plan.otherActivities}}** zählt, was du getan hast und kein Eintrag beansprucht hat. Tippe darauf, um sie zu öffnen.
+
+Eine offene Einheit dieser Woche hat neben **{{label weekPlan.start}}** den Eintrag **{{label weekPlan.placesRow}}**. Er öffnet deine eigenen Routen und Abschnitte, die höchstens 25 km entfernt <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs --> starten, die am besten passenden für diese Einheit zuerst, höchstens zehn. Jede Zeile ist eine Zeile: Name, Länge, wie weit entfernt und warum sie passt, mit dem geplanten Wert neben dem des Orts. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** und **{{label weekPlan.placesClimbs}}** beschränken die Liste auf Abschnitte dieser Art. Das Öffnen des Blatts fragt nie nach deinem Standort. Es nutzt eine Position, die das Telefon schon hat, sonst sucht es dort, wo du meist startest, und sagt, welche. **{{label weekPlan.placesNearMe}}** erscheint, wenn keine Position genutzt wurde, und nur dieses Tippen darf fragen. **{{label weekPlan.startHere}}** in einer Routenzeile öffnet Aufzeichnen für diese Einheit mit der schon verfolgten Route, und die Routenliste von Aufzeichnen öffnet dann mit **{{label recording.routeOverlay.fitsPlan}}**. Eine Abschnittszeile hat keine solche Schaltfläche, denn einem Abschnitt folgt man auf dem Telefon nicht.
+
+Hast du am Dienstag entschieden, wo Samstags Bergintervalle laufen? **{{label weekPlan.placeChoose}}** in einer Zeile behält diese Route oder diesen Abschnitt bei der Einheit, und das Tagesblatt zeigt dann ihren Namen dort, wo **{{label weekPlan.placesRow}}** stand. **{{label weekPlan.start}}** bei einer Einheit mit gewählter Route öffnet Aufzeichnen mit der schon verfolgten Route. Die gewählte Zeile heißt **{{label weekPlan.placeClear}}** und nimmt die Wahl zurück. Beide Änderungen haben ein Rückgängig. Die Wahl gehört zu deinem Plan, kommt also in jedes Backup und mit jeder Wiederherstellung zurück. Ein Abschnitt, der später aufgegeben wird, oder eine Route, die neu gruppiert wird, wird einfach nicht mehr gezeigt und taucht wieder auf, wenn die Erkennung ihn zurückbringt.
 
 ## Rennen
 

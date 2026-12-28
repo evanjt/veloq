@@ -3,15 +3,45 @@ name = "library-cipher-study"
 version = "0.0.0"
 edition = "2021"
 publish = false
+build = "build.rs"
 
 [features]
-# Plain is the bundled SQLite the engine ships. Cipher swaps in the encrypting
-# build with a statically linked crypto library, the shape an Android build needs.
+# Plain is the bundled SQLite the engine ships. Each other feature swaps in the
+# encrypting build with one crypto provider; build one feature at a time.
 plain = ["rusqlite/bundled"]
-cipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+# Its own statically linked OpenSSL, the shape the build takes with nothing else.
+openssl = ["keyed", "rusqlite/bundled-sqlcipher-vendored-openssl"]
+# A provider over the libcrypto that `aws-lc-sys` builds for the engine's TLS.
+# Needs LIBSQLITE3_FLAGS and the stub crypto library that run.sh sets.
+awslc = ["keyed", "rusqlite/bundled-sqlcipher", "dep:aws-lc-sys", "dep:cc"]
+# A provider over the pure Rust crates the engine already links.
+# Needs LIBSQLITE3_FLAGS and the stub crypto library that run.sh sets.
+rustcrypto = [
+    "keyed",
+    "rusqlite/bundled-sqlcipher",
+    "dep:aes",
+    "dep:cbc",
+    "dep:hmac",
+    "dep:sha1",
+    "dep:sha2",
+    "dep:getrandom",
+]
+keyed = []
 
+# Pinned to the versions in the engine's lock file, so the figures are the
+# engine's and the provider adds no package to it.
 [dependencies]
 rusqlite = { version = "=0.41.1", features = ["backup"] }
+aws-lc-sys = { version = "=0.47.0", optional = true }
+aes = { version = "=0.9.4", optional = true }
+cbc = { version = "=0.2.1", optional = true }
+hmac = { version = "=0.13.0", optional = true }
+sha1 = { version = "=0.11.0", optional = true }
+sha2 = { version = "=0.11.1", optional = true }
+getrandom = { version = "=0.4.3", optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
 
 [profile.release]
 # The engine workspace's release profile.

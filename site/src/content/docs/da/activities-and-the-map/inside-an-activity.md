@@ -3,7 +3,7 @@ title: Inde i en aktivitet
 description: Kortet bag arket, fanerne på det, statistikkortene og hvor hvert tal kommer fra.
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ Nogle af dem siger, hvor de kom fra:
 
 - **Needs intervals.icu** står, hvor pulsrestitution, belastning eller vejr ville stå, for en aktivitet, intervals.icu ikke har leveret.
 - **New ground** er andelen af de kortfelter, du berørte, som ingen tidligere aktivitet havde. Se [nyt land](../../maps-and-charts/advanced/new-ground/).
-- **{{label activity.stats.conditions}}** giver temperaturen fra det vejr, intervals.icu har for aktiviteten, og kortet nævner intervals.icu. En sensormåling er din enheds egen, og kortet kalder den **{{label activity.stats.deviceSensor}}**.
+- **{{label activity.stats.conditions}}** giver temperaturen fra det vejr, intervals.icu har for aktiviteten, og kortet nævner intervals.icu. Detaljerne giver spændet for temperatur og følt temperatur, vindens spænd, det kraftigste vindstød og den retning, vinden kom fra, som {{label activity.stats.temperatureRange}}, {{label activity.stats.feelsLikeRange}}, {{label activity.stats.windRange}}, {{label activity.stats.strongestGust}} og {{label activity.stats.windFrom}}, læst fra de vejrserier, intervals.icu har. En række vises kun for en serie, der findes. En sensormåling er din enheds egen, og kortet kalder den **{{label activity.stats.deviceSensor}}**.
 
 ## Hvor den er
 

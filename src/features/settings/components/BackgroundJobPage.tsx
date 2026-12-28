@@ -39,6 +39,7 @@ import {
   formatClockOrDate,
   formatDuration,
   formatFileSize,
+  formatEpochDayUtcWithYear,
   formatFullDate,
 } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
@@ -52,7 +53,7 @@ import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
-import { sportName } from '@/features/fitness/lib/weekPlanView';
+import { sportName } from '@/features/fitness';
 import { quarantineLossText } from '../lib/backup/quarantineNotice';
 import { sendOwedAgain } from '../lib/autobackup/autoBackup';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
@@ -313,7 +314,7 @@ function BackupDestinations({
             return (
               <Row key={destination.id} testID={id}>
                 <View style={styles.rowText}>
-                  <Text style={styles.value}>{destinationNames(t, [destination.id])}</Text>
+                  <Text style={styles.value}>{destinationNames(t, [destination.id], true)}</Text>
                   <Text style={[styles.detail, secondary]}>{line}</Text>
                 </View>
                 {destination.owed ? (
@@ -383,11 +384,11 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
               <View style={styles.rowText}>
                 <Text style={[styles.detail, secondary]}>
                   {[
-                    ride.startLocal === null
+                    ride.startLocal == null
                       ? t('backgroundJobs.page.rebuildLostNoDay')
-                      : formatFullDate(new Date(ride.startLocal * 1000).toISOString().slice(0, 10)),
-                    ride.sport === null ? null : sportName(ride.sport, t),
-                    ride.sourceLabelKey === '' ? null : t(ride.sourceLabelKey),
+                      : formatEpochDayUtcWithYear(ride.startLocal),
+                    ride.sport == null ? null : sportName(ride.sport, t),
+                    ride.sourceLabelKey === '' ? null : t(ride.sourceLabelKey as never),
                   ]
                     .filter((part) => part !== null)
                     .join(' · ')}
@@ -647,11 +648,16 @@ function Source({ detail }: { detail: FfiJobDetail }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  // The backup's description already names the places it sends to, so its source line would repeat it.
+  const sourceShown = detail.source !== FfiJobSource.BackupPlaces;
+  if (!sourceShown && !detail.bringsWeather) return null;
   return (
     <View style={styles.section}>
-      <Text style={[styles.detail, secondary]} testID="background-job-source">
-        {t(SOURCE_KEY[detail.source])}
-      </Text>
+      {sourceShown ? (
+        <Text style={[styles.detail, secondary]} testID="background-job-source">
+          {t(SOURCE_KEY[detail.source])}
+        </Text>
+      ) : null}
       {detail.bringsWeather ? (
         <Text style={[styles.detail, secondary]} testID="background-job-weather">
           {t('backgroundJobs.page.source.weather')}

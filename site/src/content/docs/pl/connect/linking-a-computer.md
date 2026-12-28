@@ -3,7 +3,7 @@ title: "Łączenie komputera"
 description: "Zeskanuj jeden kod, a przeglądarka może czytać twoją bibliotekę. Co stuknąć na każdym końcu, o co jesteś pytany i jak to cofnąć."
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Dzień po połączeniu komputera telefon wysyła jedno powiadomienie, które naz
 
 ## Co może zobaczyć
 
-Połączona przeglądarka może czytać wszystko w twojej bibliotece, na co pozwalają jej prawa, a telefon pokazuje, kto czyta, gdy to się dzieje. Nie ma kopii na serwerze Veloq. Domyślnie strona trzyma zapieczętowaną kopię na komputerze, żeby nadal się otwierała, gdy telefonu nie ma, a menu konta ma przełącznik, żeby nie trzymać żadnej. Szczegóły tego, co przechodzi przez połączenie, są w [co wysyła połączenie](../advanced/what-the-link-sends/).
+Połączona przeglądarka może czytać wszystko w twojej bibliotece, na co pozwalają jej prawa, a telefon pokazuje, kto czyta, gdy to się dzieje. Nie ma kopii na serwerze Veloq. Domyślnie strona trzyma kopię w przeglądarce, żeby nadal się otwierała, gdy telefonu nie ma, a menu konta ma przełącznik, żeby nie trzymać żadnej. Kopia jest zaszyfrowana kluczem trzymanym w tej samej pamięci przeglądarki, więc jest tak prywatna jak konto i dysk tego komputera: odczyta ją każdy, kto może używać tej przeglądarki. Na współdzielonym komputerze połącz tylko na jedno posiedzenie albo wyłącz kopię. Szczegóły tego, co przechodzi przez połączenie, są w [co wysyła połączenie](../advanced/what-the-link-sends/).
 
 ## Jak długo trwa
 

@@ -367,6 +367,20 @@ describe('nativeTreeGuard', () => {
       if (slidePatched) screensSlide.applyPatch(root);
     }
 
+    it('reads back its own sheet patch to the shipped source, however many times it is applied', () => {
+      const shipped = screensHide.unpatchSource(
+        fs.readFileSync(
+          path.join(projectRoot, 'node_modules', screensHide.PACKAGE, screensHide.FILE),
+          'utf8'
+        )
+      );
+      const once = screensHide.patchSource(shipped);
+
+      expect(once).not.toBe(shipped);
+      expect(screensHide.patchSource(once)).toBe(once);
+      expect(screensHide.unpatchSource(once)).toBe(shipped);
+    });
+
     it('refuses an installation whose screens sheet scroll patch never ran', () => {
       const { main } = pair();
       installScreens(main, true, true, false);

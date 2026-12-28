@@ -29,6 +29,48 @@ pub struct FfiActivityMembership {
     pub excluded: bool,
 }
 
+/// Where an activity's stored weather came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiWeatherSource {
+    /// The weather series intervals.icu holds for the activity.
+    IntervalsIcu,
+}
+
+/// The bounds of an activity's stored weather series. Each figure is `None`
+/// when its series is not stored; none is filled in from another.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityWeather {
+    /// Lowest air temperature.
+    /// Unit: degree_celsius.
+    pub temp_min: Option<f64>,
+    /// Highest air temperature.
+    /// Unit: degree_celsius.
+    pub temp_max: Option<f64>,
+    /// Lowest feels-like temperature.
+    /// Unit: degree_celsius.
+    pub feels_like_min: Option<f64>,
+    /// Highest feels-like temperature.
+    /// Unit: degree_celsius.
+    pub feels_like_max: Option<f64>,
+    /// Lowest wind speed.
+    /// Unit: metre_per_second.
+    pub wind_min: Option<f64>,
+    /// Highest wind speed.
+    /// Unit: metre_per_second.
+    pub wind_max: Option<f64>,
+    /// Highest wind gust.
+    /// Unit: metre_per_second.
+    pub gust_max: Option<f64>,
+    /// The direction the wind blows from, the vector mean of the bearings, in [0, 360).
+    /// `None` when the highest wind is zero or no bearing is stored.
+    /// Unit: degree.
+    pub wind_from: Option<f64>,
+    /// The source stamped on the activity's series.
+    pub source: FfiWeatherSource,
+}
+
 /// All data needed to paint the activity detail screen in one call.
 /// Replaces a fan-out that grew one trace extraction per matched section.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
@@ -233,6 +275,9 @@ pub struct FfiActivityDetailData {
     pub series_origin: Option<crate::persistence::library_sources::FfiSourceKind>,
     /// Whether Veloq worked out the sample series.
     pub series_computed_here: bool,
+    /// The weather the stored weather series hold for this activity. `None`
+    /// when the store holds no weather row for it.
+    pub weather: Option<FfiActivityWeather>,
     /// Whether intervals.icu has served a body for this ride, which alone
     /// carries strain, heart rate recovery and weather.
     pub server_figures: bool,

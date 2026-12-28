@@ -18,6 +18,8 @@ claims:
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
     proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
+    proof: src/features/activity/lib/chartConfig.ts
 ---
 
 The charts are the first tab of an activity. Each stream the activity has gets a lane, and the lanes stack on one shared axis so you can run your eye down the page: the hill in the elevation lane, the heart rate climbing under it.
@@ -38,6 +40,12 @@ The chips switch lanes on and off:
 | Grade | smoothed gradient |
 | W'bal | W' balance, from intervals.icu |
 | Temp | the device's temperature |
+| {{label chartTypes.airTemp}} | air temperature |
+| {{label chartTypes.feels}} | feels-like temperature |
+| {{label chartTypes.wind}} | wind speed, with the compass point of the wind at the point you drag to |
+| {{label chartTypes.gust}} | wind gust speed |
+
+The four weather lanes are the weather intervals.icu holds for the activity, so an activity with none has no such chip. Veloq asks no weather service. Each lane's title ends with its source, so the device's temperature and the weather's are not mistaken for one another.
 
 A chip is there only when the activity has the stream, so a swim has no Power chip, and you never get speed and pace together. Grade-adjusted pace and W' balance come from intervals.icu, so an activity from a file, a recording or a health store has neither.
 

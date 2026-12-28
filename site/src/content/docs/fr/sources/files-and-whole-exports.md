@@ -3,7 +3,7 @@ title: Fichiers et exports complets
 description: Importer des fichiers d'activités, des dossiers, des archives et l'export complet d'un compte dans Veloq, et ce qui est ignoré.
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ L'écran se trouve dans les Réglages, dans le groupe **{{label settings.groupKe
 
 ## L'export complet d'un compte
 
-L'export d'un service de compte contient tes activités, et parfois ton bien-être quotidien, dans un seul fichier. Demande-le au service, depuis sa page de confidentialité ou de données. Il arrive dans un e-mail avec un zip : enregistre le zip sur le téléphone, puis choisis-le ici. Tu peux choisir plusieurs zips à la fois. **{{label importCollection.guideTitle}}**, sur le même écran, explique comment le demander pour chaque type.
+L'export d'un service de compte contient tes activités, et parfois ton bien-être quotidien, dans un seul fichier. Demande-le au service, depuis sa page de confidentialité ou de données. Il arrive dans un e-mail avec un zip : enregistre le zip sur le téléphone, puis choisis-le ici. Tu peux choisir plusieurs zips à la fois. **{{label importCollection.guideTitle}}**, sur le même écran, a une ligne par service, **{{label importCollection.guideActivitiesTitle}}** et **{{label importCollection.guideDeviceTitle}}**, qui dit où le demander.
 
 Avant que quoi que ce soit soit stocké, l'écran montre ce qu'il a trouvé : combien d'activités sont nouvelles, combien correspondent à une que tu as déjà et ne comblent que ce qui lui manque, et celles qu'il n'a pas pu lire.
 

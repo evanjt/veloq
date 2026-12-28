@@ -3,7 +3,7 @@ title: Sauvegarde et confidentialité en cinq minutes
 description: Où se trouve la sauvegarde dans l'app, la clé de récupération qu'elle demande d'abord, et où va une sauvegarde.
 sidebar:
   order: 2
-translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
+translatedFrom: 7d53679b204c099f96cdbd6fec85e62533eaaa12
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -13,7 +13,7 @@ claims:
     proof: src/features/settings/components/backup/BackupDestinations.tsx
   - says: On an iPhone the device copy comes back on a new phone from the iPhone's own backup.
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
-  - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
+  - says: On Android the device copy is off until you turn it on, and then it is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
   - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
     proof: src/features/settings/components/backup/CatchUpSection.tsx
@@ -35,7 +35,7 @@ Une installation neuve affiche **{{label backup.pausedForKeyAction}}** et t'indi
 
 Une sauvegarde ne va que là où tu la diriges : cet appareil, un dossier, un serveur WebDAV ou Nextcloud, ou Google Drive. Sur un iPhone, iCloud Drive est aussi proposé, pour les noms, les sections et les réglages seulement, puisqu'Apple n'autorise pas les données de santé et de forme dans iCloud.
 
-La copie sur l'appareil est celle à retenir. Sur un iPhone, elle est gardée dans l'app : désinstaller Veloq la supprime, et c'est la sauvegarde propre à l'iPhone qui la transporte vers un nouvel iPhone. Sur Android, l'emplacement par défaut est Documents/Veloq, qui survit à une désinstallation mais pas à la perte du téléphone, et rien sur un téléphone Android ne passe sur un nouveau. Un dossier, un serveur ou Drive survit à la perte du téléphone, alors ajoutes-en un. Drive n'existe que sur Android et ses sauvegardes ne peuvent pas être restaurées sur un iPhone : choisis donc un dossier ou un serveur si tu risques de changer de plateforme.
+La copie sur l'appareil est celle à retenir. Sur un iPhone, elle est gardée dans l'app : désinstaller Veloq la supprime, et c'est la sauvegarde propre à l'iPhone qui la transporte vers un nouvel iPhone. Sur Android, elle est désactivée tant que tu ne l'actives pas, puis elle va par défaut dans Documents/Veloq, ce qui survit à une désinstallation mais pas à la perte du téléphone, et rien sur un téléphone Android ne passe sur un nouveau. Un dossier, un serveur ou Drive survit à la perte du téléphone, alors ajoutes-en un. Drive n'existe que sur Android et ses sauvegardes ne peuvent pas être restaurées sur un iPhone : choisis donc un dossier ou un serveur si tu risques de changer de plateforme.
 
 ## Rattrapage
 

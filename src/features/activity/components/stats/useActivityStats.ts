@@ -8,6 +8,7 @@
  */
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { readsAsPace } from '@/shared/activity/activityUtils';
 import {
   formatCalorieRate,
@@ -32,6 +33,7 @@ import {
   type ActivityFitnessImpact,
   type ActivityFitnessStep,
   type FfiActivityHeldBack,
+  type FfiActivityWeather,
   type ActivityRecord,
   type ActivitySummary,
 } from 'veloqrs';
@@ -97,10 +99,64 @@ interface UseActivityStatsOptions {
    * source is signed in.
    */
   origins?: { serverFigures: boolean } | null | undefined;
+  /**
+   * The bounds of the stored weather series, from the detail screen read. Without
+   * it the Conditions card lists no range, gust or direction.
+   */
+  weather?: FfiActivityWeather | null | undefined;
 }
 
 interface UseActivityStatsResult {
   stats: StatDetail[];
+}
+
+const COMPASS_KEYS = [
+  'activity.stats.compass.N',
+  'activity.stats.compass.NE',
+  'activity.stats.compass.E',
+  'activity.stats.compass.SE',
+  'activity.stats.compass.S',
+  'activity.stats.compass.SW',
+  'activity.stats.compass.W',
+  'activity.stats.compass.NW',
+] as const;
+
+/** The index in COMPASS_KEYS of the point a bearing in degrees falls in. */
+function compassIndex(degrees: number): number {
+  return Math.round((((degrees % 360) + 360) % 360) / 45) % 8;
+}
+
+/** The Conditions card's rows for the stored weather series: each only when its series is held. */
+function weatherRows(
+  weather: FfiActivityWeather | null | undefined,
+  isMetric: boolean,
+  t: TFunction
+): ({ label: string; value: string } | null)[] {
+  if (!weather) return [];
+  const temp = (v: number) => formatTemperature(v, isMetric);
+  const speed = (v: number) => formatSpeed(v, isMetric);
+  const rangeOf = (
+    low: number | undefined,
+    high: number | undefined,
+    format: (v: number) => string
+  ) => (low != null && high != null ? `${format(low)} – ${format(high)}` : null);
+  const temperature = rangeOf(weather.tempMin, weather.tempMax, temp);
+  const feels = rangeOf(weather.feelsLikeMin, weather.feelsLikeMax, temp);
+  const wind = rangeOf(weather.windMin, weather.windMax, speed);
+  return [
+    temperature ? { label: t('activity.stats.temperatureRange'), value: temperature } : null,
+    feels ? { label: t('activity.stats.feelsLikeRange'), value: feels } : null,
+    wind ? { label: t('activity.stats.windRange'), value: wind } : null,
+    weather.gustMax != null
+      ? { label: t('activity.stats.strongestGust'), value: speed(weather.gustMax) }
+      : null,
+    weather.windFrom != null
+      ? {
+          label: t('activity.stats.windFrom'),
+          value: t(COMPASS_KEYS[compassIndex(weather.windFrom)] ?? COMPASS_KEYS[0]),
+        }
+      : null,
+  ];
 }
 
 /** A power change with its sign, in the unit system the card uses. */
@@ -120,6 +176,7 @@ export function useActivityStats({
   summary,
   heldBack,
   origins,
+  weather,
 }: UseActivityStatsOptions): UseActivityStatsResult {
   const { t } = useTranslation();
   const unserved = origins?.serverFigures === false;
@@ -439,7 +496,8 @@ export function useActivityStats({
             : unserved && !activity.hasWeather
               ? needsIntervalsRow(t('activity.stats.conditions'), t)
               : null,
-          fromWeather
+          ...weatherRows(weather, isMetric, t),
+          fromWeather || weather != null
             ? { label: t('activity.stats.weatherSource'), value: t('activity.stats.intervalsIcu') }
             : null,
         ].filter(Boolean) as { label: string; value: string }[],
@@ -539,6 +597,7 @@ export function useActivityStats({
     maxHR,
     maxHrSource,
     unserved,
+    weather,
   ]);
 
   return { stats };

@@ -3,8 +3,13 @@ import {
   getAvailableCharts,
   type ChartTypeId,
   chartConfigsFor,
+  chartLaneName,
+  PRIMARY_CHART_IDS,
   type ChartConfig,
 } from '@/features/activity/lib/chartConfig';
+import { compassPoint } from '@/features/activity/lib/compass';
+import enGB from '@/i18n/locales/en-GB.json';
+import type { TFunction } from 'i18next';
 import type { ActivityStreams, ActivityType } from '@/types';
 import {
   streamsFromArrays as streamsOf,
@@ -636,6 +641,115 @@ describe('chartScrubAndSwimPace', () => {
 
     it('keeps an open-water swim at 3:20 per 100 m rather than reading a dash', () => {
       expect(chip('Swim', 'pace', [0.5, 0.5, 0, 0])).toBe('3:20');
+    });
+  });
+  describe('the weather lanes', () => {
+    const WEATHER: ChartTypeId[] = [
+      'weather_temp' as ChartTypeId,
+      'feels_like',
+      'wind',
+      'gust',
+    ] as ChartTypeId[];
+    const weather = {
+      weather_temp: [14, 15],
+      feels_like: [12, 13],
+      wind_speed: [3, 4],
+      wind_gust: [6, 8],
+      wind_deg: [0, 90],
+    };
+
+    // The English strings, looked up and interpolated as i18next would.
+    const t = ((key: string, opts?: Record<string, string>) => {
+      const found = key
+        .split('.')
+        .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], enGB);
+      return String(found).replace(/\{\{(\w+)\}\}/g, (_, k: string) => opts?.[k] ?? '');
+    }) as unknown as TFunction;
+
+    it('offers the four lanes after temp when the activity holds the series', () => {
+      const ids = getAvailableCharts(
+        streamsOf({ heartrate: [120, 130], temp: [18, 19], ...weather } as StreamArrays),
+        'Ride'
+      ).map((c) => c.id);
+      expect(PRIMARY_CHART_IDS.slice(-5)).toEqual(['temp', ...WEATHER]);
+      for (const id of WEATHER) {
+        expect(ids).toContain(id);
+        expect(CHART_CONFIGS[id].lane).toBe('context');
+      }
+    });
+
+    it('offers none of them without the series, and temp still', () => {
+      const ids = getAvailableCharts(
+        streamsOf({ heartrate: [120, 130], temp: [18, 19] }),
+        'Ride'
+      ).map((c) => c.id);
+      for (const id of WEATHER) expect(ids).not.toContain(id);
+      expect(ids).toContain('temp');
+    });
+
+    it('names each lane with its source, and the device sensor for temp', () => {
+      expect(WEATHER.map((id) => chartLaneName(CHART_CONFIGS[id], t))).toEqual([
+        'Air temperature, intervals.icu',
+        'Feels like, intervals.icu',
+        'Wind, intervals.icu',
+        'Wind gust, intervals.icu',
+      ]);
+      expect(chartLaneName(CHART_CONFIGS.temp, t)).toBe('Temperature, Device sensor');
+    });
+
+    it('converts temperature and speed as the Conditions card does', () => {
+      const air = streamsOf(weather as StreamArrays);
+      expect(CHART_CONFIGS.weather_temp.getStream?.(air)?.[0]).toBe(14);
+      expect(formatScrubValue(CHART_CONFIGS.weather_temp, 14, false)).toBe('57');
+      const kmh = CHART_CONFIGS.wind.getStream?.(air)?.[0] ?? NaN;
+      expect(`${formatScrubValue(CHART_CONFIGS.wind, kmh, true)} km/h`).toBe(formatSpeed(3, true));
+      expect(`${formatScrubValue(CHART_CONFIGS.gust, kmh, false)} mph`).toBe(formatSpeed(3, false));
+    });
+
+    it('adds the compass point of the scrubbed sample to the wind readout only', () => {
+      const streams = streamsOf(weather as StreamArrays);
+      const bearing = CHART_CONFIGS.wind.bearing?.(streams);
+      const wind = CHART_CONFIGS.wind.getStream?.(streams) ?? [];
+      expect(laneReadout(CHART_CONFIGS.wind, wind, 1, true, null, bearing).direction).toBe('E');
+      expect(
+        laneReadout(CHART_CONFIGS.wind, wind, null, true, null, bearing).direction
+      ).toBeUndefined();
+      expect(CHART_CONFIGS.gust.bearing).toBeUndefined();
+    });
+  });
+
+  describe('compassPoint', () => {
+    it.each([
+      [0, 'N'],
+      [22.5, 'NNE'],
+      [45, 'NE'],
+      [67.5, 'ENE'],
+      [90, 'E'],
+      [112.5, 'ESE'],
+      [135, 'SE'],
+      [157.5, 'SSE'],
+      [180, 'S'],
+      [202.5, 'SSW'],
+      [225, 'SW'],
+      [247.5, 'WSW'],
+      [270, 'W'],
+      [292.5, 'WNW'],
+      [315, 'NW'],
+      [337.5, 'NNW'],
+      [11.24, 'N'],
+      [11.26, 'NNE'],
+      [348.74, 'NNW'],
+      [348.75, 'N'],
+      [360, 'N'],
+      [450, 'E'],
+      [-90, 'W'],
+    ])('reads %s degrees as %s', (deg, point) => {
+      expect(compassPoint(deg)).toBe(point);
+    });
+
+    it('reads no point for a missing or non-finite bearing', () => {
+      expect(compassPoint(NaN)).toBeNull();
+      expect(compassPoint(undefined)).toBeNull();
     });
   });
 });

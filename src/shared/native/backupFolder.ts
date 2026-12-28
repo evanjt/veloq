@@ -29,10 +29,11 @@ const SETTING_FOLDER_IDENTITY = '__backup_folder_identity';
  */
 const SETTING_FOLDER_ON_PHONE = '__backup_folder_on_phone';
 /**
- * Set to '1' while the athlete has stopped the device copy on Android; absent,
- * a run with no folder picked writes to the shared `Documents/Veloq`.
+ * Set to '1' once the athlete has chosen the device copy; absent, an Android
+ * run writes nothing to the phone's storage. With no folder picked, a chosen
+ * copy goes to the shared `Documents/Veloq`.
  */
-const SETTING_FOLDER_OFF = '__backup_folder_off';
+const SETTING_FOLDER_ON = '__backup_folder_on';
 
 /**
  * Where an Android run with no folder picked writes, through the media store:
@@ -78,13 +79,13 @@ export function heldBackupFolder(): string | null {
 
 /**
  * Whether the device copy may go to the shared `Documents/Veloq`: on Android
- * 10 and later, until the athlete stops it. Below Android 10 the media store
+ * 10 and later, once the athlete has chosen it. Below Android 10 the media store
  * takes no relative path without a storage permission, so there the folder is
  * only ever one the athlete picks.
  */
 export function canWriteSharedFolder(): boolean {
   if (Platform.OS !== 'android') return false;
-  if (settings.getSetting(SETTING_FOLDER_OFF) === '1') return false;
+  if (isDeviceCopyStopped()) return false;
   try {
     return veloqSharedDocuments()?.sharedDocumentsSupported() === true;
   } catch {
@@ -92,9 +93,14 @@ export function canWriteSharedFolder(): boolean {
   }
 }
 
-/** Whether the athlete has stopped the device copy, so a scheduled run with nowhere else to send writes nothing. */
+/**
+ * Whether the Android device copy is off, as it is until the athlete chooses it, so a scheduled
+ * run with nowhere else to send writes nothing. An iPhone's copy stays inside the app for the
+ * iPhone's own backup, which has no switch.
+ */
 export function isDeviceCopyStopped(): boolean {
-  return settings.getSetting(SETTING_FOLDER_OFF) === '1';
+  if (Platform.OS !== 'android') return false;
+  return settings.getSetting(SETTING_FOLDER_ON) !== '1';
 }
 
 /** Whether a run writes to the shared `Documents/Veloq`, which it does while no folder is picked. */
@@ -161,24 +167,28 @@ export function holdBackupFolder(uri: string, name: string, onPhone?: boolean): 
   const shown = name || endOfAddress(uri);
   const written =
     onPhone === undefined
-      ? writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown })
+      ? writeSettingsNow({
+          [SETTING_FOLDER]: reference,
+          [SETTING_FOLDER_NAME]: shown,
+          [SETTING_FOLDER_ON]: '1',
+        })
       : writeSettingsNow({
           [SETTING_FOLDER]: reference,
           [SETTING_FOLDER_NAME]: shown,
           [SETTING_FOLDER_ON_PHONE]: onPhone ? '1' : '0',
+          [SETTING_FOLDER_ON]: '1',
         });
   if (!written) return false;
   settings.deleteSetting(SETTING_FOLDER_IDENTITY);
   if (onPhone === undefined) settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
-  settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
   return true;
 }
 
 /**
  * Let go of the held folder: its reference, its name and, on Android, the
- * grant. A stopped device copy is on again, so the next athlete starts from
- * the shared folder.
+ * grant. The device copy is off again, so the next athlete starts with no
+ * destination chosen.
  */
 export function forgetBackupFolder(): void {
   const folder = heldBackupFolder();
@@ -186,7 +196,7 @@ export function forgetBackupFolder(): void {
   settings.deleteSetting(SETTING_FOLDER_IDENTITY);
   settings.deleteSetting(SETTING_FOLDER_NAME);
   settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
-  settings.deleteSetting(SETTING_FOLDER_OFF);
+  settings.deleteSetting(SETTING_FOLDER_ON);
   if (folder) releaseFolderGrant(folder);
 }
 
@@ -196,8 +206,9 @@ export function forgetBackupFolder(): void {
  * athlete's. Picking a folder turns the copy on again.
  */
 export function stopBackupFolder(): boolean {
-  // Refused, the held folder stays: without the mark, runs would go to the shared one.
-  if (!writeSettingNow(SETTING_FOLDER_OFF, '1')) return false;
+  // Refused, the held folder stays: with the mark still set, runs would go to the shared one.
+  if (!writeSettingNow(SETTING_FOLDER_ON, '')) return false;
+  settings.deleteSetting(SETTING_FOLDER_ON);
   const folder = heldBackupFolder();
   settings.deleteSetting(SETTING_FOLDER);
   settings.deleteSetting(SETTING_FOLDER_IDENTITY);
@@ -207,9 +218,9 @@ export function stopBackupFolder(): boolean {
   return true;
 }
 
-/** Turn the device copy back on after a stop: the shared `Documents/Veloq` again, until a folder is picked. */
-export function startBackupFolder(): void {
-  settings.deleteSetting(SETTING_FOLDER_OFF);
+/** Turn the device copy on: the shared `Documents/Veloq` on Android, until a folder is picked. */
+export function startBackupFolder(): boolean {
+  return writeSettingNow(SETTING_FOLDER_ON, '1');
 }
 
 /**

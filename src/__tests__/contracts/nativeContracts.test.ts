@@ -64,7 +64,6 @@ import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
 import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { EXPERIMENTAL_KEY, experimentalFromStored } from '@/features/settings/stores/DebugStore';
-import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
 import { ENGINE_ERROR_TAGS } from '@/shared/native/engineError';
 import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 import { PHASE_DISPLAY_KEYS } from '@/features/routes/lib/detectionProgress';
@@ -189,16 +188,6 @@ it('counts recorded climbing on the margin and mean the engine uses', () => {
   );
   expect(window).not.toBeNull();
   expect(Number(window?.[1]) + Number(window?.[2]) + 1).toBe(ELEVATION_SMOOTHING_POINTS);
-});
-
-// The first-use step stores the detail streams under this key, and the detail
-// screen reads them under the key the front end builds.
-it('keys the first-use detail streams as the detail screen reads them', () => {
-  const key = read(`${RUST}/net/sync/profile.rs`).match(
-    /const DETAIL_STREAM_TYPES_KEY: &str = "([^"]*)"/s
-  )?.[1];
-  expect(key).toBeDefined();
-  expect(key?.replace(/\\\s*/g, '')).toBe(streamTypesKey(DETAIL_STREAM_TYPES));
 });
 
 // The sheet builds a section group's key, and the engine's geo path parses the

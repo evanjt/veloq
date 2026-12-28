@@ -13,7 +13,7 @@ import { formatPercent } from '@/shared/format/number';
 import { useRouteGroups } from '@/features/routes/light';
 import { useRecordingStore } from '@/features/recording';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import type { RouteOverlaySheetInput } from '@/features/recording';
+import type { NearbyRouteView, RouteOverlaySheetInput } from '@/features/recording';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { EmptyState, Row, SheetHeader, sheetScrollProps } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -84,10 +84,13 @@ function RouteOverlaySheetContent() {
   }, [distanceBucket, groupIds, measureLiveOverlap]);
 
   const overlaps = result.bucket === distanceBucket ? result.scores : NO_OVERLAPS;
-
-  const nearby = input?.nearby;
+  const allNearby = input?.nearby;
+  const fitting = input?.fitting;
   const rows = useMemo<ListEntry[]>(() => {
-    const nearbyRows: ListEntry[] = (nearby ?? []).map((route) => ({
+    const fitIds = new Set((fitting ?? []).map((route) => route.id));
+    // A route listed as a fit is not listed again as nearby.
+    const nearby = (allNearby ?? []).filter((route) => !fitIds.has(route.id));
+    const describe = (route: NearbyRouteView): ListEntry => ({
       kind: 'route',
       id: route.id,
       name: route.name,
@@ -97,9 +100,11 @@ function RouteOverlaySheetContent() {
           ? [t('recording.routeOverlay.pr', { time: formatDuration(route.bestTimeSeconds) })]
           : []),
       ],
-    }));
-    const nearbyIds = new Set((nearby ?? []).map((route) => route.id));
-    const others = groups.filter((group) => !nearbyIds.has(group.id));
+    });
+    const fitRows = (fitting ?? []).map(describe);
+    const nearbyRows = nearby.map(describe);
+    const listed = new Set([...fitIds, ...nearby.map((route) => route.id)]);
+    const others = groups.filter((group) => !listed.has(group.id));
     const sorted =
       distanceBucket === 0 || Object.keys(overlaps).length === 0
         ? others
@@ -116,22 +121,17 @@ function RouteOverlaySheetContent() {
         t('recording.routeOverlay.activities', { count: group.activityCount }),
       ],
     }));
-    if (nearbyRows.length === 0) return otherRows;
-    return [
-      { kind: 'header', key: 'nearby', title: t('recording.routeOverlay.nearby') },
-      ...nearbyRows,
-      ...(otherRows.length > 0
-        ? [
-            {
-              kind: 'header' as const,
-              key: 'all',
-              title: t('recording.routeOverlay.allRoutes'),
-            },
-            ...otherRows,
-          ]
-        : []),
+    const sections: [string, string, ListEntry[]][] = [
+      ['fits', t('recording.routeOverlay.fitsPlan'), fitRows],
+      ['nearby', t('recording.routeOverlay.nearby'), nearbyRows],
+      ['all', t('recording.routeOverlay.allRoutes'), otherRows],
     ];
-  }, [groups, nearby, distanceBucket, overlaps, isMetric, t]);
+    // With nothing above them the rest need no heading.
+    if (fitRows.length === 0 && nearbyRows.length === 0) return otherRows;
+    return sections.flatMap(([key, title, list]) =>
+      list.length > 0 ? [{ kind: 'header' as const, key, title }, ...list] : []
+    );
+  }, [groups, allNearby, fitting, distanceBucket, overlaps, isMetric, t]);
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;

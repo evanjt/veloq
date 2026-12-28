@@ -33,7 +33,10 @@ use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
 
+use crate::persistence::library_key::LibraryKeyMaterial;
+
 use super::digest::Sha256Stream;
+use super::spool_seal::{self, Appender};
 
 /// The directory under the files root the spools live in.
 pub const IMPORTS: &str = "imports";
@@ -111,7 +114,14 @@ struct Import {
     /// to know what it is.
     extension: &'static str,
     part: PathBuf,
-    file: File,
+    sink: Sink,
+}
+
+/// Where an import's bytes go: straight to the spool, or sealed under the
+/// library key when the process holds one.
+enum Sink {
+    Plain(File),
+    Sealed(Appender, LibraryKeyMaterial),
 }
 
 /// Where an import stands, by its id.
@@ -144,6 +154,9 @@ struct Handed {
 /// The imports in progress and a count of the frames dropped.
 #[derive(Default)]
 pub struct Spools {
+    /// The library key the process holds, which seals a new spool. Refreshed
+    /// by each begin.
+    key: Option<LibraryKeyMaterial>,
     last_id: u32,
     imports: Vec<Import>,
     handed: std::collections::VecDeque<Handed>,
@@ -175,6 +188,7 @@ fn spool_dir(root: &Path) -> PathBuf {
 impl Spools {
     const fn new() -> Self {
         Self {
+            key: None,
             last_id: 0,
             imports: Vec::new(),
             handed: std::collections::VecDeque::new(),
@@ -315,11 +329,19 @@ impl Spools {
         }
         let dir = spool_dir(root);
         let part = dir.join(format!("{}.part", ask.sha256));
-        let on_disk = std::fs::metadata(&part)
-            .map(|meta| meta.len())
-            .ok()
-            .filter(|len| *len <= ask.size)
-            .unwrap_or(0);
+        // A spool of the other kind, left from before the key was held or lost, is deleted.
+        if part.exists() && spool_seal::is_sealed(&part) != self.key.is_some() {
+            std::fs::remove_file(&part).map_err(|error| error.to_string())?;
+        }
+        let on_disk = if self.key.is_some() {
+            0
+        } else {
+            std::fs::metadata(&part)
+                .map(|meta| meta.len())
+                .ok()
+                .filter(|len| *len <= ask.size)
+                .unwrap_or(0)
+        };
         if let Some(free) = free
             && free.saturating_sub(FREE_SPACE_MARGIN) < ask.size - on_disk
         {
@@ -327,16 +349,23 @@ impl Spools {
         }
         self.imports.retain(|held| held.sha256 != ask.sha256);
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-        let held = std::fs::metadata(&part).map_or(0, |meta| meta.len());
-        if held > ask.size {
-            std::fs::remove_file(&part).map_err(|error| error.to_string())?;
-        }
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&part)
-            .map_err(|error| error.to_string())?;
-        let offset = file.metadata().map_err(|error| error.to_string())?.len();
+        let (sink, offset) = if let Some(key) = &self.key {
+            let (appender, offset) =
+                Appender::open(&part, key, ask.size).map_err(|error| error.to_string())?;
+            (Sink::Sealed(appender, key.clone()), offset)
+        } else {
+            let held = std::fs::metadata(&part).map_or(0, |meta| meta.len());
+            if held > ask.size {
+                std::fs::remove_file(&part).map_err(|error| error.to_string())?;
+            }
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&part)
+                .map_err(|error| error.to_string())?;
+            let offset = file.metadata().map_err(|error| error.to_string())?.len();
+            (Sink::Plain(file), offset)
+        };
 
         self.last_id = self.last_id.wrapping_add(1).max(1);
         let import_id = self.last_id;
@@ -349,7 +378,7 @@ impl Spools {
             next_seq: 0,
             extension,
             part,
-            file,
+            sink,
         });
         Ok(Begun { import_id, offset })
     }
@@ -388,7 +417,11 @@ impl Spools {
         if import.received + payload.len() as u64 > import.size {
             return Frame::Dropped("past the size begun");
         }
-        if import.file.write_all(payload).is_err() {
+        let written = match &mut import.sink {
+            Sink::Plain(file) => file.write_all(payload),
+            Sink::Sealed(appender, _) => appender.push(payload),
+        };
+        if written.is_err() {
             return Frame::Dropped("the spool could not be written");
         }
         import.received += payload.len() as u64;
@@ -531,6 +564,9 @@ fn finish(
     digest: impl FnOnce(&Path) -> std::io::Result<[u8; 32]>,
     hand_over: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<PathBuf, (Option<Box<Import>>, String)> {
+    if let Sink::Sealed(_, key) = &import.sink {
+        return finish_sealed(import.part.clone(), key.clone(), import, digest, hand_over);
+    }
     let digest = match digest(&import.part) {
         Ok(digest) => digest,
         Err(error) => return Err((Some(Box::new(import)), error.to_string())),
@@ -552,6 +588,45 @@ fn finish(
             Err(rename_error) => Err((None, rename_error.to_string())),
         };
     }
+    Ok(ready)
+}
+
+/// [`finish`] for a sealed spool: the scan reads a plain file, so the whole
+/// spool is opened to its ready name and the sealed one is deleted once the
+/// job holds it. A chunk that does not open is a stale spool, deleted.
+fn finish_sealed(
+    part: PathBuf,
+    key: LibraryKeyMaterial,
+    import: Import,
+    digest: impl FnOnce(&Path) -> std::io::Result<[u8; 32]>,
+    hand_over: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<PathBuf, (Option<Box<Import>>, String)> {
+    let ready = part.with_extension(import.extension);
+    if let Err(error) = spool_seal::open_to(&part, &ready, &key, import.size) {
+        let _ = std::fs::remove_file(&ready);
+        let _ = std::fs::remove_file(&part);
+        return Err((None, format!("the spool did not open: {error}")));
+    }
+    let digest = match digest(&ready) {
+        Ok(digest) => digest,
+        Err(error) => {
+            let _ = std::fs::remove_file(&ready);
+            return Err((Some(Box::new(import)), error.to_string()));
+        }
+    };
+    if hex(&digest) != import.sha256 {
+        let _ = std::fs::remove_file(&ready);
+        let _ = std::fs::remove_file(&part);
+        return Err((
+            None,
+            "checksum mismatch: the archive was not received intact".into(),
+        ));
+    }
+    if let Err(error) = hand_over(&ready) {
+        let _ = std::fs::remove_file(&ready);
+        return Err((Some(Box::new(import)), error));
+    }
+    let _ = std::fs::remove_file(&part);
     Ok(ready)
 }
 
@@ -658,7 +733,10 @@ pub fn files_root() -> Result<PathBuf, String> {
 pub fn begin(browser: &str, ask: &Begin) -> Result<Begun, String> {
     super::service::touch_transfer();
     let root = files_root()?;
-    with_spools(|spools| spools.begin(&root, browser, ask))
+    with_spools(|spools| {
+        spools.key = crate::persistence::library_key::held_library_key();
+        spools.begin(&root, browser, ask)
+    })
 }
 
 /// One inbound binary frame from `browser`.

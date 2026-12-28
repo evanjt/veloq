@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
-import { decodeCoords, FfiNearbyKind, routes } from 'veloqrs';
+import { decodeCoords, FfiFitTerrain, FfiNearbyKind, routes, type FfiPlanOwner } from 'veloqrs';
 
 import type { NearbyRouteView } from '../lib/nearbyRouteView';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
@@ -13,7 +13,11 @@ interface NearbyRouteOverlayInput {
   location: { latitude: number; longitude: number } | null;
   /** False for a sport with no map, which draws and offers nothing. */
   enabled: boolean;
+  /** The plan entry the ride was opened for, whose fitting routes the picker lists first. */
+  plan?: { owner: FfiPlanOwner; key: string } | null;
 }
+
+const NO_LINES = { maxPoints: 2, packed: false } as const;
 
 /** A fix is read again once it has moved by about this fraction of a degree (110 m). */
 const FIX_GRID_DEGREES = 1000;
@@ -31,6 +35,7 @@ export function useNearbyRouteOverlay({
   activityType,
   location,
   enabled,
+  plan = null,
 }: NearbyRouteOverlayInput) {
   const choice = useRecordingLiveStore((s) => s.routeChoice);
   const setRouteChoice = useRecordingLiveStore((s) => s.setRouteChoice);
@@ -59,6 +64,31 @@ export function useNearbyRouteOverlay({
       ) ?? [];
     return read.filter((row) => row.kind === FfiNearbyKind.Route);
   }, [enabled, latitude, longitude, activityType, chosenRouteId, readGroups]);
+
+  const planOwner = plan?.owner;
+  const planKey = plan?.key;
+  const fitting = useMemo<NearbyRouteView[]>(() => {
+    if (!enabled || planOwner === undefined || planKey === undefined) return [];
+    const answer = readGroups(() =>
+      routes.getFittingPlaces(
+        planOwner,
+        planKey,
+        latitude ?? undefined,
+        longitude ?? undefined,
+        FfiFitTerrain.All,
+        NO_LINES
+      )
+    );
+    return (answer?.places ?? [])
+      .filter(({ place }) => place.kind === FfiNearbyKind.Route)
+      .map(({ place }) => ({
+        id: place.id,
+        name: place.name,
+        distanceMeters: place.distanceMeters,
+        bestTimeSeconds: place.bestTimeSeconds ?? null,
+        points: [],
+      }));
+  }, [enabled, planOwner, planKey, latitude, longitude, readGroups]);
 
   const stale =
     !recording &&
@@ -91,5 +121,5 @@ export function useNearbyRouteOverlay({
   );
   const stopFollowing = useCallback(() => choose(null), [choose]);
 
-  return { nearby, followed, followedRouteId, choose, stopFollowing };
+  return { nearby, fitting, followed, followedRouteId, choose, stopFollowing };
 }

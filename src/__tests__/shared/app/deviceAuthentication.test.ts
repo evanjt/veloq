@@ -32,13 +32,14 @@ function local(opts: {
 
 /**
  * Scenario: the recovery key and the app lock both ask the phone's own lock.
- * Expected behaviour: the recovery key still passes on a phone with no screen lock; the app lock
- * hears the reason, and treats anything but an explicit "no lock" answer as a failure.
+ * Expected behaviour: the recovery key is refused on a phone with no screen lock and never prompts;
+ * the app lock hears the reason, and treats anything but an explicit "no lock" answer as a failure.
  */
 describe('device unlock', () => {
-  it('lets the recovery key through on a phone with no screen lock', async () => {
-    const { authenticator } = local({ level: SecurityLevel.NONE });
-    expect(await createDeviceAuthenticator(authenticator, () => 'p')()).toBe(true);
+  it('refuses the recovery key on a phone with no screen lock, without a prompt', async () => {
+    const { authenticator, calls } = local({ level: SecurityLevel.NONE });
+    expect(await createDeviceAuthenticator(authenticator, () => 'p')()).toBe(false);
+    expect(calls).toHaveLength(0);
   });
 
   it('reads the screen lock as set, none, or unknown when the probe errors', async () => {

@@ -3,7 +3,7 @@ title: Ruter og strækninger på fem minutter
 description: Hvad ruter og strækninger er, hvor du finder dem i appen, og de to ting, det er værd at gøre først.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Hver strækning beholder ét ægte spor: den linje, én af dine egne aktiviteter
 
 Knappen **{{label narrow.climb}}** indsnævrer listen efter stigning, ét mål ad gangen. **{{label narrow.climbTotal}}** bruger det tal, hver række viser: stigningen for en strækning, der stiger, nedstigningen for en, der falder, og den største af de to for en, der ikke gør nogen af delene. Det er i meter, eller fod med imperiale enheder. **{{label narrow.climbGrade}}** bruger strækningens gennemsnitlige hældning i procent, med fortegn, så en nedstigning har en negativ hældning. En strækning uden tal for det valgte mål bliver udeladt, mens et interval for det er sat, og når du vælger det andet mål, ryddes det interval, du havde sat. Metriske eller imperiale enheder følger indstillingen i [visning, enheder og sprog](../../activities-and-the-map/display-units-and-language/).
 
-Tryk på **{{label routes.filters}}** for at åbne det samme indsnævringspanel, som ruterne bruger. Knapperne **Within**, fra fem til halvtreds kilometer, beholder de strækninger, der ligger inden for den afstand, du vælger, regnet fra hvor du er, og kræver din lokation. **{{label narrow.faster}}** og **{{label narrow.slower}}** beholder de strækninger, hvis seneste passager bevægede sig den vej. Kun den ene af de to kan være sat. Noten under dem lyder: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** og **{{label narrow.kindDescents}}** beholder alle strækninger, kun dem der stiger, eller kun dem der falder. **{{label narrow.lastDone}}** beholder de strækninger, du har kørt inden for de sidste 7, 30, 90 eller 365 dage. Stigning, længde og sidst kørt åbner ét ad gangen.
+Tryk på **{{label routes.filters}}** for at åbne det samme indsnævringspanel, som ruterne bruger. Knapperne **Within**, fra fem til halvtreds kilometer, beholder de strækninger, der ligger inden for den afstand, du vælger, regnet fra hvor du er, og kræver din lokation. **{{label narrow.faster}}** og **{{label narrow.slower}}** beholder de strækninger, hvis seneste 3 gennemkørsler bevægede sig den vej med mere end strækningens egen spredning, når den har seks gennemkørsler. Kun den ene af de to kan være sat. Noten under dem lyder: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** og **{{label narrow.kindDescents}}** beholder alle strækninger, kun dem der stiger, eller kun dem der falder. **{{label narrow.lastDone}}** beholder de strækninger, du har kørt inden for de sidste 7, 30, 90 eller 365 dage. Stigning, længde og sidst kørt åbner ét ad gangen.
 
 Når panelet er lukket, vises hvert indstillet filter som en chip over listen. Tryk på chippens kryds for kun at fjerne det ene filter. **{{label narrow.clearAll}}** fjerner dem alle, når to eller flere er sat.
 

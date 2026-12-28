@@ -19,7 +19,7 @@
 use crate::persistence::backup_exclusion::keep_library_out_of_backup;
 use crate::persistence::init::FfiStorageShortfall;
 use crate::persistence::schema_info;
-use rusqlite::{Connection, OpenFlags, Result as SqlResult};
+use rusqlite::{Connection, Result as SqlResult};
 
 /// `schema_info` key naming the copy the last upgrade of this file wrote. A
 /// fresh file has none, so a library recreated beside an earlier copy never
@@ -104,7 +104,9 @@ fn earlier_copies(db_path: &str) -> Vec<String> {
 fn write_copy(conn: &Connection, dest_path: &str) -> Result<(), String> {
     use rusqlite::backup::{Backup, StepResult};
 
-    let mut dest = Connection::open(dest_path).map_err(|e| e.to_string())?;
+    let mut dest =
+        super::library_file::open_library(dest_path, super::library_file::Access::Create)
+            .map_err(|e| e.to_string())?;
     // A kill mid-write leaves this name behind, so it is marked as soon as it
     // exists. The mark follows the rename.
     keep_library_out_of_backup(dest_path);
@@ -134,7 +136,8 @@ pub(super) fn take(conn: &Connection, old_version: i32) -> Option<String> {
 /// Whether `path` opens as a whole database at `version`. A copy cut off by a
 /// kill fails here, as does one an earlier build left at another version.
 fn copy_holds_version(path: &str, version: i32) -> bool {
-    let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(conn) = super::library_file::open_library(path, super::library_file::Access::ReadOnly)
+    else {
         return false;
     };
     let user_version: SqlResult<i32> = conn.query_row("PRAGMA user_version", [], |row| row.get(0));

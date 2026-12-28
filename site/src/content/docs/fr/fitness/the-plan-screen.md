@@ -3,7 +3,7 @@ title: L'écran Plan
 description: Une semaine de ton plan à côté de ce que tu as fait, comment l'ouvrir, et comment ajouter à la semaine ou en copier une autre.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Quand le jour d'une entrée est passé et qu'aucune activité n'y a été rattac
 Ouvre un jour et chaque entrée a un petit tableau, **{{label weekPlan.planned}}** à gauche et **{{label weekPlan.done}}** à droite, sans écart, pourcentage ni couleur entre les deux. Les lignes sont **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** et **{{label metrics.trainingLoad}}**, puis une ligne par exercice pour une séance de musculation, avec les séries prévues à côté de celles que tu as notées. Un chiffre qu'aucune source n'a donné est un tiret, jamais une estimation. Une entrée sans rien de prévu perd la colonne prévue.
 
 **{{label plan.otherActivities}}** compte ce que tu as fait et qu'aucune entrée n'a réclamé. Touche-le pour les ouvrir.
+
+Une séance ouverte de cette semaine a, à côté de **{{label weekPlan.start}}**, **{{label weekPlan.placesRow}}**. Il ouvre tes propres routes et sections qui démarrent à moins de 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, la mieux adaptée à cette séance d'abord, dix au plus. Chaque ligne tient sur une ligne : nom, longueur, distance, et pourquoi elle convient, avec la valeur prévue à côté de celle du lieu. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** et **{{label weekPlan.placesClimbs}}** restreignent la liste aux sections de ce genre. Ouvrir la feuille ne demande jamais ta position. Elle utilise une position que le téléphone détient déjà, sinon elle regarde autour de l'endroit où tu pars d'habitude, et dit laquelle. **{{label weekPlan.placesNearMe}}** s'affiche quand aucune position n'a été utilisée, et son toucher est le seul qui puisse la demander. **{{label weekPlan.startHere}}** sur une ligne de route ouvre Enregistrer pour cette séance avec la route déjà suivie, et la liste des routes d'Enregistrer s'ouvre alors avec **{{label recording.routeOverlay.fitsPlan}}**. Une ligne de section n'a pas ce bouton, car une section ne se suit pas sur le téléphone.
+
+Tu as décidé mardi où faire les côtes de samedi ? **{{label weekPlan.placeChoose}}** sur une ligne garde cette route ou cette section sur la séance, et la feuille du jour montre alors son nom là où se trouvait **{{label weekPlan.placesRow}}**. **{{label weekPlan.start}}** sur une séance avec une route choisie ouvre Enregistrer avec cette route déjà suivie. La ligne choisie affiche **{{label weekPlan.placeClear}}**, qui retire le choix. Chaque changement a un Annuler. Le choix fait partie de ton plan : il va dans chaque sauvegarde et revient avec une restauration. Une section retirée plus tard, ou une route regroupée ailleurs, cesse simplement de s'afficher, et réapparaît si la détection la ramène.
 
 ## Les courses
 

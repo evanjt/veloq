@@ -3,7 +3,7 @@ title: Dateien und vollständige Exporte
 description: Aktivitätsdateien, Ordner, Archive und einen vollständigen Konto-Export in Veloq holen, und was übersprungen wird.
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ Der Bildschirm liegt in den Einstellungen, in der Gruppe **{{label settings.grou
 
 ## Ein vollständiger Konto-Export
 
-Ein Export von einem Kontodienst enthält deine Aktivitäten und manchmal deine täglichen Wellness-Werte in einer Datei. Fordere ihn beim Dienst an, auf dessen Datenschutz- oder Datenseite. Er kommt als E-Mail mit einer Zip-Datei: Speichere die Zip-Datei auf dem Telefon und wähle sie dann hier aus. Mehrere Zip-Dateien lassen sich auf einmal wählen. **{{label importCollection.guideTitle}}** auf demselben Bildschirm sagt, wie du jede Art anforderst.
+Ein Export von einem Kontodienst enthält deine Aktivitäten und manchmal deine täglichen Wellness-Werte in einer Datei. Fordere ihn beim Dienst an, auf dessen Datenschutz- oder Datenseite. Er kommt als E-Mail mit einer Zip-Datei: Speichere die Zip-Datei auf dem Telefon und wähle sie dann hier aus. Mehrere Zip-Dateien lassen sich auf einmal wählen. **{{label importCollection.guideTitle}}** auf demselben Bildschirm hat eine Zeile je Dienst, **{{label importCollection.guideActivitiesTitle}}** und **{{label importCollection.guideDeviceTitle}}**, die sagt, wo du ihn anforderst.
 
 Bevor etwas gespeichert wird, zeigt der Bildschirm, was er gefunden hat: wie viele Aktivitäten neu sind, wie viele zu einer vorhandenen passen und nur ergänzen, was dieser fehlt, und welche er nicht lesen konnte.
 

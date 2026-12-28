@@ -3,7 +3,7 @@ title: ルートとセクション、5 分でわかる
 description: ルートとセクションとは何か、アプリのどこにあるか、最初にやっておきたい 2 つのこと。
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Settings の **{{label settings.routesAndSections}}** を開くと、Veloq が�
 
 **{{label narrow.climb}}** ボタンは、獲得標高でリストを絞り込みます。一度に使える指標は 1 つです。**{{label narrow.climbTotal}}** は、各行に表示されている数値を使います。登るセクションならその獲得標高、下るセクションならその下り、どちらでもないセクションなら大きいほうです。単位はメートルで、ヤード・ポンド法ではフィートです。**{{label narrow.climbGrade}}** は、セクションの平均勾配をパーセントで、符号つきで使います。そのため、下りの勾配はマイナスになります。選んだ指標の値がないセクションは、その範囲を設定している間は除かれます。もう一方の指標を選ぶと、それまでの範囲はクリアされます。メートル法かヤード・ポンド法かは、[表示、単位、言語](../../activities-and-the-map/display-units-and-language/)の設定に従います。
 
-**{{label routes.filters}}** をタップすると、ルート一覧と同じ絞り込みパネルが開きます。**Within** ボタンは 5 から 50 キロメートルまでで、いまいる場所から選んだ距離以内のセクションを残します。位置情報が必要です。**{{label narrow.faster}}** と **{{label narrow.slower}}** は、最近の走りがその方向に動いたセクションを残します。2 つのうち設定できるのは 1 つだけです。その下の注記には、次のように書かれています: {{label narrow.trendNote}}。**{{label narrow.kindAll}}**、**{{label narrow.kindClimbs}}**、**{{label narrow.kindDescents}}** は、すべてのセクション、登るものだけ、下るものだけを残します。**{{label narrow.lastDone}}** は、過去 7、30、90、365 日以内に走ったセクションを残します。獲得標高、長さ、最後に走った日は、一度に 1 つだけ開きます。
+**{{label routes.filters}}** をタップすると、ルート一覧と同じ絞り込みパネルが開きます。**Within** ボタンは 5 から 50 キロメートルまでで、いまいる場所から選んだ距離以内のセクションを残します。位置情報が必要です。**{{label narrow.faster}}** と **{{label narrow.slower}}** は、直近3回の走りがそのセクション自身のばらつきを超えてその方向に動いた、6回以上走ったセクションを残します。2 つのうち設定できるのは 1 つだけです。その下の注記には、次のように書かれています: {{label narrow.trendNote}}。**{{label narrow.kindAll}}**、**{{label narrow.kindClimbs}}**、**{{label narrow.kindDescents}}** は、すべてのセクション、登るものだけ、下るものだけを残します。**{{label narrow.lastDone}}** は、過去 7、30、90、365 日以内に走ったセクションを残します。獲得標高、長さ、最後に走った日は、一度に 1 つだけ開きます。
 
 パネルを閉じると、設定したフィルターが、リストの上にチップとして表示されます。チップの×をタップすると、そのフィルターだけが外れます。2 つ以上設定していると、**{{label narrow.clearAll}}** ですべて外せます。
 

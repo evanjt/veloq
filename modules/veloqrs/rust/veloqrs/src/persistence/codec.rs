@@ -1111,14 +1111,14 @@ const SERIES_NONE_MAX_SAMPLES: usize = 1 << 20;
 /// Counts per unit for each series the store holds. A scale is chosen so the
 /// server's own precision is exact rather than approximated: the integer
 /// series count in ones, speeds in hundredths of a metre per second, distance
-/// and temperature in tenths.
+/// and temperature in tenths, as are the weather temperatures and wind speeds.
 ///
 /// The scale is written into the blob rather than looked up on read, so a
 /// future change here cannot silently rescale everything already stored.
 pub fn series_scale(kind: &str) -> f64 {
     match kind {
         "velocity_smooth" | "ga_velocity" | "grade_smooth" => 100.0,
-        "distance" | "temp" => 10.0,
+        "distance" | "temp" | "weather_temp" | "feels_like" | "wind_speed" | "wind_gust" => 10.0,
         _ => 1.0,
     }
 }

@@ -21,22 +21,19 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import type { ActivityStreams } from '@/types';
 import { activities, sync, type FfiStartOutcome, type FfiStartResult } from 'veloqrs';
 
-/** The full series set the detail charts render. */
-export const DETAIL_STREAM_TYPES = [
-  'latlng',
-  'altitude',
-  'fixed_altitude',
-  'heartrate',
-  'watts',
-  'cadence',
-  'distance',
-  'time',
-  'velocity_smooth',
-  'grade_smooth',
-  'temp',
-  'w_bal',
-  'ga_velocity',
-] as const;
+let detailTypes: readonly string[] | null = null;
+
+/**
+ * The full series set the detail charts render. The engine owns the list,
+ * because it stores the first-use body under the key built from it, so this
+ * reads it and keeps no copy. Empty until the engine is up.
+ */
+export function detailStreamTypes(): readonly string[] {
+  if (detailTypes) return detailTypes;
+  const types = activities.detailStreamTypes();
+  if (types.length > 0) detailTypes = types;
+  return types;
+}
 
 /** The two series a static map preview needs. */
 export const PREVIEW_STREAM_TYPES = ['latlng', 'altitude'] as const;
@@ -82,7 +79,7 @@ export function requestStreams(
   activityId: string,
   types: readonly string[]
 ): FfiStartOutcome | FfiStartResult | undefined {
-  if (!activityId) return undefined;
+  if (!activityId || types.length === 0) return undefined;
   // Demo mode has no account to fetch against, the generator answers instead.
   if (useAuthStore.getState().isDemoMode) return undefined;
   return sync.syncActivityStreams(activityId, streamTypesKey(types));

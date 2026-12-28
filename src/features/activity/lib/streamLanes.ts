@@ -16,6 +16,7 @@ import { fittedAxis } from '@/shared/charts/axisLabels';
 import { minMaxBuckets } from '@/shared/charts/minMaxBuckets';
 import { isolateNumeric, KM_TO_MI, MPS_TO_KPH } from '@/shared/format/format';
 import { paceMinutesFromSpeed, speedFromPaceMinutes } from '@/shared/math/kinematics';
+import { compassPoint } from './compass';
 import { ABSENT } from '@/shared/format/absent';
 import { chartHeight } from '@/theme';
 
@@ -28,6 +29,8 @@ interface DataSeries {
   id: ChartTypeId;
   config: ChartConfig;
   rawData: ArrayLike<number>;
+  /** The bearing series read beside this one, in degrees; a scrub names its compass point. */
+  bearing?: ArrayLike<number> | undefined;
 }
 
 /**
@@ -306,6 +309,7 @@ export function buildChartData(
         id: chartId,
         config,
         rawData,
+        bearing: config.bearing?.(streams),
         domain: laneDomain(config, seriesExtent(config, rawData)),
         kind: laneKind(config),
       },
@@ -356,6 +360,8 @@ interface LaneReadout {
   unit: string;
   /** The stream's average the idle readout uses, for the lane's average line; null while a scrub reads a sample. */
   average: number | null;
+  /** The compass point of the scrubbed sample, for a lane that carries a bearing. */
+  direction?: string | null | undefined;
 }
 
 /**
@@ -371,16 +377,19 @@ export function laneReadout(
   rawData: ArrayLike<number>,
   sample: number | null,
   isMetric: boolean,
-  engineAverage?: number | null
+  engineAverage?: number | null,
+  bearing?: ArrayLike<number>
 ): LaneReadout {
   const unit = seriesUnit(config, isMetric);
   if (sample !== null) {
     const raw = sample >= 0 && sample < rawData.length ? rawData[sample] : undefined;
+    const value = isolateNumeric(formatScrubValue(config, raw, isMetric));
     return {
       mark: null,
-      value: isolateNumeric(formatScrubValue(config, raw, isMetric)),
+      value,
       unit,
       average: null,
+      direction: bearing && value !== ABSENT ? compassPoint(bearing[sample]) : undefined,
     };
   }
   const average = engineAverage ?? seriesAverage(config, rawData);

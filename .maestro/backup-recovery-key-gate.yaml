@@ -5,7 +5,7 @@
 # saved the key and typed part of it back. While the key is unsaved the status row
 # leads with Save recovery key in place of Back up now, and it opens the same screen.
 #
-# On a phone with a screen lock the key screen asks the device lock first,
+# On a phone with a screen lock (the runner sets a PIN on an emulator) the key screen asks the device lock first,
 # and the flow cancels that prompt rather than answer it, which leaves the key
 # screen locked and the key unsaved.
 

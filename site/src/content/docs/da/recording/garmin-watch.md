@@ -3,7 +3,7 @@ title: Garmin-uret
 description: At sætte Veloq-skærmen på et Garmin-ur, den plan, uret rummer, at følge en træning trin for trin, og hvad en iPhone kan i stedet.
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Garmin optager aktiviteten. Det gør Veloq ikke.
 
 Uret skriver den post, du fulgte, ind i aktiviteten. Når aktiviteten når Veloq, bliver den knyttet til den post, og posten står som udført. Kan posten ikke findes, eller passer to, knyttes intet, og aktiviteten forbliver uparret. Giv den selv til en post, som [Planlagte træninger](../planned-workouts/) beskriver.
 
+## Valg af strækninger
+
+**{{label garminWatch.sections.listTitle}}** på siden **{{label garminWatch.title}}** viser de strækninger, uret rummer, hver med sin bedste tid. En række siger, når en nyere bedste tid venter på at gå til uret. Hver række har **{{label garminWatch.sections.alwaysInclude}}** og **{{label garminWatch.sections.leaveOut}}**. En strækning, du altid tager med, sendes først. En strækning, du udelader, sendes aldrig. Tryk på valget igen for at give strækningen tilbage til Veloq. Dine valg gemmes i en backup og ryddes ved log ud.
+
 ## Indstillinger
 
-To indstillinger styrer uret, og de ligger forskellige steder.
+Tre indstillinger ligger på siden **{{label garminWatch.title}}** under **{{label garminWatch.settings.title}}**. Uret viser **{{label garminWatch.settings.waiting}}**, indtil det bekræfter hver af dem.
+
+- **{{label garminWatch.settings.show_sections}}** slår strækninger til eller fra under løb.
+- **{{label garminWatch.settings.buzz_finish}}** får uret til at vibrere ved målet.
+- **{{label garminWatch.settings.buzz_rest}}** får uret til at vibrere, når en pause slutter.
+
+To indstillinger mere ligger andre steder.
 
 - **{{label garminWatch.watchPlan.switch}}** ligger på siden **{{label garminWatch.title}}** og sender planen til uret.
 - **{{label planReminder.vibrateSwitch}}** ligger på siden **{{label planReminder.pageTitle}}**. Den vibrerer uret ved hvert trin, og telefonen med.

@@ -15,6 +15,11 @@ export interface StreamSeries {
   distance?: number[];
   gradeSmooth?: number[];
   temp?: number[];
+  weatherTemp?: number[];
+  feelsLike?: number[];
+  windSpeed?: number[];
+  windGust?: number[];
+  windDeg?: number[];
   wbal?: number[];
   gap?: number[];
   /** Bytes in the engine's track encoding, as `encodeTrack` writes them. */
@@ -39,6 +44,11 @@ export function streamBuffers(series: StreamSeries = {}): ActivityStreamBuffers 
     distance: floats(series.distance),
     gradeSmooth: floats(series.gradeSmooth),
     temp: floats(series.temp),
+    weatherTemp: floats(series.weatherTemp),
+    feelsLike: floats(series.feelsLike),
+    windSpeed: floats(series.windSpeed),
+    windGust: floats(series.windGust),
+    windDeg: floats(series.windDeg),
     wbal: floats(series.wbal),
     gap: floats(series.gap),
     noElevation: false,

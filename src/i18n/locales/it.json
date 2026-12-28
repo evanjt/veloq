@@ -237,6 +237,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "Vento",
       "windSpeed": "{{speed}} di vento",
+      "temperatureRange": "Intervallo di temperatura",
+      "feelsLikeRange": "Percepita, intervallo",
+      "windRange": "Intervallo del vento",
+      "strongestGust": "Raffica massima",
+      "windFrom": "Vento da",
+      "compass": {
+        "N": "N",
+        "NE": "NE",
+        "E": "E",
+        "SE": "SE",
+        "S": "S",
+        "SW": "SO",
+        "W": "O",
+        "NW": "NO"
+      },
       "fatigueThatDay": "Affaticamento quel giorno (ATL)",
       "fitnessThatDay": "Forma quel giorno (CTL)",
       "yourForm": "La tua forma",
@@ -883,7 +898,7 @@
     "sectionRecoveryKey": "Chiave di ripristino",
     "sectionRestore": "Ripristina",
     "recoveryKeyNotSaved": "Non salvata",
-    "recoveryKeyNoScreenLock": "Questo telefono non ha un blocco schermo, quindi chiunque lo tenga in mano può vedere questa chiave.",
+    "recoveryKeyNeedsScreenLock": "Per vedere la chiave di ripristino, imposta prima un blocco schermo su questo telefono.",
     "recoveryKeySavedOn": "Salvata il {{date}}",
     "recoveryKeyChange": "Cambia",
     "recoveryKeyNotShownMessage": "La chiave viene mostrata dopo che questo dispositivo ha confermato che sei tu.",
@@ -990,6 +1005,7 @@
   },
   "backupDestinations": {
     "device": "questo dispositivo",
+    "deviceTitle": "Questo dispositivo",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Configura",
@@ -1052,16 +1068,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "Aria",
+    "airTemperature": "Temperatura dell'aria",
     "cad": "Cad",
     "elev": "Quota",
+    "feels": "Percepita",
     "gap": "Passo corr.",
     "grade": "Pendenza",
+    "gust": "Raffica",
     "hr": "FC",
     "pace": "Passo",
     "power": "Pot",
     "speed": "Vel",
     "temp": "Temp.",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "Vento",
+    "windGust": "Raffiche di vento",
+    "withSource": "{{name}}, {{source}}"
   },
   "common": {
     "sheetSize": "Dimensione del foglio",
@@ -2465,7 +2488,8 @@
       "following": "Stai seguendo {{name}}",
       "pr": "Record {{time}}",
       "nearby": "Nelle vicinanze",
-      "allRoutes": "Tutti i percorsi"
+      "allRoutes": "Tutti i percorsi",
+      "fitsPlan": "Adatti al piano"
     },
     "guidance": {
       "remaining": "{{distance}} rimanenti",
@@ -3363,6 +3387,8 @@
     "calendarOlderOwed_other": "{{count}} attività precedenti di quest'anno non sono scaricate",
     "calendarRange": "Dal {{start}} al {{end}}",
     "seasonComparison": "Confronto annuale",
+    "toDate": "finora",
+    "monthToDate": "{{month}} finora",
     "sixCalendarMonths": "6 m.",
     "swimPaceCurve": "Curva passo nuoto",
     "thisMonth": "Questo mese",
@@ -4581,6 +4607,8 @@
       "runUnderSecond": "Meno di un secondo",
       "rebuildKept": "Libreria ricostruita, tutto conservato",
       "rebuildLost": "Libreria ricostruita, impossibile leggere {{lost}}",
+      "rebuildHideLost": "Attività perse visibili",
+      "rebuildLostNoDay": "Giorno sconosciuto",
       "checkSound": "Controllato {{time}}. Nessun problema trovato.",
       "checkIndexRebuilt": "Controllato {{time}}. Un indice è stato ricostruito.",
       "checkRulesBroken": "Controllato {{time}}. Alcune righe violano le regole della libreria.",
@@ -5336,7 +5364,7 @@
     "notifyAskTitle": "Consentire le notifiche?",
     "notifyAsk": "Un dispositivo collegato può chiedere a questo telefono di mostrare una notifica quando non è riuscito ad aggiornarsi per un giorno.",
     "notificationsOff": "Le notifiche sono disattivate, quindi un dispositivo collegato non può chiedere a questo telefono di aprire Veloq.",
-    "copyConfirm": "Questo browser conserva una copia sigillata della tua libreria su quel computer finché non viene scollegato.",
+    "copyConfirm": "Questo browser conserva una copia della tua libreria su quel computer finché non viene scollegato. Chiunque possa usare quel browser può leggerla.",
     "onceTitle": "Solo questa volta",
     "onceDetail": "Collega questo computer per una sola sessione. Termina pochi minuti dopo la chiusura della connessione, o dopo alcune ore, e non conserva nulla.",
     "localNetworkAskTitle": "Connettere su questo Wi-Fi?",
@@ -5439,7 +5467,7 @@
       "title": "Pagina non trovata",
       "body": "Nessuna pagina a {{address}}."
     },
-    "footer": "I tuoi dati vanno direttamente dal telefono a questa pagina. Una copia sigillata resta su questo computer, a meno che tu non la disattivi.",
+    "footer": "I tuoi dati vanno direttamente dal telefono a questa pagina. Una copia resta in questo browser, a meno che tu non la disattivi, e chiunque possa usarlo può leggerla.",
     "footerNoCopy": "I tuoi dati vanno direttamente dal telefono a questa pagina. Su questo computer non resta nessuna copia.",
     "unlink": "Scollega questo browser",
     "unlinkConfirm": {
@@ -7037,7 +7065,7 @@
     },
     "copy": {
       "switch": "Conserva una copia su questo computer",
-      "firstLink": "Questa pagina conserva una copia sigillata della tua libreria su questo computer finché non scolleghi. Disattiva per non conservarne nessuna."
+      "firstLink": "Questa pagina conserva una copia della tua libreria in questo browser finché non scolleghi. Chiunque possa usarlo può leggerla. Disattiva per non conservarne nessuna."
     },
     "sync": {
       "current": "Aggiornato",
@@ -9441,11 +9469,11 @@
     "resultWellnessUnread": "Alcuni file di benessere non sono stati letti fino alla fine, quindi potrebbero mancare dei giorni. Importa di nuovo il file per leggerli.",
     "wellnessAgain": "Importa di nuovo",
     "guideTitle": "Recupera tutta la tua cronologia",
-    "guideIntro": "Un’esportazione dell’account porta tutte le attività e gli eventuali giorni di benessere in un unico file. Apri un tipo per vedere come ottenerlo.",
-    "guideActivitiesTitle": "Un foglio di calcolo delle attività con i file",
-    "guideActivitiesSteps": "Richiedi una copia dei tuoi dati dalle impostazioni o dalla pagina privacy dell’account. L’esportazione contiene un foglio di calcolo delle attività e una cartella con i file delle attività.",
-    "guideDeviceTitle": "Un’esportazione dell’account del dispositivo",
-    "guideDeviceSteps": "Richiedi l’esportazione dei tuoi dati dalla pagina privacy o gestione dati dell’account. Comprende le attività e i dati di benessere giornalieri, come passi, sonno e frequenza cardiaca a riposo.",
+    "guideIntro": "Un’esportazione dell’account porta tutte le attività e gli eventuali giorni di benessere in un unico file. Apri il tuo servizio per vedere come ottenerla.",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "Sul sito di Strava, apri Impostazioni, poi Il mio account, poi Scarica o elimina il tuo account, e richiedi il tuo archivio. Contiene un foglio di calcolo delle attività e una cartella con i file delle attività.",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "Sul sito di Garmin, apri il tuo account, poi Gestione dei dati, poi Esporta i tuoi dati, e richiedi l’esportazione. Comprende le attività e i dati di benessere giornalieri, come passi, sonno e frequenza cardiaca a riposo.",
     "guideZip": "Arriva come e-mail con uno zip. Salva lo zip su questo telefono, poi scegli qui. Si possono scegliere più zip insieme.",
     "refusedByRestore": "È in corso un ripristino dei record. Riprova quando termina."
   },
@@ -9650,7 +9678,7 @@
     "needsPosition": "Consenti la posizione per filtrare per distanza",
     "faster": "Più veloce",
     "slower": "Più lento",
-    "trendNote": "Gli ultimi 3 passaggi contro i 3 precedenti, nessuno di oltre circa due anni prima dell'ultimo",
+    "trendNote": "Gli ultimi 3 passaggi contro fino a 9 precedenti, mostrato solo se il cambiamento supera la dispersione propria della sezione, nessuno prima di sei passaggi, nessuno di oltre circa due anni prima dell'ultimo",
     "length": "Lunghezza",
     "usualTime": "Tempo abituale",
     "months": "Mesi",
@@ -9891,7 +9919,27 @@
     "changePlanEntry": "Cambia voce del piano",
     "addHelpSent": "Conservata in Veloq e nel suo backup, e inviata a intervals.icu.",
     "addAnother": "Aggiungi un’altra",
-    "pickDate": "Scegli una data"
+    "pickDate": "Scegli una data",
+    "placesRow": "Percorsi adatti",
+    "placesFor": "Luoghi per {{name}}",
+    "placesNearYou": "Vicino a te",
+    "placesNearStart": "Vicino al tuo punto di partenza abituale",
+    "placesNowhere": "Ancora nessun luogo dove cercare",
+    "placesNearMe": "Vicino a me",
+    "placesAll": "Tutti",
+    "placesFlat": "Piano",
+    "placesClimbs": "Salite",
+    "placesEmpty": "Nessun luogo salvato adatto qui vicino",
+    "fitNearest": "Prima i più vicini",
+    "fitDistance": "{{place}} · previsto {{planned}}",
+    "fitTime": "Ultimo {{place}} · previsto {{planned}}",
+    "fitWorkDistance": "{{place}} · parte di lavoro {{planned}}",
+    "fitWorkTime": "Migliore {{place}} · parte di lavoro {{planned}}",
+    "startHere": "Parti da qui",
+    "placeChoose": "Scegli",
+    "placeClear": "Togli la scelta",
+    "placeChosen": "{{place}} scelto per {{entry}}",
+    "placeCleared": "Luogo tolto da {{entry}}"
   },
   "plan": {
     "title": "Piano",

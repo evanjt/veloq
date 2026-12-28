@@ -92,6 +92,7 @@ export const WIPE_TABLE_OWNERS = {
   week_plan_lines: 'weekPlan',
   plan_workouts: 'weekPlan',
   plan_pairs: 'weekPlan',
+  plan_places: 'weekPlan',
   plan_stand_ins: 'weekPlan',
   plan_links: 'weekPlan',
   plan_templates: 'weekPlan',

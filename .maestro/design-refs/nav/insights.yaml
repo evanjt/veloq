@@ -46,7 +46,11 @@ appId: ${APP_ID}
     timeout: 60000
     speed: 90
     optional: true
-- tapOn: { id: "sections-named-corridors-link", optional: true }
+# The fast scroll brings the link near; the reveal lifts it clear of the tab bar before the tap.
+- runFlow:
+    file: ../../helpers/reveal.yaml
+    env: { LIST: "sections-list", ELEMENT: "sections-named-corridors-link" }
+- tapOn: { id: "sections-named-corridors-link" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "named-corridors", ID: "named-corridors-.*" }

@@ -338,6 +338,9 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
   ubrn_uniffi_veloqrs_fn_func_check_garmin_key(key: Uint8Array): bigint;
+  ubrn_uniffi_veloqrs_fn_func_clear_library_key(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_func_compare_starts(
     platformStore: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -374,6 +377,10 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_func_is_cutover_held(
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_func_library_key_state(
+    dbPath: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_func_make_backup_key(
     platformKey: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
@@ -383,6 +390,14 @@ interface NativeModuleInterface {
     platformKey: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_make_library_key(
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_open_library_key_wrap(
+    dbPath: Uint8Array,
+    libraryId: Uint8Array,
+    recoveryKey: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_func_open_push(
     keyHex: Uint8Array,
     dataJson: Uint8Array,
@@ -424,6 +439,10 @@ interface NativeModuleInterface {
   ): void;
   ubrn_uniffi_veloqrs_fn_func_set_interacting(
     interacting: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
+  ubrn_uniffi_veloqrs_fn_func_set_library_key(
+    material: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
   ubrn_uniffi_veloqrs_fn_func_set_network_online(
@@ -478,6 +497,12 @@ interface NativeModuleInterface {
     platformKey: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_func_wrap_library_key(
+    seal: Uint8Array,
+    dbPath: Uint8Array,
+    libraryId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_activity_notification(
     uniffiSelf: bigint,
     activityId: Uint8Array,
@@ -510,6 +535,10 @@ interface NativeModuleInterface {
     count: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_detail_stream_types(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_get_activity_names(
     uniffiSelf: bigint,
     activityIds: Uint8Array,
@@ -1767,6 +1796,16 @@ interface NativeModuleInterface {
     timeRangeDays: number,
     sportFilter: Uint8Array,
     highlightActivityId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_routemanager_get_fitting_places(
+    uniffiSelf: bigint,
+    owner: Uint8Array,
+    key: Uint8Array,
+    latitude: Uint8Array,
+    longitude: Uint8Array,
+    terrain: Uint8Array,
+    lineAsk: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_routemanager_get_history(
@@ -3306,6 +3345,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_cancel_fetch_and_store(): number;
   ubrn_uniffi_veloqrs_checksum_func_cancel_run(): number;
   ubrn_uniffi_veloqrs_checksum_func_check_garmin_key(): number;
+  ubrn_uniffi_veloqrs_checksum_func_clear_library_key(): number;
   ubrn_uniffi_veloqrs_checksum_func_compare_starts(): number;
   ubrn_uniffi_veloqrs_checksum_func_consent_stream_backfill(): number;
   ubrn_uniffi_veloqrs_checksum_func_convert_legacy_database_to_record_backup(): number;
@@ -3316,8 +3356,11 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_hold_link_export_seal(): number;
   ubrn_uniffi_veloqrs_checksum_func_import_staged_name(): number;
   ubrn_uniffi_veloqrs_checksum_func_is_cutover_held(): number;
+  ubrn_uniffi_veloqrs_checksum_func_library_key_state(): number;
   ubrn_uniffi_veloqrs_checksum_func_make_backup_key(): number;
   ubrn_uniffi_veloqrs_checksum_func_make_backup_key_for(): number;
+  ubrn_uniffi_veloqrs_checksum_func_make_library_key(): number;
+  ubrn_uniffi_veloqrs_checksum_func_open_library_key_wrap(): number;
   ubrn_uniffi_veloqrs_checksum_func_open_push(): number;
   ubrn_uniffi_veloqrs_checksum_func_pack_manifest_name(): number;
   ubrn_uniffi_veloqrs_checksum_func_pack_name_prefix(): number;
@@ -3329,6 +3372,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_set_backup_device(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_engine_log_level(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_interacting(): number;
+  ubrn_uniffi_veloqrs_checksum_func_set_library_key(): number;
   ubrn_uniffi_veloqrs_checksum_func_set_network_online(): number;
   ubrn_uniffi_veloqrs_checksum_func_start_engine_open(): number;
   ubrn_uniffi_veloqrs_checksum_func_start_gps_pass(): number;
@@ -3341,11 +3385,13 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_func_weight_unit_symbol(): number;
   ubrn_uniffi_veloqrs_checksum_func_wellness_object_name(): number;
   ubrn_uniffi_veloqrs_checksum_func_wrap_backup_key(): number;
+  ubrn_uniffi_veloqrs_checksum_func_wrap_library_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_activity_notification(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_activity_places(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_add(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_confirm_pulled_ride_posted(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_debug_clone(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_detail_stream_types(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_activity_names(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_activity_read(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_activity_record(): number;
@@ -3590,6 +3636,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_routemanager_follow(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_detail_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_detail_performance(): number;
+  ubrn_uniffi_veloqrs_checksum_method_routemanager_get_fitting_places(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_history(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_nearby_places(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_performances(): number;

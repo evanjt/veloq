@@ -3,7 +3,7 @@ title: 读懂图表
 description: 每种数据流一条分道、跟着手指走的标记、分段表和区间。
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ claims:
 | Grade | 平滑后的坡度 |
 | W'bal | W' 平衡，来自 intervals.icu |
 | Temp | 设备记录的温度 |
+| {{label chartTypes.airTemp}} | 气温 |
+| {{label chartTypes.feels}} | 体感温度 |
+| {{label chartTypes.wind}} | 风速，拖到的那个点还会显示风的方位 |
+| {{label chartTypes.gust}} | 阵风速度 |
+
+这四条天气曲线是 intervals.icu 为这次活动保存的天气，所以没有天气的活动就没有这类标签。Veloq 不向任何天气服务查询。每条曲线的标题末尾写着它的来源，这样设备的温度和天气的温度就不会混淆。
 
 只有活动有对应的数据流时才会有小标签，所以游泳没有 Power 标签，速度和配速也永远不会同时出现。坡度修正配速和 W' 平衡来自 intervals.icu，所以来自文件、录制或健康数据库的活动两者都没有。
 

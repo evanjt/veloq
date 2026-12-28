@@ -3,7 +3,7 @@ title: Planskærmen
 description: En uge af din plan ved siden af det, du gjorde, hvordan du åbner den, og hvordan du tilføjer til ugen eller kopierer en anden.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Når en aktivitets dag er forbi, og ingen aktivitet blev parret med den, viser d
 Åbn en dag, og hver aktivitet får en lille tabel, **{{label weekPlan.planned}}** til venstre og **{{label weekPlan.done}}** til højre, uden forskel, procent eller farve imellem. Rækkerne er **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** og **{{label metrics.trainingLoad}}**, og så én række pr. øvelse for et styrkepas, med de sæt, du planlagde, ved siden af de sæt, du loggede. Et tal, ingen kilde gav, er en tankestreg, aldrig et gæt. En aktivitet uden noget planlagt dropper kolonnen for planlagt.
 
 **{{label plan.otherActivities}}** tæller det, du lavede, som ingen aktivitet gjorde krav på. Tryk på den for at åbne dem.
+
+En åben session i denne uge har ved siden af **{{label weekPlan.start}}** **{{label weekPlan.placesRow}}**. Den åbner dine egne ruter og strækninger, der starter inden for 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, den bedst egnede til sessionen først, højst ti. Hver række er én linje: navn, længde, hvor langt væk og hvorfor den passer, med den planlagte værdi ved siden af stedets. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** og **{{label weekPlan.placesClimbs}}** indsnævrer listen til strækninger af den slags. At åbne arket spørger aldrig om din placering. Det bruger en position, telefonen allerede har, ellers ser det sig om, hvor du plejer at starte, og siger hvilken. **{{label weekPlan.placesNearMe}}** vises, når ingen position blev brugt, og det er kun dette tryk, der må spørge. **{{label weekPlan.startHere}}** på en rutes række åbner Optag til sessionen med ruten allerede fulgt, og Optags ruteliste åbner derefter med **{{label recording.routeOverlay.fitsPlan}}**. En strækningsrække har ikke den knap, for en strækning følges ikke på telefonen.
+
+Besluttede du tirsdag, hvor lørdagens bakkeintervaller skal køres? **{{label weekPlan.placeChoose}}** på en række beholder den rute eller strækning på sessionen, og dagsarket viser så dens navn, hvor **{{label weekPlan.placesRow}}** stod. **{{label weekPlan.start}}** på en session med en valgt rute åbner Optag med ruten allerede fulgt. Den valgte række lyder **{{label weekPlan.placeClear}}**, som tager valget af. Begge ændringer har en Fortryd. Valget er en del af din plan, så det går med i hver backup og kommer tilbage med en gendannelse. En strækning, der senere udgår, eller en rute, der grupperes om, holder simpelthen op med at blive vist og dukker op igen, hvis registreringen bringer den tilbage.
 
 ## Løb
 

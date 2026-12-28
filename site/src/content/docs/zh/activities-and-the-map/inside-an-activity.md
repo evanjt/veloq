@@ -3,7 +3,7 @@ title: 活动内部
 description: 面板背后的地图、上面的标签、统计卡片，以及每个数字从哪里来。
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ claims:
 
 - **需要 intervals.icu** 出现在心率恢复、压力或天气本该出现的位置，用于 intervals.icu 没有提供数据的活动。
 - **新地带**是你经过的地图方格中，之前任何活动都没到过的比例。参见[新地带](../../maps-and-charts/advanced/new-ground/)。
-- **{{label activity.stats.conditions}}** 给出的温度来自 intervals.icu 为这次活动保存的天气，卡片上会注明 intervals.icu。传感器读数则来自你的设备，卡片上标为 **{{label activity.stats.deviceSensor}}**。
+- **{{label activity.stats.conditions}}** 给出的温度来自 intervals.icu 为这次活动保存的天气，卡片上会注明 intervals.icu。详情列出温度和体感温度的范围、风的范围、最大阵风和风吹来的方向，即 {{label activity.stats.temperatureRange}}、{{label activity.stats.feelsLikeRange}}、{{label activity.stats.windRange}}、{{label activity.stats.strongestGust}} 和 {{label activity.stats.windFrom}}，读自 intervals.icu 保存的天气数据序列，只有存有该序列时才会出现对应的一行。传感器读数则来自你的设备，卡片上标为 **{{label activity.stats.deviceSensor}}**。
 
 ## 它在哪里
 

@@ -3,7 +3,7 @@ title: "Trasy i odcinki w pięć minut"
 description: "Czym są trasy i odcinki, gdzie mieszkają w aplikacji i dwie rzeczy warte zrobienia najpierw."
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Każdy odcinek zachowuje jeden prawdziwy ślad: linię, którą poszła jedna z 
 
 Przycisk **{{label narrow.climb}}** zawęża listę według podjazdu, jedną miarą naraz. **{{label narrow.climbTotal}}** używa liczby, którą drukuje każdy wiersz: podjazdu odcinka, który się wspina, zjazdu tego, który schodzi, i większej z obu dla tego, który nie robi ani jednego, ani drugiego. Jest w metrach albo stopach przy jednostkach imperialnych. **{{label narrow.climbGrade}}** używa średniego nachylenia odcinka w procentach, ze znakiem, więc zjazd ma ujemne nachylenie. Odcinek bez liczby dla wybranej miary jest pomijany, dopóki jej pasmo jest ustawione, a wybranie drugiej miary czyści ustawione pasmo. Jednostki metryczne albo imperialne idą za ustawieniem w [wyświetlanie, jednostki i język](../../activities-and-the-map/display-units-and-language/).
 
-Stuknij **{{label routes.filters}}**, żeby otworzyć ten sam panel zawężania, którego używa lista tras. Przyciski **W promieniu**, od pięciu do pięćdziesięciu kilometrów, zostawiają odcinki w wybranej odległości od miejsca, w którym jesteś, i potrzebują twojej lokalizacji. **{{label narrow.faster}}** i **{{label narrow.slower}}** zostawiają odcinki, których ostatnie przejazdy poszły w tę stronę. Można ustawić tylko jedno z dwóch. Notatka pod nimi czyta: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** i **{{label narrow.kindDescents}}** zostawiają każdy odcinek, tylko te, które się wspinają, albo tylko te, które schodzą. **{{label narrow.lastDone}}** zostawia odcinki, które zrobiłeś w ostatnich 7, 30, 90 lub 365 dniach. Podjazd, długość i ostatnio zrobione otwierają się pojedynczo.
+Stuknij **{{label routes.filters}}**, żeby otworzyć ten sam panel zawężania, którego używa lista tras. Przyciski **W promieniu**, od pięciu do pięćdziesięciu kilometrów, zostawiają odcinki w wybranej odległości od miejsca, w którym jesteś, i potrzebują twojej lokalizacji. **{{label narrow.faster}}** i **{{label narrow.slower}}** zostawiają odcinki, których ostatnie 3 przejazdy poszły w tę stronę o więcej niż własny rozrzut odcinka, gdy ma on sześć przejazdów. Można ustawić tylko jedno z dwóch. Notatka pod nimi czyta: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** i **{{label narrow.kindDescents}}** zostawiają każdy odcinek, tylko te, które się wspinają, albo tylko te, które schodzą. **{{label narrow.lastDone}}** zostawia odcinki, które zrobiłeś w ostatnich 7, 30, 90 lub 365 dniach. Podjazd, długość i ostatnio zrobione otwierają się pojedynczo.
 
 Przy zamkniętym panelu każdy ustawiony filtr pokazuje się jako chip nad listą. Stuknij krzyżyk chipu, żeby usunąć tylko ten filtr. **{{label narrow.clearAll}}** usuwa wszystkie, gdy ustawione są dwa lub więcej.
 

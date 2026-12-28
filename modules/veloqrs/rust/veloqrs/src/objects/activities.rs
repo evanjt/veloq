@@ -482,6 +482,15 @@ impl ActivityManager {
         })
     }
 
+    /// The series the detail screen asks for, which the first-use pass also
+    /// stores a body for. The front end reads the list here and keeps none.
+    pub fn detail_stream_types(&self) -> Vec<String> {
+        crate::net::sync::DETAIL_STREAM_TYPES
+            .iter()
+            .map(|t| (*t).to_string())
+            .collect()
+    }
+
     /// An activity's chart series for a series selection: from the cached
     /// server body, or one rebuilt from the points and times the ingest
     /// already stored, with cadence in the unit of the activity's sport.

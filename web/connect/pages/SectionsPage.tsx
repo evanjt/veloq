@@ -4,7 +4,7 @@
 // filters, selection and view; the engine orders, filters and counts, and this
 // draws its answer.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { registerShortcuts } from '../shortcuts';
 import { useTranslation } from 'react-i18next';
@@ -58,6 +58,7 @@ import {
   type Column,
 } from '../ui';
 import { LIST_PANE_PROPS } from '../ui/listPane';
+import { useRoving } from '../ui/roving';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
 import { useEdit } from '../useEdit';
@@ -117,6 +118,8 @@ function Sections({ view }: { view: SectionsView }) {
   const style = useMapStyle();
   const [withRoutes, setWithRoutes] = useState(false);
   const batch = useBatch(phone, t('connectPage.routes.editFailed'));
+  const filters = useRef<HTMLDivElement>(null);
+  useRoving(filters);
   const toReview = list.data?.unacceptedAutoCount ?? 0;
   const [draft, setDraft] = useFilterDraft(view.search, (search) =>
     change({ search, selected: null })
@@ -126,10 +129,42 @@ function Sections({ view }: { view: SectionsView }) {
     change({ sort: next.sort, descending: next.descending, selected: null });
   };
 
+  const reviewNotice =
+    toReview > 0 ? (
+      <ReviewNotice
+        count={toReview}
+        blockedReason={batch.blocked ? t(batch.blocked) : undefined}
+        showing={view.chips.includes('review')}
+        onShow={() =>
+          change({
+            chips: toggled({ ...OPENING_STATE, chips: view.chips }, 'review').chips,
+            selected: null,
+          })
+        }
+        onAcceptAll={() =>
+          void batch.run(
+            [{ method: 'section.acceptAll', params: {} }],
+            t('connectPage.sections.acceptedAll', { count: toReview }),
+            ([accepted]) => {
+              const { ids } = accepted as { ids: string[] };
+              return ids.length === 0 ? [] : [{ method: 'section.unaccept', params: { ids } }];
+            },
+            t('connectPage.sections.undo')
+          )
+        }
+      />
+    ) : null;
+
   const header = (
     <PageHeader
       start={
-        <div className="filter-bar">
+        <div
+          ref={filters}
+          className="filter-bar"
+          data-roving
+          role="search"
+          aria-label={t('connectPage.filter.sections')}
+        >
           <SegmentedControl
             hideLabel
             label={t('connectPage.sections.view')}
@@ -145,35 +180,10 @@ function Sections({ view }: { view: SectionsView }) {
           />
           {mode !== 'sections' ? null : (
             <>
-              {toReview > 0 ? (
-                <ReviewNotice
-                  count={toReview}
-                  blockedReason={batch.blocked ? t(batch.blocked) : undefined}
-                  showing={view.chips.includes('review')}
-                  onShow={() =>
-                    change({
-                      chips: toggled({ ...OPENING_STATE, chips: view.chips }, 'review').chips,
-                      selected: null,
-                    })
-                  }
-                  onAcceptAll={() =>
-                    void batch.run(
-                      [{ method: 'section.acceptAll', params: {} }],
-                      t('connectPage.sections.acceptedAll', { count: toReview }),
-                      ([accepted]) => {
-                        const { ids } = accepted as { ids: string[] };
-                        return ids.length === 0
-                          ? []
-                          : [{ method: 'section.unaccept', params: { ids } }];
-                      },
-                      t('connectPage.sections.undo')
-                    )
-                  }
-                />
-              ) : null}
               <ListFilter
                 id="search"
                 label={t('connectPage.filter.sections')}
+                landmark={false}
                 clearLabel={t('connectPage.filter.clear')}
                 value={draft}
                 onChange={setDraft}
@@ -257,6 +267,7 @@ function Sections({ view }: { view: SectionsView }) {
                 chosen={chosen}
                 onChoose={setChosen}
                 phone={phone}
+                notice={reviewNotice}
               />
             )}
           </Reading>
@@ -542,6 +553,7 @@ function SectionTable({
   chosen,
   onChoose,
   phone,
+  notice,
 }: {
   view: SectionsView;
   rows: ListRow[];
@@ -557,6 +569,8 @@ function SectionTable({
   chosen: readonly string[];
   onChoose: (ids: string[]) => void;
   phone: QueryClient;
+  /** The review notice, drawn in the table bar above the rows it acts on. */
+  notice: ReactNode;
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
@@ -653,6 +667,7 @@ function SectionTable({
               }
             : {}),
         }}
+        toolbar={notice}
         rowKey={(row) => row.id}
         rowAction="preview"
         onActiveChange={(row) => onChange({ selected: row.id })}

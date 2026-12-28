@@ -19,6 +19,7 @@ pub mod protocol;
 pub mod relay_probe;
 pub mod scope;
 pub mod service;
+pub mod spool_seal;
 pub mod stun;
 pub mod vectors;
 pub mod wake_registry;

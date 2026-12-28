@@ -3,7 +3,7 @@ title: Lavori in background
 description: Cosa elenca la schermata dei lavori in background, cosa mostra la pagina di un lavoro e cosa dice il dettaglio di un'esecuzione su come è finita.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -191,6 +191,8 @@ Un'esecuzione registrata prima che Veloq conservasse la fine di ogni esecuzione 
 ## Cosa ha trovato il controllo della libreria
 
 La pagina del controllo della libreria si apre con una frase sull'ultimo controllo: quando è stato eseguito e se non ha trovato nulla di sbagliato, ha ricostruito un indice, ha trovato righe che violano le regole della libreria, ha trovato danni, oppure non ha potuto girare e riproverà. Gli indici ricostruiti e le righe riportate da SQLite stanno dietro **Technical details**.
+
+Una ricostruzione della libreria che non ha potuto tenere alcune attività ha una riga in quella pagina. Toccala per elencare ciò che è andato perso, ogni attività per giorno, sport e fonte.
 
 ## Il registro completo
 

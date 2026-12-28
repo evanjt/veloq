@@ -206,6 +206,14 @@ pub struct ParsedStreams {
     pub velocity_smooth: Vec<f64>,
     pub distance: Vec<f64>,
     pub temp: Vec<f64>,
+    /// Weather at the activity, one value a sample: air and feels-like
+    /// temperature in degrees Celsius, wind and gust in metres per second, wind
+    /// direction in degrees. Empty when the response did not carry the series.
+    pub weather_temp: Vec<f64>,
+    pub feels_like: Vec<f64>,
+    pub wind_speed: Vec<f64>,
+    pub wind_gust: Vec<f64>,
+    pub wind_deg: Vec<f64>,
     /// W' balance, joules remaining.
     pub wbal: Vec<f64>,
     /// Grade-adjusted pace in minutes per kilometre, from `ga_velocity`, and
@@ -568,6 +576,13 @@ pub fn parse_streams(raw: Vec<StreamDto>) -> ParsedStreams {
             }
             "distance" => out.distance = select("distance", mask, &s.data, &mut misaligned),
             "temp" => out.temp = select("temp", mask, &s.data, &mut misaligned),
+            "weather_temp" => {
+                out.weather_temp = select("weather_temp", mask, &s.data, &mut misaligned)
+            }
+            "feels_like" => out.feels_like = select("feels_like", mask, &s.data, &mut misaligned),
+            "wind_speed" => out.wind_speed = select("wind_speed", mask, &s.data, &mut misaligned),
+            "wind_gust" => out.wind_gust = select("wind_gust", mask, &s.data, &mut misaligned),
+            "wind_deg" => out.wind_deg = select("wind_deg", mask, &s.data, &mut misaligned),
             "w_bal" => out.wbal = select("w_bal", mask, &s.data, &mut misaligned),
             "ga_velocity" => {
                 out.gap = select("ga_velocity", mask, &s.data, &mut misaligned)

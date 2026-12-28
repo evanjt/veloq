@@ -3,7 +3,7 @@ title: La pantalla Plan
 description: Una semana de tu plan junto a lo que hiciste, cómo abrirla y cómo añadir a la semana o copiar otra.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Cuando el día de una entrada ya pasó y no se emparejó ninguna actividad con e
 Abre un día y cada entrada tiene una tablita, con **{{label weekPlan.planned}}** a la izquierda y **{{label weekPlan.done}}** a la derecha, sin diferencia, porcentaje ni color entre ellas. Las filas son **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** y **{{label metrics.trainingLoad}}**, y luego una fila por ejercicio en una sesión de fuerza, con las series que planificaste junto a las series que registraste. Una cifra que ninguna fuente dio es un guion, nunca una suposición. Una entrada sin nada planificado quita la columna de lo planificado.
 
 **{{label plan.otherActivities}}** cuenta lo que hiciste y ninguna entrada reclamó. Tócalo para abrirlas.
+
+Una sesión abierta de esta semana tiene, junto a **{{label weekPlan.start}}**, **{{label weekPlan.placesRow}}**. Abre tus propias rutas y secciones que empiezan a menos de 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, primero la que mejor encaja con esa sesión, diez como máximo. Cada fila es una línea: nombre, longitud, a qué distancia y por qué encaja, con la cifra planificada junto a la del lugar. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** y **{{label weekPlan.placesClimbs}}** reducen la lista a secciones de ese tipo. Abrir la hoja nunca pide tu ubicación. Usa una posición que el móvil ya tiene, y si no mira alrededor de donde sueles salir, y dice cuál. **{{label weekPlan.placesNearMe}}** aparece cuando no se usó ninguna posición, y su toque es el único que puede pedirla. **{{label weekPlan.startHere}}** en una fila de ruta abre Grabar para esa sesión con la ruta ya seguida, y la lista de rutas de Grabar se abre entonces con **{{label recording.routeOverlay.fitsPlan}}**. Una fila de sección no tiene ese botón, porque una sección no se sigue en el móvil.
+
+¿Decidiste el martes dónde harás las cuestas del sábado? **{{label weekPlan.placeChoose}}** en una fila mantiene esa ruta o sección en la sesión, y la hoja del día muestra entonces su nombre donde estaba **{{label weekPlan.placesRow}}**. **{{label weekPlan.start}}** en una sesión con una ruta elegida abre Grabar con esa ruta ya seguida. La fila elegida dice **{{label weekPlan.placeClear}}**, que quita la elección. Cada cambio tiene un Deshacer. La elección es parte de tu plan, así que va en cada copia y vuelve con una restauración. Una sección que se retira después, o una ruta que se reagrupa, simplemente deja de mostrarse, y reaparece si la detección la devuelve.
 
 ## Carreras
 

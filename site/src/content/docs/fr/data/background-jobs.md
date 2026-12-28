@@ -3,7 +3,7 @@ title: Tâches d'arrière-plan
 description: Ce que liste l'écran des tâches d'arrière-plan, ce que montre la page d'une tâche, et ce que le détail d'une exécution dit sur sa fin.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ Une exécution enregistrée avant que Veloq ne garde la fin de chacune dit « {{
 ## Ce qu'a trouvé la vérification de la bibliothèque
 
 La page de la vérification de la bibliothèque s'ouvre sur une phrase sur la dernière vérification : quand elle a eu lieu et si elle n'a rien trouvé d'anormal, a reconstruit un index, a trouvé des lignes qui enfreignent les règles de la bibliothèque, a trouvé des dégâts, ou n'a pas pu tourner et réessaiera. Les index reconstruits et les lignes rapportées par SQLite se trouvent derrière **Technical details**.
+
+Une reconstruction de la bibliothèque qui n'a pas pu garder certaines activités a une ligne sur cette page. Touche-la pour lister ce qui a été perdu, chaque activité par jour, sport et source.
 
 ## Le journal complet
 

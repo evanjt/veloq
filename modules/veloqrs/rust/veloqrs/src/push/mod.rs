@@ -1432,7 +1432,7 @@ fn store_pushed_detail(
     let taken = in_incoming_library(install, incoming_athlete_id, |engine| {
         let detail = record_activity_detail(engine, activity_id, body)?;
         let owed = engine
-            .activity_owing_bodies(activity_id, crate::net::sync::DETAIL_STREAM_TYPES_KEY)
+            .activity_owing_bodies(activity_id, crate::net::sync::detail_stream_types_key())
             .map_err(|e| e.to_string())?;
         let owed = match owed {
             Some(gap) if detail.moved => Some(crate::persistence::BodiesOwed {

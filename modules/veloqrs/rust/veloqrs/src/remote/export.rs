@@ -30,6 +30,7 @@ use crate::persistence::export::BulkExportProgress;
 use crate::persistence::library_export::{
     LibraryExportForm, LibraryExportOptions, LibraryExportResult, RideNarrowing, UnreadableOriginal,
 };
+use crate::persistence::library_key::LibraryKeyMaterial;
 use crate::persistence::seal::Sealing;
 
 use super::import::{FREE_SPACE_MARGIN, MAX_BYTES, digest_of, files_root, hex};
@@ -59,7 +60,12 @@ pub type Poll = Box<dyn FnMut() -> Option<Built> + Send>;
 
 enum State {
     Building,
-    Ready { sha256: String, bytes: u64 },
+    /// `sealed` when the file on disk is a sealed spool, whose `bytes` are the plain archive's.
+    Ready {
+        sha256: String,
+        bytes: u64,
+        sealed: bool,
+    },
     Failed(String),
 }
 
@@ -108,6 +114,9 @@ pub struct Status {
 #[derive(Default)]
 pub struct Spools {
     exports: Vec<Export>,
+    /// The library key the process holds, which seals a spool as it finishes
+    /// and opens it as it is read. Refreshed by each entry point.
+    key: Option<LibraryKeyMaterial>,
 }
 
 static LAST_ID: AtomicU32 = AtomicU32::new(0);
@@ -192,6 +201,7 @@ impl Spools {
 
     /// Move a build that has finished on to ready, or to failed.
     fn settle(&mut self, device: &str, id: &str) -> Result<(), String> {
+        let key = self.key.clone();
         let export = self.find(device, id)?;
         let Some(poll) = export.poll.as_mut() else {
             return Ok(());
@@ -205,8 +215,12 @@ impl Spools {
             Ok(built) => {
                 export.rides = built.result.rides;
                 export.unreadable = built.result.unreadable_originals;
-                match seal(&export.part, &export.ready, built.digest) {
-                    Ok((sha256, bytes)) => State::Ready { sha256, bytes },
+                match seal(&export.part, &export.ready, built.digest, key.as_ref()) {
+                    Ok((sha256, bytes, sealed)) => State::Ready {
+                        sha256,
+                        bytes,
+                        sealed,
+                    },
                     Err(error) => State::Failed(error),
                 }
             }
@@ -232,7 +246,7 @@ impl Spools {
                 error: None,
                 unreadable_originals: Vec::new(),
             },
-            State::Ready { sha256, bytes } => Status {
+            State::Ready { sha256, bytes, .. } => Status {
                 state: "ready",
                 bytes: *bytes,
                 rides,
@@ -279,12 +293,14 @@ impl Spools {
     }
 }
 
-/// Check a whole archive and move it to its read name: its length and digest.
+/// Check a whole archive and move it to its read name, sealed under `key` when one is
+/// held: its length, digest and whether it is sealed.
 fn seal(
     part: &Path,
     ready: &Path,
     digest: std::io::Result<[u8; 32]>,
-) -> Result<(String, u64), String> {
+    key: Option<&LibraryKeyMaterial>,
+) -> Result<(String, u64, bool), String> {
     let digest = digest.map_err(|error| error.to_string())?;
     let size = std::fs::metadata(part)
         .map_err(|error| error.to_string())?
@@ -292,8 +308,17 @@ fn seal(
     if size > MAX_BYTES {
         return Err(format!("the archive is over {MAX_BYTES} bytes"));
     }
-    std::fs::rename(part, ready).map_err(|error| error.to_string())?;
-    Ok((hex(&digest), size))
+    let Some(key) = key else {
+        std::fs::rename(part, ready).map_err(|error| error.to_string())?;
+        return Ok((hex(&digest), size, false));
+    };
+    let sealed = super::spool_seal::seal_file(part, ready, key);
+    let _ = std::fs::remove_file(part);
+    if let Err(error) = sealed {
+        let _ = std::fs::remove_file(ready);
+        return Err(error.to_string());
+    }
+    Ok((hex(&digest), size, true))
 }
 
 /// `export.status` on a registry: poll the build and describe where it
@@ -318,11 +343,19 @@ pub fn read_shared(
     if length == 0 || length > MAX_READ {
         return Err(format!("length must be 1 to {MAX_READ} bytes"));
     }
-    let (path, bytes) = {
+    let (path, bytes, key) = {
         let mut held = registry.lock_recover();
+        let key = held.key.clone();
         let export = held.find(device, id)?;
         match &export.state {
-            State::Ready { bytes, .. } => (export.ready.clone(), *bytes),
+            State::Ready { bytes, sealed, .. } => {
+                let key = if *sealed {
+                    Some(key.ok_or("the library is locked, so the export cannot be read")?)
+                } else {
+                    None
+                };
+                (export.ready.clone(), *bytes, key)
+            }
             State::Failed(error) => return Err(format!("the export failed: {error}")),
             State::Building => return Err("the export is still building".into()),
         }
@@ -333,6 +366,19 @@ pub fn read_shared(
         ));
     }
     let take = length.min(bytes - offset);
+    if let Some(key) = key {
+        let opened = super::spool_seal::read_range(&path, &key, bytes, offset, take);
+        if opened.is_ok()
+            && let Ok(file) = File::open(&path)
+        {
+            let _ = file.set_modified(SystemTime::now());
+        }
+        return opened.map_err(|error| {
+            // A spool that does not open is never served again.
+            let _ = std::fs::remove_file(&path);
+            error.to_string()
+        });
+    }
     let mut file = File::open(&path).map_err(|error| error.to_string())?;
     file.seek(SeekFrom::Start(offset))
         .map_err(|error| error.to_string())?;
@@ -383,6 +429,7 @@ pub fn sweep_orphans(root: &Path) -> usize {
 
 static SPOOLS: Mutex<Spools> = Mutex::new(Spools {
     exports: Vec::new(),
+    key: None,
 });
 
 fn with_spools<R>(work: impl FnOnce(&mut Spools) -> R) -> R {
@@ -504,6 +551,7 @@ pub fn begin(
     let probe_root = root.clone();
     let free: FreeProbe = Arc::new(move || super::import::free_space(&probe_root));
     with_spools(|spools| {
+        spools.key = crate::persistence::library_key::held_library_key();
         spools.begin(&root, device, free, |dest, progress| {
             let handle = crate::persistence::export::library_export_background_narrowed(
                 db_path,
@@ -521,12 +569,14 @@ pub fn begin(
 /// `export.status` for `device`.
 pub fn status(device: &str, id: &str) -> Result<Status, String> {
     super::service::touch_transfer();
+    SPOOLS.lock_recover().key = crate::persistence::library_key::held_library_key();
     status_shared(&SPOOLS, device, id)
 }
 
 /// `export.read` for `device`.
 pub fn read(device: &str, id: &str, offset: u64, length: u64) -> Result<Vec<u8>, String> {
     super::service::touch_transfer();
+    SPOOLS.lock_recover().key = crate::persistence::library_key::held_library_key();
     read_shared(&SPOOLS, device, id, offset, length)
 }
 

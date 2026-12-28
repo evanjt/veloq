@@ -413,7 +413,7 @@ describeWithChromium('the connect page in a headless Chromium', () => {
         `(() => { const chip = document.querySelector('#connection .chip'); chip.focus(); chip.click(); })()`
       );
       await connect.until(
-        `[...document.querySelectorAll('#connection-details dd')].some((dd) => dd.textContent === 'Direct, on the same network')`
+        `[...document.querySelectorAll('#connection-details dd')].some((dd) => dd.textContent === 'Direct on this network')`
       );
       const details = await connect.evaluate<string[][]>(
         `[...document.querySelectorAll('#connection-details dt')].map((dt) => [dt.textContent, dt.nextSibling.textContent])`

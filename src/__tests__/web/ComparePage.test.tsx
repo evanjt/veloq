@@ -55,6 +55,11 @@ const streams = (offset: number) => ({
   velocitySmooth: '',
   gradeSmooth: '',
   temp: '',
+  weatherTemp: '',
+  feelsLike: '',
+  windSpeed: '',
+  windGust: '',
+  windDeg: '',
   wbal: '',
   gap: '',
 });

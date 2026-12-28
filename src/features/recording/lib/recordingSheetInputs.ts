@@ -14,6 +14,8 @@ export interface RouteOverlaySheetInput {
   selectedRouteId: string | null;
   /** The routes near the current fix, nearest first, listed above the rest */
   nearby?: NearbyRouteView[];
+  /** The routes that fit the plan entry the ride was opened for, listed first. */
+  fitting?: NearbyRouteView[];
 }
 
 /** What the data field picker sheet is opened with. */

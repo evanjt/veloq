@@ -3,7 +3,7 @@ title: L'orologio Garmin
 description: Mettere la schermata di Veloq su un orologio Garmin, il piano che l'orologio tiene, seguire un allenamento passo per passo e cosa può fare invece un iPhone.
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Garmin registra l'attività. Veloq no.
 
 L'orologio scrive nell'attività la voce che hai seguito. Quando l'attività arriva a Veloq viene unita a quella voce, e la voce risulta fatta. Se la voce non si trova, o ne corrispondono due, non viene unito nulla e l'attività resta non abbinata. Dalla tu a una voce, come descrive [Allenamenti pianificati](../planned-workouts/).
 
+## Scegliere le sezioni
+
+**{{label garminWatch.sections.listTitle}}** nella pagina **{{label garminWatch.title}}** elenca le sezioni che l'orologio tiene, ciascuna con il suo miglior tempo. Una riga dice quando un miglior tempo più recente aspetta di andare all'orologio. Ogni riga ha **{{label garminWatch.sections.alwaysInclude}}** e **{{label garminWatch.sections.leaveOut}}**. Una sezione che includi sempre viene inviata per prima. Una sezione che escludi non viene mai inviata. Tocca di nuovo la scelta per restituire la sezione a Veloq. Le tue scelte restano in un back-up e si cancellano all'uscita dall'account.
+
 ## Impostazioni
 
-Due impostazioni controllano l'orologio, e stanno in posti diversi.
+Tre impostazioni stanno nella pagina **{{label garminWatch.title}}**, sotto **{{label garminWatch.settings.title}}**. L'orologio mostra **{{label garminWatch.settings.waiting}}** finché non conferma ciascuna.
+
+- **{{label garminWatch.settings.show_sections}}** attiva o disattiva le sezioni nelle corse.
+- **{{label garminWatch.settings.buzz_finish}}** fa vibrare l'orologio al traguardo.
+- **{{label garminWatch.settings.buzz_rest}}** fa vibrare l'orologio quando finisce un riposo.
+
+Altre due impostazioni stanno altrove.
 
 - **{{label garminWatch.watchPlan.switch}}** sta nella pagina **{{label garminWatch.title}}**, e manda il piano all'orologio.
 - **{{label planReminder.vibrateSwitch}}** sta nella pagina **{{label planReminder.pageTitle}}**. Fa vibrare l'orologio a ogni passo, e anche il telefono.

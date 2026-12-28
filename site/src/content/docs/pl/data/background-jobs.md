@@ -3,7 +3,7 @@ title: "Zadania w tle"
 description: "Co wylicza ekran zadań w tle, co pokazuje strona zadania i co szczegóły przebiegu mówią o tym, jak się skończył."
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ Przebieg zapisany, zanim Veloq zaczął trzymać zakończenie każdego przebiegu
 ## Co znalazło sprawdzenie biblioteki
 
 Strona sprawdzenia biblioteki otwiera się zdaniem o ostatnim sprawdzeniu: kiedy było i czy nie znalazło nic złego, odbudowało indeks, znalazło wiersze łamiące reguły biblioteki, znalazło uszkodzenie, albo nie mogło działać i spróbuje ponownie. Odbudowane indeksy i linie zgłoszone przez SQLite siedzą za **Szczegóły techniczne**.
+
+Przebudowa biblioteki, która nie mogła zachować niektórych aktywności, ma wiersz na tej stronie. Stuknij go, żeby zobaczyć, co przepadło, każdą aktywność według dnia, sportu i źródła.
 
 ## Pełny dziennik
 

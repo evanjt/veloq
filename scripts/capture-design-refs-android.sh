@@ -100,10 +100,18 @@ else
 fi
 require_build
 
+# The recovery key shows only behind a screen lock, so an emulator holds a PIN for the capture.
+. "$here/lib/device-pin.sh"
+veloq_pin_set "${VELOQ_DEVICE_SERIAL:-${ANDROID_SERIAL:-}}" || exit 1
+pin_env=()
+while IFS= read -r a; do [ -n "$a" ] && pin_env+=("$a"); done <<EOF_PIN
+$(veloq_pin_args)
+EOF_PIN
+
 bar="$here/design-refs-status-bar.sh"
 masked=0
 if [ -z "${DESIGN_REFS_MAESTRO:-}" ]; then
-  trap '"$bar" release' EXIT
+  trap 'veloq_pin_clear; "$bar" release' EXIT
   "$bar" pin || { [ $? -eq 3 ] && masked=1 || exit 1; }
 fi
 
@@ -111,7 +119,7 @@ fi
 scroll_out=$(mktemp)
 node "$here/design-ref-scroll.js" >"$scroll_out" &
 scroll_pid=$!
-trap 'kill "$scroll_pid" 2>/dev/null || true; rm -f "$scroll_out"; [ -n "${DESIGN_REFS_MAESTRO:-}" ] || "$bar" release' EXIT
+trap 'veloq_pin_clear; kill "$scroll_pid" 2>/dev/null || true; rm -f "$scroll_out"; [ -n "${DESIGN_REFS_MAESTRO:-}" ] || "$bar" release' EXIT
 scroll_port=""
 for _ in $(seq 1 50); do
   scroll_port=$(head -n 1 "$scroll_out")
@@ -126,7 +134,7 @@ for theme in $themes; do
   rm -rf "screenshots/design-refs/$theme"
   mkdir -p "screenshots/design-refs/$theme"
   echo "$theme: setup"
-  timeout "$limit" "$maestro" test "$flows/setup.yaml" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" || {
+  timeout "$limit" "$maestro" test "$flows/setup.yaml" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" ${pin_env[@]+"${pin_env[@]}"} || {
     echo "design refs: setup hung or failed in $theme" >&2
     exit 1
   }
@@ -136,7 +144,7 @@ for theme in $themes; do
     name=$(basename "$flow" .yaml)
     [ -z "$only" ] || [ "$name" = "$only" ] || continue
     echo "$theme: $name"
-    timeout "$limit" "$maestro" test "$flow" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" || {
+    timeout "$limit" "$maestro" test "$flow" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" ${pin_env[@]+"${pin_env[@]}"} || {
       echo "design refs: $name failed or hung in $theme, stopping" >&2
       exit 1
     }

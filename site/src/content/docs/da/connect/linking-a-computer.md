@@ -3,7 +3,7 @@ title: Forbind en computer
 description: Scan én kode, så kan en browser læse dit bibliotek. Hvad du skal trykke på i hver ende, hvad du bliver spurgt om, og hvordan du fortryder.
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Et døgn efter, at en computer er forbundet, sender telefonen én notifikation, 
 
 ## Hvad den kan se
 
-En forbundet browser kan læse alt i dit bibliotek, som dens rettigheder tillader, og telefonen viser, hvem der læser, mens det sker. Der er ingen kopi på en Veloq-server. Som standard gemmer siden en forseglet kopi på computeren, så den stadig kan åbnes, når telefonen er væk, og kontomenuen har en kontakt til at gemme ingen. Detaljerne om, hvad der krydser linket, står i [hvad linket sender](../advanced/what-the-link-sends/).
+En forbundet browser kan læse alt i dit bibliotek, som dens rettigheder tillader, og telefonen viser, hvem der læser, mens det sker. Der er ingen kopi på en Veloq-server. Som standard gemmer siden en kopi i browseren, så den stadig kan åbnes, når telefonen er væk, og kontomenuen har en kontakt til at gemme ingen. Kopien er krypteret under en nøgle, der ligger i samme browserlager, så den er lige så privat som computerens konto og disk: enhver, der kan bruge den browser, kan læse den. På en delt computer skal du kun forbinde for én omgang eller slå kopien fra. Detaljerne om, hvad der krydser linket, står i [hvad linket sender](../advanced/what-the-link-sends/).
 
 ## Hvor længe det holder
 

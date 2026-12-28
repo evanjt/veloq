@@ -440,10 +440,11 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         mockFolderStopped = true;
       },
       startBackupFolder: () => {
-        mockStartFolder();
+        if (mockStartFolder() === false) return false;
         mockFolderStopped = false;
         mockFolderName = 'Documents/Veloq';
         mockSharedFolder = true;
+        return true;
       },
       isDeviceCopyStopped: () => mockFolderStopped,
       folderBackend: {
@@ -2015,7 +2016,7 @@ describe('BackupSection', () => {
         await render(<BackupSection part="all" />);
 
         expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
-          /backupDestinations\.device, backupDestinations\.folder/
+          /backupDestinations\.deviceTitle, backupDestinations\.folder/
         );
       });
 
@@ -3066,6 +3067,23 @@ describe('BackupSection', () => {
 
         expect(mockStartFolder).toHaveBeenCalledTimes(1);
         expect(screen.getByTestId('backup-carrier-folder')).toHaveTextContent(/Documents\/Veloq/);
+      });
+
+      it('leaves the device copy off when the choice cannot be saved', async () => {
+        mockFolderName = null;
+        mockSharedFolder = false;
+        mockFolderStopped = true;
+        mockStartFolder.mockReturnValueOnce(false);
+        await render(<BackupSection part="all" />);
+
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-carrier-folder-switch'));
+        });
+
+        expect(screen.getByTestId('backup-carrier-folder')).toHaveTextContent(
+          /backup\.carrierFolderNone/
+        );
+        expect(screen.getByTestId('backup-carrier-folder-switch')).not.toBeChecked();
       });
 
       it('does not name this phone when the device copy is off and a server is set up', async () => {

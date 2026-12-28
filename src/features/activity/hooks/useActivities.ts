@@ -8,7 +8,7 @@ import {
   readFeedCards,
 } from '@/features/activity/lib/engineActivityRecord';
 import {
-  DETAIL_STREAM_TYPES,
+  detailStreamTypes,
   readStreams,
   requestStreams,
 } from '@/features/activity/lib/engineStreams';
@@ -408,7 +408,7 @@ export function useActivityStreams(id: string) {
   // the query's own result already carries.
   const query = useQuery<ActivityStreams | null>({
     queryKey,
-    queryFn: () => readStreams(id, DETAIL_STREAM_TYPES),
+    queryFn: () => readStreams(id, detailStreamTypes()),
     // Streams NEVER change - infinite staleTime prevents refetching
     staleTime: Infinity,
     // Streams are the largest payloads (100-500KB each), so they go on the
@@ -419,7 +419,7 @@ export function useActivityStreams(id: string) {
   });
   const wait = useEngineBody(
     query.data != null,
-    () => requestStreams(id, DETAIL_STREAM_TYPES),
+    () => requestStreams(id, detailStreamTypes()),
     queryKey,
     // `undefined` is the query not having run, which is not the same as
     // nothing being stored, and asking then would fire before the read.

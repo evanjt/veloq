@@ -3,7 +3,7 @@ title: Routes en secties in vijf minuten
 description: Wat routes en secties zijn, waar ze in de app wonen en de twee dingen die je als eerste kunt doen.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Elke sectie bewaart één echt spoor: de lijn die een van je eigen activiteiten 
 
 De knop **{{label narrow.climb}}** beperkt de lijst op hoogtemeters, één maat tegelijk. **{{label narrow.climbTotal}}** gebruikt het cijfer dat elke rij toont: de stijging van een sectie die stijgt, de daling van een die daalt, en de grootste van de twee voor een die geen van beide doet. Het is in meters, of voet bij imperiale eenheden. **{{label narrow.climbGrade}}** gebruikt de gemiddelde helling van de sectie in procent, met teken, dus een daling heeft een negatief hellingspercentage. Een sectie zonder cijfer voor de maat die je koos wordt weggelaten zolang er een band van is ingesteld, en de andere maat kiezen wist de band die je had ingesteld. Metrische of imperiale eenheden volgen de instelling in [weergave, eenheden en taal](../../activities-and-the-map/display-units-and-language/).
 
-Tik op **{{label routes.filters}}** om hetzelfde beperkingspaneel te openen als dat van de routelijst. De knoppen **Binnen**, van vijf tot vijftig kilometer, houden de secties binnen de afstand die je kiest vanaf waar je bent, en hebben je locatie nodig. **{{label narrow.faster}}** en **{{label narrow.slower}}** houden de secties waarvan de recente passages die kant op gingen. Er kan er maar één van de twee worden ingesteld. De opmerking eronder luidt: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** en **{{label narrow.kindDescents}}** houden elke sectie, alleen die stijgen of alleen die dalen. **{{label narrow.lastDone}}** houdt de secties die je in de laatste 7, 30, 90 of 365 dagen hebt gedaan. Hoogtemeters, lengte en laatst gedaan openen één voor één.
+Tik op **{{label routes.filters}}** om hetzelfde beperkingspaneel te openen als dat van de routelijst. De knoppen **Binnen**, van vijf tot vijftig kilometer, houden de secties binnen de afstand die je kiest vanaf waar je bent, en hebben je locatie nodig. **{{label narrow.faster}}** en **{{label narrow.slower}}** houden de secties waarvan de laatste 3 passages die kant op gingen met meer dan de eigen spreiding van de sectie, zodra die zes passages heeft. Er kan er maar één van de twee worden ingesteld. De opmerking eronder luidt: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** en **{{label narrow.kindDescents}}** houden elke sectie, alleen die stijgen of alleen die dalen. **{{label narrow.lastDone}}** houdt de secties die je in de laatste 7, 30, 90 of 365 dagen hebt gedaan. Hoogtemeters, lengte en laatst gedaan openen één voor één.
 
 Met het paneel dicht verschijnt elk ingesteld filter als chip boven de lijst. Tik op het kruisje van een chip om alleen dat filter te verwijderen. **{{label narrow.clearAll}}** verwijdert ze allemaal zodra er twee of meer zijn ingesteld.
 

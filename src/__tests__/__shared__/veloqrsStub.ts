@@ -83,6 +83,28 @@ const sourceAdd = (tag: string) => ({
   new: (inner?: object) => ({ tag, inner }),
   instanceOf: (value: { tag?: string } | null | undefined) => value?.tag === tag,
 });
+/** The detail series the engine lists, as the fake engines of the suites answer. */
+export const ENGINE_DETAIL_STREAM_TYPES = [
+  'latlng',
+  'altitude',
+  'fixed_altitude',
+  'heartrate',
+  'watts',
+  'cadence',
+  'distance',
+  'time',
+  'velocity_smooth',
+  'grade_smooth',
+  'temp',
+  'weather_temp',
+  'feels_like',
+  'wind_speed',
+  'wind_gust',
+  'wind_deg',
+  'w_bal',
+  'ga_velocity',
+] as const;
+
 export const FfiSourceAdd = {
   Unchanged: sourceAdd('Unchanged'),
   Added: sourceAdd('Added'),
@@ -840,6 +862,22 @@ export enum FfiFollowStatus {
   OffRoute,
 }
 
+/** `FfiFitAnchor` as generated, where the fitting places were looked for. */
+export enum FfiFitAnchor {
+  Fix,
+  UsualStart,
+  None,
+}
+
+/** The tags of `FfiPlaceFit` as generated. */
+export enum FfiPlaceFit_Tags {
+  Nearest = 'Nearest',
+  Distance = 'Distance',
+  Time = 'Time',
+  WorkDistance = 'WorkDistance',
+  WorkTime = 'WorkTime',
+}
+
 /** `FfiNearbyKind` as generated, whether a nearby place is a route or a section. */
 export enum FfiNearbyKind {
   Route,
@@ -1300,6 +1338,13 @@ export enum FfiPlanOwner {
   Athlete,
 }
 
+/** `FfiFitTerrain` as generated. */
+export enum FfiFitTerrain {
+  All,
+  Flat,
+  Climbs,
+}
+
 /** The tags of `FfiPlanAnswer` as generated. */
 export enum FfiPlanAnswer_Tags {
   Entry = 'Entry',
@@ -1445,6 +1490,7 @@ export enum FfiWeekPlanCommand_Tags {
   Same = 'Same',
   NotSame = 'NotSame',
   UsePlan = 'UsePlan',
+  Place = 'Place',
 }
 
 /** The tags of `FfiPlanAnchor` as generated. */
@@ -2235,6 +2281,7 @@ export const routes = {
   setRouteName: jest.fn(),
   liveRouteOverlaps: jest.fn(),
   getNearbyPlaces: jest.fn(() => []),
+  getFittingPlaces: jest.fn(),
   getRoutePerformances: jest.fn(),
   excludeActivityFromRoute: jest.fn(),
   includeActivityInRoute: jest.fn(),
@@ -2355,6 +2402,7 @@ export const activities = {
   setCurveBody: jest.fn(),
   replaceCalendarEvents: jest.fn(),
   getActivityStreams: jest.fn(),
+  detailStreamTypes: jest.fn(() => [...ENGINE_DETAIL_STREAM_TYPES]),
   removeActivity: jest.fn(),
   debugCloneActivity: jest.fn(),
   getActivityHighlightsBundle: jest.fn(),
@@ -2580,6 +2628,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiJobCommandOutcome_Tags,
     FfiFollowDirection,
     FfiNearbyKind,
+    FfiFitAnchor,
+    FfiPlaceFit_Tags,
     FfiSectionSort,
     FfiSectionKind,
     FfiLoadMetric,
@@ -2626,6 +2676,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiPlannedCategory,
     FfiMayChange,
     FfiPlanOwner,
+    FfiFitTerrain,
     FfiPlanEntryKind,
     FfiPairOrigin,
     FfiWeekPlanCommand,

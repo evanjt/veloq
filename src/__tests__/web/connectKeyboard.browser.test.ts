@@ -3,7 +3,10 @@
  * control and every header control, and a page's own actions are not offered by the palette.
  *
  * Expected behaviour: on the list pages the tab stops from the top of the content to the list,
- * the list included, number three or fewer; each page that has actions of its own lists more
+ * the list included, number four or fewer, one for each group crossed (the filter row, the
+ * page's actions, the table bar and the list); a chip group on its own is one stop moved by the
+ * arrow keys; a segmented control inside a roving row is moved along by the arrows without
+ * changing its choice; each page that has actions of its own lists more
  * palette actions than the shell does alone; the heading the shell focuses on navigation draws
  * no outline.
  *
@@ -91,16 +94,74 @@ describeWithChromium('the connect page keyboard model in a headless Chromium', (
     return count;
   }
 
+  /** The page registers its actions after it draws, so the palette is opened again until they are in. */
+  async function paletteCountAbove(floor: number) {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const count = await paletteCount();
+      if (count > floor) return count;
+      await connect.evaluate('new Promise((resolve) => setTimeout(resolve, 250))');
+    }
+    return paletteCount();
+  }
+
   it.each([
-    ['activities', '#/activities'],
-    ['routes', '#/routes'],
-    ['sections', '#/sections'],
-    ['strength', '#/strength'],
+    ['activities', '#/activities', '#library'],
+    ['routes', '#/routes', '#routes-page'],
+    ['sections', '#/sections', '#sections-page'],
+    ['strength', '#/strength', '#strength'],
   ])(
-    'reaches the list on %s within three tab stops of the content',
-    async (_name, hash) => {
-      await go(hash, `document.querySelector('#content [role=grid], #content table') !== null`);
-      expect(await connect.evaluate<number>(STOPS_TO_LIST)).toBeLessThanOrEqual(3);
+    'reaches the list on %s within four groups of the content',
+    async (_name, hash, root) => {
+      // The page's own root is awaited: the list the previous page left would answer a bare grid.
+      await go(hash, `document.querySelector('${root} [role=grid], ${root} table') !== null`);
+      expect(await connect.evaluate<number>(STOPS_TO_LIST)).toBeLessThanOrEqual(4);
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'holds a chip group on its own to one tab stop moved by the arrow keys',
+    async () => {
+      await go('#/routes', `document.querySelector('#routes-page [data-kit=chips]') !== null`);
+      const result = await connect.evaluate<{ stops: number; moved: boolean }>(`(() => {
+        const group = [...document.querySelectorAll('#routes-page [data-kit=chips]')]
+          .find((g) => !g.parentElement.closest('[data-roving]'));
+        const chips = [...group.querySelectorAll('button')];
+        const stops = () => chips.filter((c) => c.tabIndex === 0).length;
+        const before = stops();
+        chips[0].focus();
+        chips[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        return { stops: before, moved: document.activeElement === chips[1] && stops() === 1 && chips[1].tabIndex === 0 };
+      })()`);
+      expect(result).toEqual({ stops: 1, moved: true });
+    },
+    TIMEOUT_MS
+  );
+
+  it(
+    'moves along a roving row past a segmented control without changing its choice',
+    async () => {
+      await go('#/calendar', `document.querySelector('#calendar-view') !== null`);
+      const result = await connect.evaluate<{
+        stops: number;
+        kept: boolean;
+        moved: boolean;
+      }>(`(async () => {
+        const group = document.querySelector('#calendar-view');
+        const radios = [...group.querySelectorAll('[role=radio]')];
+        const chosen = radios.findIndex((r) => r.getAttribute('aria-checked') === 'true');
+        const other = chosen === 0 ? 1 : 0;
+        radios[chosen].focus();
+        radios[chosen].dispatchEvent(new KeyboardEvent('keydown', { key: other > chosen ? 'ArrowRight' : 'ArrowLeft', bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const now = [...document.querySelectorAll('#calendar-view [role=radio]')];
+        return {
+          stops: group.closest('[data-roving]') ? now.filter((r) => r.tabIndex === 0).length : -1,
+          moved: document.activeElement === now[other],
+          kept: now[chosen].getAttribute('aria-checked') === 'true',
+        };
+      })()`);
+      expect(result).toEqual({ stops: 1, moved: true, kept: true });
     },
     TIMEOUT_MS
   );
@@ -116,7 +177,7 @@ describeWithChromium('the connect page keyboard model in a headless Chromium', (
       await go('#/no-such-page', `document.querySelector('#content') !== null`);
       const shell = await paletteCount();
       await go(hash, `document.querySelector('${root}') !== null`);
-      expect(await paletteCount()).toBeGreaterThan(shell);
+      expect(await paletteCountAbove(shell)).toBeGreaterThan(shell);
     },
     TIMEOUT_MS
   );

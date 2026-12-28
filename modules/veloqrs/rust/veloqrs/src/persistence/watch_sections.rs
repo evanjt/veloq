@@ -179,6 +179,52 @@ pub(crate) struct WatchOwed {
     pub drop: Vec<String>,
 }
 
+/// Whether a section is held ahead of the ranked ones: the athlete always includes it, or it is
+/// chosen for a session the watch's plan carries. A choice of never wins over both.
+fn always_held(
+    choices: &HashMap<String, WatchChoice>,
+    planned: &HashSet<String>,
+    id: &str,
+) -> bool {
+    match choices.get(id) {
+        Some(WatchChoice::Never) => false,
+        Some(WatchChoice::Always) => true,
+        None => planned.contains(id),
+    }
+}
+
+/// The sections chosen for an open session the watch's plan would send, of `sport`'s family, so a
+/// section picked for Saturday's intervals is on the watch whatever its rank. Nothing is written:
+/// once the session is answered or leaves the plan's days, the section falls back to the rank.
+/// `today` is the date of `now` in UTC, within a day of the local date the plan is sent by.
+fn planned_sections(conn: &Connection, now: i64, sport: &str) -> HashSet<String> {
+    use super::nearby_routes::NearbyKind;
+    let mut found = HashSet::new();
+    if !super::watch_plan::plan_on(conn) {
+        return found;
+    }
+    let Some(today) = chrono::DateTime::from_timestamp(now, 0)
+        .map(|at| at.date_naive().format("%Y-%m-%d").to_string())
+    else {
+        return found;
+    };
+    let Ok(entries) = super::watch_plan::gather(conn, &today) else {
+        return found;
+    };
+    let family = crate::sport::family_of(sport);
+    for entry in super::watch_plan::held_entries(&entries, &today) {
+        if crate::sport::family_of(&entry.sport) != family {
+            continue;
+        }
+        if let Some(place) = super::plan_places::chosen_of(conn, entry.owner, &entry.key)
+            && place.kind == NearbyKind::Section
+        {
+            found.insert(place.id);
+        }
+    }
+    found
+}
+
 /// Every section in the order the watch should take them: each one always included, then the
 /// rest by the relevance score's recency and engagement terms, none left out. The improvement
 /// and anomaly terms are left out: the watch shows a section the athlete is likely to run, not
@@ -186,6 +232,7 @@ pub(crate) struct WatchOwed {
 pub(crate) fn rank(
     candidates: Vec<Candidate>,
     choices: &HashMap<String, WatchChoice>,
+    planned: &HashSet<String>,
     now: i64,
 ) -> Vec<String> {
     let most_runs = candidates.iter().map(|c| c.runs).max().unwrap_or(0) as usize;
@@ -197,7 +244,7 @@ pub(crate) fn rank(
             let score = RECENCY_WEIGHT * recency_score(days)
                 + ENGAGEMENT_WEIGHT * engagement_score(c.runs, most_runs);
             (
-                choices.get(&c.id) == Some(&WatchChoice::Always),
+                always_held(choices, planned, &c.id),
                 score,
                 c.id,
             )
@@ -420,7 +467,8 @@ fn wanted_for(
         .iter()
         .map(|c| (c.id.clone(), c.last_date))
         .collect();
-    let ranked = rank(candidates, choices, now);
+    let planned = planned_sections(conn, now, sport);
+    let ranked = rank(candidates, choices, &planned, now);
     let starts: Vec<Option<(f64, f64)>> = ranked.iter().map(|id| section_start(conn, id)).collect();
     let placed_at: Vec<usize> = (0..ranked.len()).filter(|&i| starts[i].is_some()).collect();
     let points: Vec<(f64, f64)> = placed_at.iter().filter_map(|&i| starts[i]).collect();
@@ -454,7 +502,7 @@ fn wanted_for(
         .into_iter()
         .zip(area_of)
         .map(|(id, area)| Placed {
-            always: choices.get(&id) == Some(&WatchChoice::Always),
+            always: always_held(choices, &planned, &id),
             id,
             area,
         })

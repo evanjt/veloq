@@ -7,7 +7,7 @@
  * owns the screen.
  */
 import type { RoutePath } from '@/shared/app/navigation';
-import type { FfiPlannedEvent, FfiStepBlock, FfiWeekPlanLine } from 'veloqrs';
+import { FfiPlanOwner, type FfiPlannedEvent, type FfiStepBlock, type FfiWeekPlanLine } from 'veloqrs';
 import { planLine, type PlanLine } from './planFollow';
 import type { ActivityType } from '@/types';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
@@ -101,6 +101,34 @@ export function recordingEntryHref(
   const paired = pairedEventId != null ? `&pairedEventId=${pairedEventId}` : '';
   const line = lineId ? `&lineId=${encodeURIComponent(lineId)}` : '';
   return `/recording/${type}?from=${ENTRY_SCREEN_ENTRY}${paired}${line}`;
+}
+
+/**
+ * The entry a plan row starts: an own line by its key, a received entry by its event number,
+ * which a copy changed in Veloq does not send.
+ */
+export function planEntryHref(entry: {
+  sport: string;
+  eventId?: number | null | undefined;
+  changedHere?: unknown;
+  line?: { id: string } | null | undefined;
+}): RoutePath {
+  const type = entry.sport as ActivityType;
+  if (entry.line) return recordingEntryHref(type, undefined, entry.line.id);
+  return recordingEntryHref(type, entry.changedHere ? undefined : (entry.eventId ?? undefined));
+}
+
+/**
+ * The plan entry a recording was opened for, by the id its address carries: a line's key is the
+ * athlete's own, an event number is the source's.
+ */
+export function plannedEntryRef(
+  pairedEventId: number | undefined,
+  lineId: string | undefined
+): { owner: FfiPlanOwner; key: string } | null {
+  if (lineId) return { owner: FfiPlanOwner.Athlete, key: lineId };
+  if (pairedEventId != null) return { owner: FfiPlanOwner.Source, key: String(pairedEventId) };
+  return null;
 }
 
 /**

@@ -972,6 +972,12 @@ static TABLES: &[Table] = &[
          held, until it is",
     ).feeds(&[domain(Calendar), item(Activities, "activity_id")]),
     t(
+        "plan_places",
+        Record,
+        "the route or section the athlete chose for a planned entry, their line or a received \
+         event, kept while the place or the entry is not held, until it is",
+    ).feeds(&[domain(Calendar)]),
+    t(
         "plan_step_logs",
         Record,
         "when each step of a followed plan began and ended in a recording, with what the step \

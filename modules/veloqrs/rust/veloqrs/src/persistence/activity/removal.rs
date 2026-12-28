@@ -1012,6 +1012,7 @@ impl PersistentEngine {
              DELETE FROM plan_workouts;
              DELETE FROM plan_templates;
              DELETE FROM plan_pairs;
+             DELETE FROM plan_places;
              DELETE FROM plan_step_logs;
              DELETE FROM plan_stand_ins;
              DELETE FROM plan_links;

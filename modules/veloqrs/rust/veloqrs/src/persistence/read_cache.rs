@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use lru::LruCache;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use tracematch::RouteSignature;
 
 struct ReadCache {
@@ -655,10 +655,7 @@ fn serves(conn: &Connection) -> bool {
 fn stamp_connection(stamp: &mut Stamp) -> Option<&Connection> {
     if stamp.conn.is_none() {
         let path = stamp.path.clone()?;
-        match Connection::open_with_flags(
-            &path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ) {
+        match super::library_file::open_library(&path, super::library_file::Access::ReadOnly) {
             Ok(conn) => stamp.conn = Some(conn),
             Err(e) => {
                 log::warn!("veloqrs: [ReadCache] stamp connection to '{path}': {e:?}");

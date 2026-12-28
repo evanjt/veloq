@@ -388,6 +388,14 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // The dialog on turning the exchange off calls it once its strings land in every locale.
   'FitnessManager.turnOffPlanExchangeAndRemove':
     'the turn-off dialog calls it once its strings land in every locale',
+  // The library key's exports. The key store, the opener and the recovery
+  // screen call them, and those land after the engine side.
+  makeLibraryKey: 'the key store makes the library key with it once libraries are keyed',
+  setLibraryKey: 'each process hands the engine its key with it once libraries are keyed',
+  clearLibraryKey: 'sign-out and Delete library drop the held key with it once libraries are keyed',
+  wrapLibraryKey: 'saving a recovery key writes the wrap with it once libraries are keyed',
+  openLibraryKeyWrap: 'the recovery screen opens the wrap with it once libraries are keyed',
+  libraryKeyState: 'the opener reads where the library stands with it once libraries are keyed',
 };
 
 /**

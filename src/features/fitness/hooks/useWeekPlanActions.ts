@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  FfiNearbyKind,
   fitness,
   strength,
   type FfiActivityPlanEntry,
@@ -13,7 +14,7 @@ import {
 } from 'veloqrs';
 
 import { useOpenDayActivities, type DayActivity } from '@/features/activity/light';
-import { recordingEntryHref } from '@/features/recording';
+import { planEntryHref, useRecordingLiveStore } from '@/features/recording';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { getEngine } from '@/shared/native/engine';
@@ -43,6 +44,7 @@ import {
   activityCommands,
   nextDayCommand,
   nextWeekCommand,
+  placeCommand,
   type ActivityAction,
 } from '../lib/weekPlanSheet';
 import { lineName, shiftWeek, weekOf } from '../lib/weekPlanView';
@@ -285,13 +287,12 @@ export function useWeekPlanActions({
 
   // Start moves nothing: a received entry starts by its event number, an own one by its key.
   // A received entry changed in Veloq only answers the copy, so it sends no event number.
+  // A chosen route is held as the sport's followed one before Record opens, so it follows at once.
   const startEntry = useCallback((entry: FfiWeekPlanEntry) => {
-    const eventId = entry.changedHere ? undefined : (entry.eventId ?? undefined);
-    navigateTo(
-      entry.line
-        ? recordingEntryHref(entry.sport as DayActivity['type'], undefined, entry.line.id)
-        : recordingEntryHref(entry.sport as DayActivity['type'], eventId)
-    );
+    if (entry.place?.kind === FfiNearbyKind.Route) {
+      useRecordingLiveStore.getState().setRouteChoice(entry.sport, entry.place.id);
+    }
+    navigateTo(planEntryHref(entry));
   }, []);
 
   const openDay = useCallback(
@@ -328,6 +329,19 @@ export function useWeekPlanActions({
       }
       if (pick.kind === 'start') {
         startEntry(pick.entry);
+        return;
+      }
+      if (pick.kind === 'places') {
+        const chosen = await openSheet('sheets/plan-places', { entry: pick.entry });
+        if (chosen.kind !== 'selected') return;
+        const entryName = pick.entry.line ? lineName(pick.entry.line, t) : pick.entry.name;
+        const answer = chosen.value;
+        run(
+          [placeCommand(pick.entry, answer.kind === 'choose' ? answer.place : null)],
+          answer.kind === 'choose'
+            ? t('weekPlan.placeChosen', { place: answer.name, entry: entryName })
+            : t('weekPlan.placeCleared', { entry: entryName })
+        );
         return;
       }
       if (pick.kind === 'stand-in-hide') {

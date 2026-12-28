@@ -1175,6 +1175,15 @@ const READS: &[Method] = &[
         run: Run::Read(nearby_places),
     },
     Method {
+        name: "nearby.fit",
+        doc: "Routes and sections near a point that suit one planned session, best fit first, each with the session's figure beside the place's: at most ten starting within twenty-five kilometres, each line packed and capped when asked.",
+        params: "FfiLinkFitAsk",
+        result: "FfiLinkNearbyFit",
+        read: Some(Reading::LIVE),
+        scope: Scope::Read,
+        run: Run::Read(nearby_fit),
+    },
+    Method {
         name: "heatmap.tile",
         doc: "One heatmap tile as a PNG for the base map asked, or none for a tile with no heat or one not yet drawn.",
         params: "FfiLinkHeatmapTileAsk",

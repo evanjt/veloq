@@ -369,7 +369,12 @@ fn remove_retired_tiles(base: &Path) -> usize {
     let mut removed = 0;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !entry.file_name().to_string_lossy().starts_with(RETIRED_PREFIX) || !path.is_dir() {
+        if !entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(RETIRED_PREFIX)
+            || !path.is_dir()
+        {
             continue;
         }
         match std::fs::remove_dir_all(&path) {
@@ -922,7 +927,10 @@ fn background_generate_tiles(
     }
 
     // Open own SQLite connection (same pattern as section detection).
-    let conn = match Connection::open(db_path) {
+    let conn = match crate::persistence::library_file::open_library(
+        db_path,
+        crate::persistence::library_file::Access::Create,
+    ) {
         Ok(c) => {
             let _ = crate::persistence::apply_write_pragmas(&c);
             c

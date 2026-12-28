@@ -3,7 +3,7 @@ title: Rotas e seções em cinco minutos
 description: O que são rotas e seções, onde elas ficam no app e as duas coisas que vale fazer primeiro.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Cada seção guarda um trajeto real: a linha que uma das suas próprias atividad
 
 O botão **{{label narrow.climb}}** filtra a lista por subida, uma medida de cada vez. **{{label narrow.climbTotal}}** usa o valor que cada linha mostra: a subida de uma seção que sobe, a descida de uma que desce e o maior dos dois para uma que não faz nem um nem outro. É em metros, ou pés nas unidades imperiais. **{{label narrow.climbGrade}}** usa a inclinação média da seção em por cento, com sinal, então uma descida tem inclinação negativa. Uma seção sem valor para a medida escolhida fica de fora enquanto uma faixa dela estiver definida, e escolher a outra medida limpa a faixa que você tinha definido. Métrico ou imperial segue o ajuste em [exibição, unidades e idioma](../../activities-and-the-map/display-units-and-language/).
 
-Toque em **{{label routes.filters}}** para abrir o mesmo painel de filtros da lista de rotas. Os botões **Dentro de**, de cinco a cinquenta quilômetros, mantêm as seções dentro da distância que você escolher a partir de onde você está, e precisam da sua localização. **{{label narrow.faster}}** e **{{label narrow.slower}}** mantêm as seções cujas passagens recentes foram nessa direção. Só um dos dois pode ser definido. A nota embaixo diz: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** e **{{label narrow.kindDescents}}** mantêm todas as seções, só as que sobem ou só as que descem. **{{label narrow.lastDone}}** mantém as seções que você fez nos últimos 7, 30, 90 ou 365 dias. Subida, comprimento e última vez abrem um de cada vez.
+Toque em **{{label routes.filters}}** para abrir o mesmo painel de filtros da lista de rotas. Os botões **Dentro de**, de cinco a cinquenta quilômetros, mantêm as seções dentro da distância que você escolher a partir de onde você está, e precisam da sua localização. **{{label narrow.faster}}** e **{{label narrow.slower}}** mantêm as seções cujas últimas 3 passagens foram nessa direção acima da dispersão própria da seção, quando ela tem seis passagens. Só um dos dois pode ser definido. A nota embaixo diz: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** e **{{label narrow.kindDescents}}** mantêm todas as seções, só as que sobem ou só as que descem. **{{label narrow.lastDone}}** mantém as seções que você fez nos últimos 7, 30, 90 ou 365 dias. Subida, comprimento e última vez abrem um de cada vez.
 
 Com o painel fechado, cada filtro definido aparece como uma etiqueta acima da lista. Toque no x de uma etiqueta para remover só aquele filtro. **{{label narrow.clearAll}}** remove todos quando há dois ou mais definidos.
 

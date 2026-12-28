@@ -3,7 +3,7 @@ title: Dentro un'attività
 description: La mappa dietro il pannello, le schede, le carte delle statistiche e da dove viene ogni dato.
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ Alcune dicono da dove arrivano:
 
 - **Needs intervals.icu** sta dove ci sarebbero il recupero della frequenza cardiaca, lo sforzo o il meteo, per un'attività che intervals.icu non ha fornito.
 - **Terreno nuovo** è la quota dei quadrati di mappa toccati che nessuna attività precedente aveva. Vedi [terreno nuovo](../../maps-and-charts/advanced/new-ground/).
-- **{{label activity.stats.conditions}}** dà la temperatura dal meteo che intervals.icu tiene per l'attività, e la carta nomina intervals.icu. Una lettura di sensore è del tuo dispositivo, e la carta la chiama **{{label activity.stats.deviceSensor}}**.
+- **{{label activity.stats.conditions}}** dà la temperatura dal meteo che intervals.icu tiene per l'attività, e la carta nomina intervals.icu. I suoi dettagli danno l'intervallo di temperatura e di temperatura percepita, l'intervallo del vento, la raffica più forte e la direzione da cui veniva il vento, come {{label activity.stats.temperatureRange}}, {{label activity.stats.feelsLikeRange}}, {{label activity.stats.windRange}}, {{label activity.stats.strongestGust}} e {{label activity.stats.windFrom}}, letti dalle serie meteo che intervals.icu tiene. Una riga compare solo per una serie tenuta. Una lettura di sensore è del tuo dispositivo, e la carta la chiama **{{label activity.stats.deviceSensor}}**.
 
 ## Dove si trova
 

@@ -178,15 +178,18 @@ pub(super) fn against_usual_on(
         .iter()
         .position(|r| r.activity_id == activity_id)?;
     let this = &perf.records[mine];
-    let own_time = |r: &crate::SectionPerformanceRecord| {
-        if r.direction == "reverse" {
+    // An outing both ways is filed under its first direction and still holds a
+    // lap the other way, which counts toward that way's usual.
+    let reverse = this.direction == "reverse";
+    let time_this_way = |r: &crate::SectionPerformanceRecord| {
+        if reverse {
             r.best_reverse_time
         } else {
             r.best_forward_time
         }
     };
     let dated = |r: &crate::SectionPerformanceRecord| {
-        own_time(r)
+        time_this_way(r)
             // A zero is no time at all and would read as faster than any usual.
             .filter(|t| t.is_finite() && *t > 0.0)
             .map(|time| crate::stats::trend::DatedTime {
@@ -197,11 +200,8 @@ pub(super) fn against_usual_on(
     let this_effort = dated(this)?;
     // The records run oldest first, so what came after this activity is not
     // part of the usual it was judged against.
-    let earlier: Vec<crate::stats::trend::DatedTime> = perf.records[..mine]
-        .iter()
-        .filter(|r| r.direction == this.direction)
-        .filter_map(dated)
-        .collect();
+    let earlier: Vec<crate::stats::trend::DatedTime> =
+        perf.records[..mine].iter().filter_map(dated).collect();
     let gap = crate::stats::trend::gap_to_usual(
         &earlier,
         this_effort,

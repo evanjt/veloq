@@ -364,6 +364,31 @@ pub(in crate::remote::protocol) fn nearby_places(
     })
 }
 
+pub(in crate::remote::protocol) fn nearby_fit(
+    conn: &Connection,
+    ask: Value,
+) -> Result<Value, String> {
+    let ask: FfiLinkFitAsk = params(ask)?;
+    if !ask.latitude.is_finite() || !ask.longitude.is_finite() {
+        return Err("the point is not finite".to_owned());
+    }
+    let found = crate::persistence::screens::fitting_places::fitting_places(
+        conn,
+        ask.owner,
+        &ask.key,
+        Some((ask.latitude, ask.longitude)),
+        ask.terrain,
+        crate::persistence::nearby_routes::LineAsk {
+            max_points: ask.max_points,
+            packed: ask.packed,
+        },
+    );
+    to_result(&FfiLinkNearbyFit {
+        anchor: found.anchor,
+        places: found.places,
+    })
+}
+
 pub(in crate::remote::protocol) fn geo_section_version(
     conn: &Connection,
     ask: Value,

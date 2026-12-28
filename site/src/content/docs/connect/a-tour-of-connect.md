@@ -10,7 +10,7 @@ claims:
     proof: web/connect/router.ts
   - says: Saved views are kept on the phone, so every linked browser sees them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/saved_views.rs
-  - says: The page keeps a sealed copy and draws pages it already holds without the phone, dated as of the last sync.
+  - says: The page keeps a copy that anyone who can use that browser can read, and draws pages it already holds without the phone, dated as of the last sync.
     proof: web/connect/copy.ts
   - says: Every edit offers undo in a toast.
     proof: web/connect/ui/Toast.tsx

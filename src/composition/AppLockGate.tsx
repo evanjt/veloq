@@ -18,7 +18,8 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Keyboard, StyleSheet, View, type ViewInstance } from 'react-native';
+import { AppState, Keyboard, Platform, StyleSheet, View, type ViewInstance } from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
@@ -39,6 +40,7 @@ import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { showNotice } from '@/shared/ui/Notice';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 import { useFocusOnAppear } from '@/shared/ui/useFocusOnAppear';
+import { WindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { spacing, themePalette, typography } from '@/theme';
 
 interface AppLockGateProps {
@@ -129,6 +131,53 @@ export function AppLockGate({
     releaseSplash();
   }, []);
 
+  const screenView = (
+    <View
+      testID="app-lock-screen"
+      accessibilityViewIsModal
+      style={[styles.screen, { backgroundColor: palette.surfacePage }]}
+    >
+      <Text
+        accessibilityRole="header"
+        accessibilityLiveRegion="polite"
+        style={[styles.title, { color: palette.textPrimary }]}
+      >
+        {title}
+      </Text>
+      {failed ? (
+        <Text
+          testID="app-lock-failed"
+          accessibilityLiveRegion="polite"
+          style={[styles.message, { color: palette.textSecondary }]}
+        >
+          {t('appLock.failed')}
+        </Text>
+      ) : null}
+      <View style={styles.actions}>
+        <Button
+          ref={unlockButton}
+          testID="app-lock-unlock"
+          label={t('appLock.unlock')}
+          onPress={() => void ask()}
+        />
+        {returnRoute ? (
+          <Button
+            testID="app-lock-return"
+            variant="secondary"
+            label={t('recording.returnToRecording')}
+            onPress={() => returnToLiveSession(returnRoute)}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+
+  // A modal is refused while a form sheet is up, so iOS draws the screen in a window overlay,
+  // which sits over sheets, and reports it shown once mounted.
+  if (Platform.OS === 'ios') {
+    return covered ? <OverlayWindow onShow={onShow}>{screenView}</OverlayWindow> : null;
+  }
+
   return (
     <FullWindowModal
       visible={covered}
@@ -138,45 +187,19 @@ export function AppLockGate({
       onShow={onShow}
       onRequestClose={moveAppToBack}
     >
-      <View
-        testID="app-lock-screen"
-        accessibilityViewIsModal
-        style={[styles.screen, { backgroundColor: palette.surfacePage }]}
-      >
-        <Text
-          accessibilityRole="header"
-          accessibilityLiveRegion="polite"
-          style={[styles.title, { color: palette.textPrimary }]}
-        >
-          {title}
-        </Text>
-        {failed ? (
-          <Text
-            testID="app-lock-failed"
-            accessibilityLiveRegion="polite"
-            style={[styles.message, { color: palette.textSecondary }]}
-          >
-            {t('appLock.failed')}
-          </Text>
-        ) : null}
-        <View style={styles.actions}>
-          <Button
-            ref={unlockButton}
-            testID="app-lock-unlock"
-            label={t('appLock.unlock')}
-            onPress={() => void ask()}
-          />
-          {returnRoute ? (
-            <Button
-              testID="app-lock-return"
-              variant="secondary"
-              label={t('recording.returnToRecording')}
-              onPress={() => returnToLiveSession(returnRoute)}
-            />
-          ) : null}
-        </View>
-      </View>
+      {screenView}
     </FullWindowModal>
+  );
+}
+
+function OverlayWindow({ onShow, children }: { onShow: () => void; children: React.ReactNode }) {
+  useEffect(() => onShow(), [onShow]);
+  return (
+    <FullWindowOverlay>
+      <View style={StyleSheet.absoluteFill}>
+        <WindowInsets>{children}</WindowInsets>
+      </View>
+    </FullWindowOverlay>
   );
 }
 

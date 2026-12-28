@@ -51,7 +51,8 @@ function bodyMarker(): string {
  * The scripts the page asks for when it needs them and not while idle: the dialogs, the map
  * renderer and its styles, and the service worker with its wake script.
  */
-const ON_DEMAND = /^(CommandPalette|ConnectorExamples|KeysPane|maplibre|traceStyle|wake|sw)[-.]/;
+const ON_DEMAND =
+  /^(CommandPalette|ConnectorExamples|KeysPane|LabelDialog|maplibre|traceStyle|wake|sw)[-.]/;
 
 const chromium = findChromium();
 
@@ -142,6 +143,8 @@ describeWithChromium('the connect page loads each page as its own chunk', () => 
     'keeps the page on view until the next page script arrives, and shows a placeholder only when it is slow',
     async () => {
       await openOnSettings(/^Strength-/);
+      // The settings reads draw their own placeholder until they answer, which is not the page change's.
+      await connect.until(`document.querySelector('[data-kit="skeleton"]') === null`);
       await connect.evaluate(`location.hash = '#/strength'`);
       expect(
         await connect.evaluate(

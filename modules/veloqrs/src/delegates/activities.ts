@@ -787,6 +787,15 @@ export function getActivityStreams(
   );
 }
 
+/**
+ * The series the detail screen reads, as the engine keeps the list. Empty
+ * until the engine is up, which a caller treats as not yet known.
+ */
+export function detailStreamTypes(host: DelegateHost): string[] {
+  if (!host.ready) return [];
+  return host.engine.activities().detailStreamTypes();
+}
+
 export interface CalendarEventBodyInput {
   eventId: string;
   /** Event day as epoch seconds. */

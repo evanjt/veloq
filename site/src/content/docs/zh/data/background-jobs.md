@@ -3,7 +3,7 @@ title: 后台任务
 description: 后台任务界面列出什么，任务的页面显示什么，以及一次运行的详情怎么说明它是怎么结束的。
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -191,6 +191,8 @@ Garmin 拉取在运行时提供“暂停”和“取消运行”。暂停会持�
 ## 资料库检查发现了什么
 
 资料库检查的页面以一句话打头，说明上一次检查：它什么时候运行，以及它是什么都没发现、重建了索引、发现有违反资料库规则的行、发现了损坏，还是没能运行、之后会再试。它重建的索引和 SQLite 报告的行，都放在 **技术详情** 后面。
+
+资料库重建时若有些活动没能保留，该页面上会有一行。点它可以列出丢失的内容，每条按日期、运动和来源显示。
 
 ## 完整日志
 

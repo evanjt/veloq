@@ -3,9 +3,9 @@
  * chooses Compare from the bulk bar.
  *
  * Expected behaviour: the address opens the exercises compare view naming both exercises; each
- * exercise is one line on each of the two charts, in one colour per exercise; the sessions table
- * holds both exercises' sessions in date order, newest first, with the exercise named on each row;
- * and no read fails.
+ * exercise is a dot per session on the one chart of the figure the address names, in one colour per
+ * exercise; the sessions table holds both exercises' sessions in date order, newest first, with the
+ * exercise named on each row; and no read fails.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -91,7 +91,7 @@ describeWithChromium('the exercises compare view on the demo phone', () => {
         TIMEOUT_MS
       );
       await connect.until(
-        `document.querySelectorAll('#compare-page path.mark-line').length === 2`,
+        `document.querySelectorAll('#compare-chart circle.mark-dot').length > 0`,
         TIMEOUT_MS
       );
 
@@ -100,10 +100,10 @@ describeWithChromium('the exercises compare view on the demo phone', () => {
       );
       expect(compared).toEqual([BENCH, SQUAT]);
 
-      const strokes = await connect.evaluate<string[]>(
-        `[...document.querySelectorAll('#compare-page path.mark-line')].map((path) => path.getAttribute('stroke'))`
+      const fills = await connect.evaluate<string[]>(
+        `[...document.querySelectorAll('#compare-chart circle.mark-dot')].map((dot) => dot.getAttribute('fill'))`
       );
-      expect(new Set(strokes).size).toBe(2);
+      expect(new Set(fills).size).toBe(2);
 
       const sessions = await connect.evaluate<{ key: string; date: string; exercise: string }[]>(
         `[...document.querySelectorAll('#exercise-compare-sessions tbody tr[data-row]')].map((row) => ({

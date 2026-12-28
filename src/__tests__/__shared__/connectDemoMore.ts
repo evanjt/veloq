@@ -469,6 +469,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     zonesOrigin: 'intervals',
     seriesOrigin: 'intervals',
     seriesComputedHere: false,
+    weather: null,
     suppliedParts: [],
     filledSeries: [],
     placesSummary: { heldAt: [], attention: null },
@@ -2926,6 +2927,7 @@ export function moreResults(
     'geo.routeAttempts': first('geo.routeAttempts'),
     'geo.section': first('geo.section'),
     'nearby.places': { places: [] },
+    'nearby.fit': { anchor: 'none', places: [] },
     'geo.sectionVersion': first('geo.sectionVersion'),
     'geo.sectionPasses': first('geo.sectionPasses'),
     'export.begin': { exportId: 'demo-export' },
@@ -3229,6 +3231,8 @@ export function moreResults(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     },
     'calendar.weekEdit': {
@@ -3240,6 +3244,8 @@ export function moreResults(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     },
     'calendar.weekMove': {
@@ -3251,6 +3257,8 @@ export function moreResults(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     },
     'calendar.weekRemove': {
@@ -3262,6 +3270,8 @@ export function moreResults(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     },
     'calendar.weekFillAccept': {
@@ -3273,6 +3283,8 @@ export function moreResults(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     },
     'calendar.weekFillPreview': {

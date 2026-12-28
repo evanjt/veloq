@@ -466,6 +466,13 @@ const GUARDS = [
       'a std File lock in the engine, which Android refuses at runtime and which closed the engine on every Android launch',
   },
   {
+    name: 'check:rust-library-opens',
+    kind: 'correctness',
+    cmd: node('check-rust-library-opens.mjs'),
+    catches:
+      'a library connection opened without the key, which reads a keyed library as damaged and sets it aside',
+  },
+  {
     name: 'check:rust-embeds',
     kind: 'correctness',
     cmd: node('check-rust-embeds.mjs'),

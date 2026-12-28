@@ -144,6 +144,7 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => true,
       getEngine: () => ({
         getPlannedEvents: () => mockEventsRecordingRoutePlannedRun,
+        getFittingPlaces: () => ({ places: [] }),
         subscribe: () => () => {},
       }),
     }),

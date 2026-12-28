@@ -78,6 +78,7 @@ pub(super) const CURRENT_TABLES: &[&str] = &[
     "phone_series_checked",
     "plan_links",
     "plan_pairs",
+    "plan_places",
     "plan_stand_ins",
     "plan_step_logs",
     "plan_templates",

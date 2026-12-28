@@ -1532,6 +1532,29 @@ mod findings_over_plain_performances {
             Some((1, 10))
         );
     }
+
+    /// Scenario: the earlier outings crossed the section both ways, so each is
+    /// filed under its first direction and holds a reverse lap as well.
+    ///
+    /// Expected behaviour: a reverse outing is judged against those reverse
+    /// laps, as the activity screen's card for the section judges it.
+    #[test]
+    fn against_usual_counts_the_reverse_laps_of_an_outing_both_ways() {
+        let both_ways =
+            |id: &str, day: i64| outing(id, day, &[("same", 120.0), ("reverse", 100.0)]);
+        let records = vec![
+            outing("r1", -5, &[("reverse", 60.0)]),
+            outing("r2", -4, &[("reverse", 60.0)]),
+            both_ways("b1", -3),
+            both_ways("b2", -2),
+            both_ways("b3", -1),
+            outing("a1", 0, &[("reverse", 90.0)]),
+        ];
+        assert_eq!(
+            against_usual_on(&performances(records), "a1"),
+            Some((1, 10))
+        );
+    }
 }
 
 /// The pooled reader uses committed rows and the athlete's section names.

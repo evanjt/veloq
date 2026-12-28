@@ -8,7 +8,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use rusqlite::{OpenFlags, OptionalExtension, Result as SqlResult};
+use rusqlite::{OptionalExtension, Result as SqlResult};
 
 use super::PersistentEngine;
 use crate::GpsPoint;
@@ -1199,7 +1199,7 @@ fn copy_in_one_step(
 fn copy_database_snapshot(db_path: &str, dest_path: &str) -> Result<(), String> {
     let _read = super::suspension::begin_read()
         .ok_or_else(|| "The snapshot was refused while the engine is suspended".to_string())?;
-    let source = rusqlite::Connection::open(db_path)
+    let source = super::library_file::open_library(db_path, super::library_file::Access::Create)
         .map_err(|e| format!("Failed to open backup source: {}", e))?;
     // A WAL read can still meet a transient busy, in recovery or when a
     // checkpoint resets the WAL index. Wait it out rather than failing the
@@ -1207,8 +1207,9 @@ fn copy_database_snapshot(db_path: &str, dest_path: &str) -> Result<(), String> 
     source
         .busy_timeout(std::time::Duration::from_secs(5))
         .map_err(|e| format!("Failed to set backup busy timeout: {}", e))?;
-    let mut dest = rusqlite::Connection::open(dest_path)
-        .map_err(|e| format!("Failed to open backup destination: {}", e))?;
+    let mut dest =
+        super::library_file::open_library(dest_path, super::library_file::Access::Create)
+            .map_err(|e| format!("Failed to open backup destination: {}", e))?;
     super::backup_exclusion::keep_library_out_of_backup(dest_path);
     let copied = copy_in_one_step(&source, &mut dest);
     super::backup_exclusion::keep_library_out_of_backup(dest_path);

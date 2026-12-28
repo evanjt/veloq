@@ -3,7 +3,7 @@ title: Het Garmin-horloge
 description: Het Veloq-scherm op een Garmin-horloge zetten, het plan dat het horloge bewaart, een training stap voor stap volgen en wat een iPhone in plaats daarvan kan.
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Garmin neemt de activiteit op. Veloq niet.
 
 Het horloge schrijft de vermelding die je volgde in de activiteit. Als de activiteit Veloq bereikt, wordt hij aan die vermelding gekoppeld, en de vermelding staat als gedaan. Is de vermelding niet te vinden, of passen er twee, dan wordt er niets gekoppeld en blijft de activiteit ongekoppeld. Geef hem dan zelf aan een vermelding, zoals [Geplande trainingen en routes](../planned-workouts/) beschrijft.
 
+## De secties kiezen
+
+**{{label garminWatch.sections.listTitle}}** op de pagina **{{label garminWatch.title}}** toont de secties die het horloge bewaart, elk met zijn beste tijd. Een rij zegt wanneer een nieuwere beste tijd wacht om naar het horloge te gaan. Elke rij heeft **{{label garminWatch.sections.alwaysInclude}}** en **{{label garminWatch.sections.leaveOut}}**. Een sectie die je altijd opneemt, wordt als eerste verstuurd. Een sectie die je weglaat, wordt nooit verstuurd. Tik de keuze nog eens aan om de sectie terug aan Veloq te geven. Je keuzes zitten in een back-up en worden gewist bij uitloggen.
+
 ## Instellingen
 
-Twee instellingen sturen het horloge, en ze staan op verschillende plekken.
+Drie instellingen staan op de pagina **{{label garminWatch.title}}** onder **{{label garminWatch.settings.title}}**. Het horloge toont **{{label garminWatch.settings.waiting}}** tot het elke bevestigt.
+
+- **{{label garminWatch.settings.show_sections}}** zet secties tijdens hardlopen aan of uit.
+- **{{label garminWatch.settings.buzz_finish}}** laat het horloge trillen bij de finish.
+- **{{label garminWatch.settings.buzz_rest}}** laat het horloge trillen als een rust eindigt.
+
+Twee andere instellingen staan elders.
 
 - **{{label garminWatch.watchPlan.switch}}** staat op de pagina **{{label garminWatch.title}}** en stuurt het plan naar het horloge.
 - **{{label planReminder.vibrateSwitch}}** staat op de pagina **{{label planReminder.pageTitle}}**. Het laat het horloge bij elke stap trillen, en de telefoon ook.

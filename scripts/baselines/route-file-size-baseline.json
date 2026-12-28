@@ -107,6 +107,7 @@
   "src/app/sheets/plan-for-activity.tsx": 6,
   "src/app/sheets/plan-line.tsx": 6,
   "src/app/sheets/plan-move.tsx": 6,
+  "src/app/sheets/plan-places.tsx": 6,
   "src/app/sheets/plan-race.tsx": 6,
   "src/app/sheets/plan-share.tsx": 6,
   "src/app/sheets/plan-stand-in.tsx": 6,

@@ -3,7 +3,7 @@ title: バックグラウンドジョブ
 description: バックグラウンドジョブ画面の一覧、ジョブのページの内容、実行の詳細が終わり方について伝えること。
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ Veloq が各実行の終わり方を記録するようになる前の実行に�
 ## ライブラリチェックの結果
 
 ライブラリチェックのページは、前回のチェックについての 1 文から始まります。いつ実行したか、問題なしだったか、インデックスを再構築したか、ライブラリの決まりに反する行を見つけたか、破損を見つけたか、実行できず再試行するか、のどれかです。再構築したインデックスと SQLite が報告した行は、**Technical details** の奥にあります。
+
+ライブラリの再構築で一部のアクティビティを残せなかったときは、そのページに行が出ます。タップすると、失われたものが日、スポーツ、ソースごとに並びます。
 
 ## 全ログ
 

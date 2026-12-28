@@ -6,6 +6,7 @@ import {
   FfiWeekPlanPriority,
   type FfiEntryExchangeAnswer,
   type FfiPairCandidate,
+  type FfiPlaceRef,
   type FfiUnlinkedReceived,
   type FfiWeekPlanDraft,
   type FfiWeekPlanActivity,
@@ -73,6 +74,7 @@ export type PlanDayAnswer =
   | { kind: 'add' }
   | { kind: 'start'; entry: FfiWeekPlanEntry }
   | { kind: 'activities' }
+  | { kind: 'places'; entry: FfiWeekPlanEntry }
   | { kind: 'edit'; line: FfiWeekPlanLine }
   | { kind: 'next-day'; line: FfiWeekPlanLine }
   | { kind: 'move'; line: FfiWeekPlanLine }
@@ -158,6 +160,27 @@ export interface PlanActivitySheetInput {
   /** The Monday the list starts on, the entry's own week. */
   week: string;
   today: string;
+}
+
+/** What the places sheet opens on: the entry whose fitting routes and sections it lists. */
+export interface PlanPlacesSheetInput {
+  entry: FfiWeekPlanEntry;
+}
+
+/** What the places sheet answers: a place chosen for the entry, or the choice taken off. */
+export type PlanPlacesAnswer =
+  { kind: 'choose'; place: FfiPlaceRef; name: string } | { kind: 'clear' };
+
+/** The command that chooses `place` for `entry`, or takes its choice off with none. */
+export function placeCommand(
+  entry: Pick<FfiWeekPlanEntry, 'owner' | 'key'>,
+  place: FfiPlaceRef | null
+): FfiWeekPlanCommand {
+  return FfiWeekPlanCommand.Place.new({
+    owner: entry.owner,
+    entry: entry.key,
+    ...(place ? { place } : {}),
+  }) as never;
 }
 
 /** What the fill sheet opens on: the week filled and the preview the engine answered. */

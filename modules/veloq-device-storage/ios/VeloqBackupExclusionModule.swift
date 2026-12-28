@@ -39,6 +39,7 @@ public final class VeloqBackupExclusionModule: Module {
     var url = path
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
+    values.fileProtection = .completeUntilFirstUserAuthentication
     try url.setResourceValues(values)
     let read = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
     return read.isExcludedFromBackup ?? false

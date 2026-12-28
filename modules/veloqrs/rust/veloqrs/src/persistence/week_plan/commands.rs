@@ -84,6 +84,29 @@ pub(super) fn fold(into: &mut WeekPlanChange, next: WeekPlanChange) {
     }
     into.same_after.retain(|s| !touched.contains(&s.line_id));
     into.same_after.extend(next.same_after);
+    let same_entry = |a: &crate::persistence::plan_places::PlanPlace,
+                      b: &crate::persistence::plan_places::PlanPlace| {
+        a.owner == b.owner && a.entry == b.entry
+    };
+    let touched: Vec<crate::persistence::plan_places::PlanPlace> = next
+        .places_before
+        .iter()
+        .chain(&next.places_after)
+        .cloned()
+        .collect();
+    for place in &next.places_before {
+        let known = into
+            .places_before
+            .iter()
+            .chain(&into.places_after)
+            .any(|p| same_entry(p, place));
+        if !known {
+            into.places_before.push(place.clone());
+        }
+    }
+    into.places_after
+        .retain(|p| !touched.iter().any(|t| same_entry(p, t)));
+    into.places_after.extend(next.places_after);
 }
 
 /// The mark a line holds, as the list a change carries.
@@ -225,6 +248,24 @@ fn run_one(
             }
         }
         WeekPlanCommand::UsePlan { id, anchor } => plan_use::use_plan(tx, id, anchor, now)?,
+        WeekPlanCommand::Place {
+            owner,
+            entry,
+            place,
+        } => {
+            let (before, after) = crate::persistence::plan_places::choose(
+                tx,
+                *owner,
+                entry,
+                place.as_ref(),
+                now,
+            )?;
+            WeekPlanChange {
+                places_before: before.into_iter().collect(),
+                places_after: after.into_iter().collect(),
+                ..WeekPlanChange::default()
+            }
+        }
         WeekPlanCommand::AddFor { activity_id, draft } => {
             let added = add_line(tx, draft, now)?;
             let pairs = assign_activity(
@@ -463,6 +504,44 @@ pub fn undo(
                     .cloned()
                     .collect(),
                 same_after: was.cloned().into_iter().collect(),
+                ..WeekPlanChange::default()
+            },
+        );
+    }
+    // A chosen place must still be as the change left it.
+    let mut chosen: Vec<(crate::persistence::calendar::FfiPlanOwner, &str)> = Vec::new();
+    for place in change.places_before.iter().chain(&change.places_after) {
+        if !chosen
+            .iter()
+            .any(|(owner, entry)| *owner == place.owner && *entry == place.entry)
+        {
+            chosen.push((place.owner, place.entry.as_str()));
+        }
+    }
+    let left_of = |list: &[crate::persistence::plan_places::PlanPlace],
+                   owner: crate::persistence::calendar::FfiPlanOwner,
+                   entry: &str| {
+        list.iter()
+            .find(|p| p.owner == owner && p.entry == entry)
+            .cloned()
+    };
+    for &(owner, entry) in &chosen {
+        let held =
+            crate::persistence::plan_places::read(&tx, owner, entry).map_err(|e| e.to_string())?;
+        if held != left_of(change.places_after.as_slice(), owner, entry) {
+            return Err(WeekPlanRefusal::Changed(entry.to_owned()));
+        }
+    }
+    for &(owner, entry) in &chosen {
+        let was = left_of(change.places_before.as_slice(), owner, entry);
+        crate::persistence::plan_places::put_back(&tx, owner, entry, was.as_ref())?;
+        fold(
+            &mut current,
+            WeekPlanChange {
+                places_before: left_of(change.places_after.as_slice(), owner, entry)
+                    .into_iter()
+                    .collect(),
+                places_after: was.into_iter().collect(),
                 ..WeekPlanChange::default()
             },
         );

@@ -3,7 +3,7 @@ title: Baggrundsjob
 description: Hvad skærmen med baggrundsjob viser, hvad et jobs side viser, og hvad detaljerne for en kørsel siger om, hvordan den endte.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ En kørsel, der blev registreret, før Veloq gemte slutningen af hver kørsel, s
 ## Hvad bibliotekstjekket fandt
 
 Bibliotekstjekkets side åbner med en sætning om det seneste tjek: hvornår det kørte, og om det intet fandt galt, genopbyggede et indeks, fandt rækker, der bryder bibliotekets regler, fandt skade, eller ikke kunne køre og prøver igen. De indeks, det genopbyggede, og de linjer, SQLite rapporterede, ligger bag **Tekniske detaljer**.
+
+En genopbygning af biblioteket, der ikke kunne beholde nogle aktiviteter, har en række på den side. Tryk på den for at se, hvad der gik tabt, hver efter dag, sport og kilde.
 
 ## Den fulde log
 

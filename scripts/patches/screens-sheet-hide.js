@@ -13,6 +13,11 @@
 // under another is still on screen, so typing in the upper one left the lower one fully open.
 // Here a sheet answers the keyboard only while the focused view is inside it, and lifts with the
 // keyboard from then until the keyboard is gone, so one closed with its keyboard up still settles.
+//
+// A sheet is lifted above the keyboard only by the frames of the keyboard's own animation. With
+// the system's animations off none arrives, so a content-sized sheet stayed under the keyboard.
+// The sheet now also takes the final inset it is given when no keyboard animation is running,
+// and again when one ends, so it rests in the same place whether or not the keyboard animates.
 const { definePatch, runCli } = require('./lib');
 
 const FILE = 'android/src/main/java/com/swmansion/rnscreens/bottomsheet/SheetDelegate.kt';
@@ -32,8 +37,8 @@ const HIDE_EDIT = [
 `,
 ];
 
-/** Each edit as the package ships the lines and as the patch leaves them. */
-const EDITS = [
+/** The edits of the revision before the final-inset one, which every later list begins with. */
+const SHARED_EDITS = [
   HIDE_EDIT,
   [
     `    private var keyboardState: KeyboardState = KeyboardNotVisible
@@ -65,8 +70,47 @@ const EDITS = [
   ],
 ];
 
-/** The edits as an earlier revision left them, which an installed package may still carry. */
-const SUPERSEDED = [[HIDE_EDIT]];
+/** Each edit as the package ships the lines and as the patch leaves them. */
+const EDITS = [
+  ...SHARED_EDITS,
+  [
+    `    private val keyboardHandlerCallback = KeyboardHandler()
+`,
+    `    private val keyboardHandlerCallback = KeyboardHandler()
+    private var keyboardAnimations: Int = 0
+    private var lastKeyboardInsets: WindowInsetsCompat? = null
+`,
+  ],
+  [
+    `        // This listener runs at the decor-view level`,
+    `        lastKeyboardInsets = insets
+        if (keyboardAnimations == 0) handleKeyboardInsetsProgress(insets)
+
+        // This listener runs at the decor-view level`,
+  ],
+  [
+    `    internal fun notifyKeyboardAnimationStart() {
+        screen.sheetAnimationCoordinator`,
+    `    internal fun notifyKeyboardAnimationStart() {
+        keyboardAnimations++
+        screen.sheetAnimationCoordinator`,
+  ],
+  [
+    `    internal fun notifyKeyboardAnimationEnd() {
+        screen.sheetAnimationCoordinator.notifyKeyboardAnimationEnd()
+        screen.footer?.notifyKeyboardAnimationEnd()
+`,
+    `    internal fun notifyKeyboardAnimationEnd() {
+        keyboardAnimations = maxOf(0, keyboardAnimations - 1)
+        screen.sheetAnimationCoordinator.notifyKeyboardAnimationEnd()
+        screen.footer?.notifyKeyboardAnimationEnd()
+        if (keyboardAnimations == 0) lastKeyboardInsets?.let { handleKeyboardInsetsProgress(it) }
+`,
+  ],
+];
+
+/** The edits as earlier revisions left them, which an installed package may still carry. */
+const SUPERSEDED = [[HIDE_EDIT], SHARED_EDITS];
 
 const patch = definePatch({
   id: 'screens-sheet-hide',

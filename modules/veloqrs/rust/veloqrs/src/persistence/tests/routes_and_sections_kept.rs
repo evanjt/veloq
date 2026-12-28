@@ -1100,10 +1100,6 @@ type Allowed = (
     &'static [&'static str],
 );
 
-const EXPORTS: &[Way] = &[Way::SealedExport, Way::OpenExport];
-/// The restores whose rides land after the record, a pack or a sync at a
-/// time.
-const OVER_PASSES: &[Way] = &[Way::Destination, Way::Metadata];
 const GROWN_APART: &[Way] = &[Way::InDateOrder, Way::OutOfOrder];
 const OUT_OF_ORDER: &[Way] = &[Way::OutOfOrder];
 const IN_ORDER: &[Way] = &[Way::InDateOrder];
@@ -1121,11 +1117,6 @@ const IN_DATE_ORDER: &str = "one fold of every ride cuts one catalogue, and a li
     so the numbers and a split child's id follow the history a library lived through, and every \
     numbered label and list order by name or by id follows them. A name the athlete typed is not \
     in it";
-
-// What a fix still owes.
-const RANKS_RECOMPUTED: &str = "a restore keeps every section id and recomputes the pooled \
-    rank, so a section the library left unranked, or ranked from an earlier pooling, takes \
-    another place in the lists ordered by it";
 
 const ALLOWED: &[Allowed] = &[
     (OUT_OF_ORDER, "route", "id", &[OTHER_SEQUENCE]),
@@ -1145,8 +1136,6 @@ const ALLOWED: &[Allowed] = &[
     (IN_ORDER, "section", "number", &[IN_DATE_ORDER]),
     (IN_ORDER, "section", "name", &[IN_DATE_ORDER]),
     (IN_ORDER, "section", "list place", &[IN_DATE_ORDER]),
-    (EXPORTS, "section", "list place", &[RANKS_RECOMPUTED]),
-    (OVER_PASSES, "section", "list place", &[RANKS_RECOMPUTED]),
 ];
 
 /// The libraries compared in the core case: every ride at once against the

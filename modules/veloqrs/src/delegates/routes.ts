@@ -7,7 +7,10 @@
  */
 
 import type {
+  FfiFitTerrain,
+  FfiFittingPlaces,
   FfiNearbyKind,
+  FfiNearbyLineAsk,
   FfiNearbyPlace,
   FfiRouteDetailData,
   FfiRouteHistoryPage,
@@ -16,6 +19,7 @@ import type {
   FfiRoutesScreenData,
   FfiRoutesScreenQuery,
   FfiSectionPerformanceData,
+  FfiPlanOwner,
   GroupSummary,
   FfiRouteFollow,
   LiveRouteOverlap,
@@ -257,6 +261,25 @@ export function getNearbyPlaces(
       maxPoints: 0,
       packed: false,
     })
+  );
+}
+
+/**
+ * The routes and sections that fit one planned session, best fit first, each with why it fits.
+ * Without a point the engine looks around where the athlete most often starts the sport.
+ */
+export function getFittingPlaces(
+  host: DelegateHost,
+  owner: FfiPlanOwner,
+  key: string,
+  latitude: number | undefined,
+  longitude: number | undefined,
+  terrain: FfiFitTerrain,
+  lineAsk: FfiNearbyLineAsk
+): FfiFittingPlaces | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getFittingPlaces', () =>
+    host.engine.routes().getFittingPlaces(owner, key, latitude, longitude, terrain, lineAsk)
   );
 }
 

@@ -1,7 +1,8 @@
 //! The sealed container: one file format for everything the engine writes
 //! encrypted, a record backup, a month pack of rides and the manifest that
-//! lists the packs (`pack`), the library's wellness rows (`wellness`) and the
-//! activity rows a record names (`activity`).
+//! lists the packs (`pack`), the library's wellness rows (`wellness`), the
+//! activity rows a record names (`activity`) and the library file's own key,
+//! kept beside the library under the backup key's wraps (`library_key`).
 //!
 //! This module is the one owner of the container and of its two primitives,
 //! Argon2id and AES-256-GCM, the way `remote::digest` owns SHA-256. Nothing
@@ -100,6 +101,17 @@ pub(crate) fn open_aead(
     sealed: &[u8],
 ) -> Result<Vec<u8>, ()> {
     aead::decrypt(key, nonce, aad, sealed).map_err(|_| ())
+}
+
+/// Seals one AES-256-GCM message for a caller outside the sealed container, as
+/// [`open_aead`] opens it: ciphertext then tag.
+pub(crate) fn seal_aead(
+    key: &[u8; KEY_LEN],
+    nonce: &[u8; NONCE_LEN],
+    aad: &[u8],
+    message: &[u8],
+) -> Result<Vec<u8>, ()> {
+    aead::encrypt(key, nonce, aad, message).map_err(|_| ())
 }
 
 pub const MAGIC: &[u8; 8] = b"VQSEALED";

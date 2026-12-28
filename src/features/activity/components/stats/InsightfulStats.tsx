@@ -20,6 +20,7 @@ import type {
   ActivityFitnessImpact,
   ActivityFitnessStep,
   FfiActivityHeldBack,
+  FfiActivityWeather,
   ActivityRecord,
   ActivitySummary,
   FfiMaxHrSource,
@@ -46,6 +47,8 @@ interface InsightfulStatsProps {
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Whether intervals.icu has served the ride's figures, from the same read. */
   origins?: { serverFigures: boolean } | null | undefined;
+  /** The bounds of the stored weather series, from the same read. */
+  weather?: FfiActivityWeather | null | undefined;
   /** The streams whose lanes are drawn on the chart, whose titles already print their figure. */
   shownLanes?: readonly StatStream[] | undefined;
 }
@@ -66,6 +69,7 @@ export function InsightfulStats({
   summary,
   heldBack,
   origins,
+  weather,
   shownLanes = NO_LANES,
 }: InsightfulStatsProps) {
   const { isDark } = useTheme();
@@ -86,6 +90,7 @@ export function InsightfulStats({
     summary,
     heldBack,
     origins,
+    weather,
   });
 
   const handleStatPress = useCallback(

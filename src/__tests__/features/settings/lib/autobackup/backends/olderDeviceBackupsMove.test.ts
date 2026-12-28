@@ -105,6 +105,7 @@ function onPlatform(platform: 'ios' | 'android'): void {
 
 beforeEach(() => {
   mockSettings.clear();
+  mockSettings.set('__backup_folder_on', '1');
   mockFiles.clear();
   mockShared.clear();
   for (const key of Object.keys(mockNative)) delete mockNative[key];
@@ -209,8 +210,8 @@ it('does nothing on the launch after the move', async () => {
   expect(mockNative.writeSharedDocument).toHaveBeenCalledTimes(4);
 });
 
-it('leaves the private backups alone while the athlete has stopped the device copy', async () => {
-  mockSettings.set('__backup_folder_off', '1');
+it('leaves the private backups alone until the athlete has chosen the device copy', async () => {
+  mockSettings.delete('__backup_folder_on');
 
   await moveOlderBackupsToSharedFolder();
 

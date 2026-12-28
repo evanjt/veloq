@@ -194,6 +194,8 @@ export function SeasonComparison({
   const data = useMemo(() => {
     const currentTotals = monthBars(months, currentYear, metric, isMetric);
     const previousTotals = monthBars(months, currentYear - 1, metric, isMetric);
+    // The bars keep whole months, but the percentage is judged on the to-date span.
+    const toDateEntry: SummaryComparison | undefined = seasonMonths[currentMonth];
 
     // Month names follow the app language, the short one for the tooltip and
     // the narrow one under each pair of bars.
@@ -204,9 +206,16 @@ export function SeasonComparison({
         letter: first.toLocaleDateString(locale, { month: 'narrow' }),
         current,
         previous: previousTotals[idx],
+        toDate:
+          idx === currentMonth && toDateEntry
+            ? {
+                current: metricValue(toDateEntry.current, metric, isMetric),
+                previous: metricValue(toDateEntry.previous, metric, isMetric),
+              }
+            : null,
       };
     });
-  }, [months, currentYear, metric, isMetric, locale]);
+  }, [months, seasonMonths, currentYear, currentMonth, metric, isMetric, locale]);
 
   // Each month's bar pair is one scrub stop, centred in its twelfth of the width,
   // so the shared scrub snaps to the month under the finger.
@@ -226,13 +235,15 @@ export function SeasonComparison({
     [metric, isMetric]
   );
   const describeMonth = useCallback(
-    (month: (typeof data)[number]) =>
-      [
-        month.month,
-        `${currentYear - 1} ${valueText(month.previous)}`,
-        `${currentYear} ${valueText(month.current)}`,
-      ].join(', '),
-    [valueText, currentYear]
+    (month: (typeof data)[number]) => {
+      const shown = month.toDate ?? month;
+      return [
+        month.toDate ? t('stats.monthToDate', { month: month.month }) : month.month,
+        `${currentYear - 1} ${valueText(shown.previous)}`,
+        `${currentYear} ${valueText(shown.current)}`,
+      ].join(', ');
+    },
+    [valueText, currentYear, t]
   );
   // What a screen reader hears and the Show data sheet lists: each year's month totals. A month
   // of this year still to come is a gap, not a month with nothing in it.
@@ -501,7 +512,16 @@ export function SeasonComparison({
                   testID="season-tooltip"
                   style={[styles.tooltipMonth, isDark && styles.textLight]}
                 >
-                  {selectedMonthData.month}
+                  {selectedMonthData.toDate ? (
+                    <>
+                      {selectedMonthData.month}{' '}
+                      <Text testID="season-tooltip-to-date" style={styles.tooltipToDate}>
+                        {t('stats.toDate')}
+                      </Text>
+                    </>
+                  ) : (
+                    selectedMonthData.month
+                  )}
                 </Text>
                 <Stack row gap="md">
                   <StatTile
@@ -511,7 +531,7 @@ export function SeasonComparison({
                     keyColor={colorPrevious}
                     keyTestID="season-tooltip-dot-previous"
                     label={String(currentYear - 1)}
-                    value={`${seasonNumberText(selectedMonthData.previous, metric)}${unit}`}
+                    value={`${seasonNumberText((selectedMonthData.toDate ?? selectedMonthData).previous, metric)}${unit}`}
                   />
                   <StatTile
                     testID="season-tooltip-current"
@@ -520,7 +540,7 @@ export function SeasonComparison({
                     keyColor={colorCurrent}
                     keyTestID="season-tooltip-dot-current"
                     label={String(currentYear)}
-                    value={`${seasonNumberText(selectedMonthData.current, metric)}${unit}`}
+                    value={`${seasonNumberText((selectedMonthData.toDate ?? selectedMonthData).current, metric)}${unit}`}
                   />
                   {monthChange ? (
                     <ChangeChip text={monthChange.text} trend={monthChange.trend} isDark={isDark} />
@@ -620,6 +640,9 @@ const makeStyles = () =>
       ...typography.bodyBold,
       color: colors.textPrimary,
       minWidth: 40,
+    },
+    tooltipToDate: {
+      ...typography.body,
     },
     plotRow: {
       flexDirection: 'row',

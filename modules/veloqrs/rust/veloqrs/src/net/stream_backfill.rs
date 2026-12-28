@@ -53,7 +53,7 @@
 
 use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran};
 use crate::net::governor::Lane;
-use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
+use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, WEATHER_STREAM_TYPES};
 use crate::net::original_backfill::owed_original_bytes;
 use crate::net::source::Source;
 use crate::net::transport::{FailedAsk, NetError, Transport};
@@ -64,6 +64,7 @@ use crate::net::{LiveSource, live_source};
 use crate::observer::Announcement;
 use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunItem, RunItemRole, RunOutcome};
 use crate::persistence::start::FfiStartOutcome;
+use crate::persistence::streams::WEATHER_SERIES;
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
 use crate::threads::JobSlot;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -588,6 +589,11 @@ enum Fetched {
     /// Series of an activity with no track, in the server's own sample index
     /// with the `time` series that addresses it, ready to store.
     Samples(Vec<StreamDto>),
+    /// Upstream answered the weather ask for an activity stocked before the
+    /// library ask named the weather series: those series in the track's
+    /// index space, to store beside the ones it holds. Empty when upstream
+    /// holds none.
+    Weather(Vec<StreamDto>),
     /// Upstream answered and there is nothing to store: no sensors on the
     /// ride, a body that will not parse, or a track that has since moved.
     Nothing,
@@ -596,8 +602,17 @@ enum Fetched {
 }
 
 /// One activity's series, reduced to the index space its stored track is in,
-/// or kept in the server's own when it has no track.
-async fn fetch_one(source: &impl Source, upstream: &str, points: Option<usize>) -> Fetched {
+/// or kept in the server's own when it has no track. An activity owed only the
+/// weather series is asked for those alone.
+async fn fetch_one(
+    source: &impl Source,
+    upstream: &str,
+    points: Option<usize>,
+    weather_only: bool,
+) -> Fetched {
+    if weather_only && let Some(points) = points {
+        return fetch_weather(source, upstream, points).await;
+    }
     let bytes = match source
         .streams_bytes(upstream, DEFAULT_STREAM_TYPES, Lane::Backfill.into())
         .await
@@ -654,6 +669,61 @@ fn reduce(body: &[u8], points: Option<usize>, named: &str) -> Fetched {
     Fetched::Series(series, clock)
 }
 
+/// The weather series of an activity stocked before the library ask named
+/// them. The narrow ask goes first. An answer with no weather in it is asked
+/// again as the whole set, whose `includeDefaults` returns every series
+/// upstream holds, so weather the narrow ask leaves out still arrives. Only an
+/// answer to the whole set with none settles that upstream holds none.
+async fn fetch_weather(source: &impl Source, upstream: &str, points: usize) -> Fetched {
+    for types in [WEATHER_STREAM_TYPES, DEFAULT_STREAM_TYPES] {
+        let bytes = match source
+            .streams_bytes(upstream, types, Lane::Backfill.into())
+            .await
+        {
+            Ok(b) => b,
+            Err(e) => return Fetched::Failed(e),
+        };
+        match reduce_weather(&bytes, points, upstream) {
+            Fetched::Weather(series) if series.is_empty() => continue,
+            answered => return answered,
+        }
+    }
+    Fetched::Weather(Vec::new())
+}
+
+/// What an answer to the weather ask comes to for an activity whose stored
+/// track holds `points` samples: its weather series in the track's index
+/// space, and nothing else, since the store already holds the rest. A length
+/// that no longer matches the stored track is a re-processed activity, as in
+/// [`reduce`].
+fn reduce_weather(body: &[u8], points: usize, named: &str) -> Fetched {
+    let raw: Vec<StreamDto> = match serde_json::from_slice(body) {
+        Ok(d) => d,
+        Err(e) => {
+            log::warn!("[Streams] {} weather did not parse: {}", named, e);
+            return Fetched::Nothing;
+        }
+    };
+    let weather: Vec<StreamDto> = storable_series(&raw)
+        .into_iter()
+        .filter(|s| WEATHER_SERIES.contains(&s.kind.as_str()))
+        .collect();
+    if weather.is_empty() {
+        return Fetched::Weather(weather);
+    }
+    let covered = parse_streams(raw).latlng.len();
+    if covered != points {
+        log::info!(
+            "[Streams] {} weather came back covering {} samples, the stored track holds {}, not storing",
+            named,
+            covered,
+            points
+        );
+        return Fetched::Nothing;
+    }
+    Fetched::Weather(weather)
+}
+
 /// One batch of asks, naming each activity by its upstream id.
 async fn fetch_batch(
     source: &impl Source,
@@ -663,9 +733,11 @@ async fn fetch_batch(
     backfill_pass::fetch_batch(
         batch
             .iter()
-            .map(|gap| (gap.activity_id.clone(), gap.point_count)),
+            .map(|gap| (gap.activity_id.clone(), (gap.point_count, gap.weather_only))),
         upstream,
-        |named, points| async move { fetch_one(source, &named, points).await },
+        |named, (points, weather_only)| async move {
+            fetch_one(source, &named, points, weather_only).await
+        },
     )
     .await
 }
@@ -677,10 +749,10 @@ fn stream_items(results: &[(String, Fetched)]) -> Vec<RunItem> {
     results
         .iter()
         .map(|(id, result)| match result {
-            Fetched::Series(series, _) if series.is_empty() => {
+            Fetched::Series(series, _) | Fetched::Weather(series) if series.is_empty() => {
                 RunItem::activity(RunItemRole::Skipped, id.as_str()).with_reason(empty())
             }
-            Fetched::Series(..) | Fetched::Samples(_) => {
+            Fetched::Series(..) | Fetched::Samples(_) | Fetched::Weather(_) => {
                 RunItem::activity(RunItemRole::Changed, id.as_str())
             }
             Fetched::Nothing => {
@@ -752,6 +824,28 @@ impl PersistentEngine {
                     Ok(()) => applied.stored += 1,
                     Err(e) => storage_failure_ends_batch(id, &e)?,
                 },
+                Fetched::Weather(series) => {
+                    if series.is_empty() {
+                        applied.empty += 1;
+                    } else {
+                        // Written beside the stored series, not over them:
+                        // the track index replaces only the kinds it writes.
+                        match self.store_track_series(id, series, None) {
+                            Ok(_) => applied.stored += 1,
+                            Err(e) => {
+                                storage_failure_ends_batch(id, &e)?;
+                                continue;
+                            }
+                        }
+                    }
+                    if let Err(e) = self.record_weather_asked(id) {
+                        log::warn!(
+                            "[Streams] recording the weather ask for {} failed: {}",
+                            id,
+                            e
+                        );
+                    }
+                }
                 Fetched::Nothing => {
                     applied.empty += 1;
                     if let Err(e) = self.record_stream_backfill_attempt(id) {
@@ -1242,6 +1336,7 @@ mod tests {
             .map(|i| StreamGap {
                 activity_id: format!("a{i}"),
                 point_count: Some(3),
+                weather_only: false,
             })
             .collect()
     }
@@ -1630,12 +1725,12 @@ mod tests {
             gym.assert_calls(1);
             assert!(queue().is_empty());
 
-            let detail = "altitude,cadence,distance,fixed_altitude,ga_velocity,grade_smooth,\
-                          heartrate,latlng,temp,time,velocity_smooth,w_bal,watts";
-            let raw = with_persistent_engine(|e| e.read_stream_body("i9", detail))
-                .expect("engine")
-                .expect("read")
-                .expect("the session's chart is on the device");
+            let raw = with_persistent_engine(|e| {
+                e.read_stream_body("i9", crate::net::sync::detail_stream_types_key())
+            })
+            .expect("engine")
+            .expect("read")
+            .expect("the session's chart is on the device");
             let items: Vec<StreamDto> = serde_json::from_str(&raw).expect("a stream array");
             let of = |kind: &str| {
                 items
@@ -1652,6 +1747,168 @@ mod tests {
                 Some(vec![Some(0.0), Some(1.0), Some(2.0), Some(3.0)])
             );
             assert_eq!(of("latlng"), None);
+        }
+
+        const WEATHER: [&str; 5] = [
+            "wind_speed",
+            "wind_gust",
+            "wind_deg",
+            "weather_temp",
+            "feels_like",
+        ];
+
+        fn weather_series() -> Vec<(&'static str, String)> {
+            WEATHER.iter().map(|k| (*k, watts())).collect()
+        }
+
+        /// A ride stocked before the weather was asked for: its track, a heart
+        /// rate row, and a body saying upstream holds weather.
+        fn stocked_before_weather(id: &str) {
+            with_persistent_engine(|e| {
+                e.db.execute(
+                    "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{\"has_weather\":true}')",
+                    [id],
+                )
+                .expect("body");
+                let hr = StreamDto {
+                    kind: "heartrate".to_string(),
+                    data: (0..POINTS).map(|i| Some(120.0 + i as f64)).collect(),
+                    data2: None,
+                    lists: None,
+                };
+                e.store_activity_streams(id, &[hr]).expect("heart rate");
+            })
+            .expect("engine");
+        }
+
+        fn stored_rows(id: &str) -> Vec<(String, Vec<u8>)> {
+            with_persistent_engine(|e| {
+                let mut stmt = e
+                    .db
+                    .prepare("SELECT kind, data FROM activity_streams WHERE activity_id = ?1 ORDER BY kind")
+                    .unwrap();
+                stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+            })
+            .expect("engine")
+        }
+
+        fn serves_types<'a>(
+            server: &'a MockServer,
+            types: &'static str,
+            series: &[(&str, &str)],
+        ) -> httpmock::Mock<'a> {
+            let body = body(series);
+            server.mock(|when, then| {
+                when.method(GET)
+                    .path("/activity/i1/streams.json")
+                    .query_param("types", types);
+                then.status(200).body(body);
+            })
+        }
+
+        /// Scenario: a ride stocked with heart rate before the library ask
+        /// named weather, whose body says upstream holds weather.
+        ///
+        /// Expected behaviour: one narrow ask stores the five weather rows
+        /// beside the heart rate row, which is unchanged byte for byte, and
+        /// the ride leaves the queue.
+        #[test]
+        fn a_pass_stores_the_weather_beside_the_heart_rate_it_leaves_alone() {
+            let _serial = serial_global_state();
+            connectivity::reset();
+            let _tmp = engine_with(&["i1"]);
+            stocked_before_weather("i1");
+            let before = stored_rows("i1");
+            assert_eq!(before.len(), 1);
+            assert_eq!(queue(), vec!["i1".to_string()]);
+
+            let server = MockServer::start();
+            let owned = weather_series();
+            let mut answer: Vec<(&str, &str)> = vec![("latlng", "")];
+            let ll = latlng(POINTS);
+            answer[0].1 = &ll;
+            answer.extend(owned.iter().map(|(k, v)| (*k, v.as_str())));
+            let narrow = serves_types(&server, WEATHER_STREAM_TYPES, &answer);
+
+            run_stream_backfill(&transport(&server), "1");
+
+            narrow.assert_calls(1);
+            let after = stored_rows("i1");
+            let kinds: Vec<&str> = after.iter().map(|(k, _)| k.as_str()).collect();
+            assert_eq!(
+                kinds,
+                vec![
+                    "feels_like",
+                    "heartrate",
+                    "weather_temp",
+                    "wind_deg",
+                    "wind_gust",
+                    "wind_speed"
+                ]
+            );
+            let hr =
+                |rows: &[(String, Vec<u8>)]| rows.iter().find(|(k, _)| k == "heartrate").cloned();
+            assert_eq!(hr(&before), hr(&after), "heart rate is unchanged");
+            assert!(queue().is_empty());
+        }
+
+        /// Scenario: the narrow weather ask comes back with the coordinates
+        /// and no weather.
+        ///
+        /// Expected behaviour: the ride is asked once more for the whole set,
+        /// whose answer carries the weather, and it is stored.
+        #[test]
+        fn a_narrow_answer_with_no_weather_falls_back_to_the_whole_set_once() {
+            let _serial = serial_global_state();
+            connectivity::reset();
+            let _tmp = engine_with(&["i1"]);
+            stocked_before_weather("i1");
+
+            let server = MockServer::start();
+            let ll = latlng(POINTS);
+            let narrow = serves_types(&server, WEATHER_STREAM_TYPES, &[("latlng", &ll)]);
+            let owned = weather_series();
+            let mut answer: Vec<(&str, &str)> = vec![("latlng", &ll)];
+            answer.extend(owned.iter().map(|(k, v)| (*k, v.as_str())));
+            let whole = serves_types(&server, DEFAULT_STREAM_TYPES, &answer);
+
+            run_stream_backfill(&transport(&server), "1");
+
+            narrow.assert_calls(1);
+            whole.assert_calls(1);
+            let kinds: Vec<String> = stored_rows("i1").into_iter().map(|(k, _)| k).collect();
+            assert!(kinds.contains(&"weather_temp".to_string()), "{kinds:?}");
+            assert!(queue().is_empty());
+        }
+
+        /// Scenario: upstream answers both the narrow and the whole ask with
+        /// no weather, and a second pass follows.
+        ///
+        /// Expected behaviour: the ride is marked asked, stores nothing new,
+        /// and the second pass asks nothing.
+        #[test]
+        fn an_answer_with_no_weather_marks_the_ask_and_the_next_pass_does_not_repeat_it() {
+            let _serial = serial_global_state();
+            connectivity::reset();
+            let _tmp = engine_with(&["i1"]);
+            stocked_before_weather("i1");
+            let before = stored_rows("i1");
+
+            let server = MockServer::start();
+            let ll = latlng(POINTS);
+            let narrow = serves_types(&server, WEATHER_STREAM_TYPES, &[("latlng", &ll)]);
+            let whole = serves_types(&server, DEFAULT_STREAM_TYPES, &[("latlng", &ll)]);
+
+            run_stream_backfill(&transport(&server), "1");
+            assert_eq!(stored_rows("i1"), before, "nothing was stored");
+            assert!(queue().is_empty(), "the answer settles the ask");
+
+            run_stream_backfill(&transport(&server), "1");
+            narrow.assert_calls(1);
+            whole.assert_calls(1);
         }
     }
 }

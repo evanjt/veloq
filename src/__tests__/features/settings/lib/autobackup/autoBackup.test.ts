@@ -1279,9 +1279,11 @@ describe('autoBackupCarriers', () => {
     mockCarriers.push(carrier('webdav', webdavUpload), carrier('folder', folderUpload));
   });
 
-  describe('automatic backup with the device copy stopped', () => {
+  describe('automatic backup on Android before the device copy is chosen', () => {
+    beforeEach(() => onPlatform('android'));
+    afterEach(() => onPlatform(os as 'ios' | 'android'));
+
     it('writes no archive on a due trigger when nothing else is set up', async () => {
-      mockSettings.set('__backup_folder_off', '1');
       mockCarriers.length = 0;
       mockCarriers.push(
         carrier('webdav', webdavUpload, false),
@@ -1294,8 +1296,18 @@ describe('autoBackupCarriers', () => {
       expect(mockRunRecordBackupAutoBackupCarriers).not.toHaveBeenCalled();
     });
 
+    it('writes the archive once the athlete has chosen the device copy', async () => {
+      mockSettings.set('__backup_folder_on', '1');
+      mockCarriers.length = 0;
+      mockCarriers.push(carrier('folder', folderUpload));
+
+      const result = await performBackup();
+
+      expect(result.wroteZip).toBe(true);
+      expect(folderUpload).toHaveBeenCalledTimes(1);
+    });
+
     it('still makes the sealed file for a destination that is set up', async () => {
-      mockSettings.set('__backup_folder_off', '1');
       mockCarriers.length = 0;
       mockCarriers.push(carrier('webdav', webdavUpload), carrier('folder', folderUpload, false));
 
@@ -1306,7 +1318,6 @@ describe('autoBackupCarriers', () => {
     });
 
     it('still writes when the athlete asks with Back up now', async () => {
-      mockSettings.set('__backup_folder_off', '1');
       mockCarriers.length = 0;
       mockCarriers.push(carrier('folder', folderUpload, false));
 
@@ -1346,11 +1357,7 @@ describe('autoBackupCarriers', () => {
           step.inner,
         ]);
       expect(steps).toEqual([
-        [
-          'device',
-          FfiDestinationStep_Tags.Sent,
-          { target: 'device', objects: 0, bytes: 0 },
-        ],
+        ['device', FfiDestinationStep_Tags.Sent, { target: 'device', objects: 0, bytes: 0 }],
         ['webdav', FfiDestinationStep_Tags.Started, undefined],
         [
           'webdav',
@@ -1865,6 +1872,9 @@ describe('autoBackupDestinationStamps', () => {
   });
 
   describe('a recovery key that could not be read', () => {
+    beforeEach(() => onPlatform('android'));
+    afterEach(() => onPlatform(os as 'ios' | 'android'));
+
     it('is forgotten by the next good read, with automatic backup off and nothing due', async () => {
       mockSettings.set('__auto_backup_enabled', '0');
       setBackupSealSource(async () => {
@@ -1877,6 +1887,19 @@ describe('autoBackupDestinationStamps', () => {
       setBackupSealSource(async () => sealedRecordSeal());
       await performBackup();
 
+      expect(getBackupFailures()).toEqual({});
+    });
+
+    it('records nothing when no destination is chosen, whether or not the key reads', async () => {
+      mockCarriers.length = 0;
+      mockCarriers.push(carrier('webdav', jest.fn(), false), carrier('folder', jest.fn(), false));
+      setBackupSealSource(async () => {
+        throw new Error('keystore locked');
+      });
+
+      const result = await performBackup();
+
+      expect(result.wroteZip).toBe(false);
       expect(getBackupFailures()).toEqual({});
     });
 

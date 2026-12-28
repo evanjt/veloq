@@ -613,6 +613,17 @@ export function instrument(script: Script): string {
   FakePeer.prototype.setRemoteDescription = function(description) {
     this.remoteDescription = description;
     var channel = this.channel;
+    // The handshake pins the certificate the description names, so a swapped phone cannot open it.
+    var swapped = window.localStorage.getItem('__fakeLinkedFingerprint');
+    var pinned = /a=fingerprint:(\\S+)/.exec(description.sdp || '');
+    if (swapped && pinned && pinned[1] !== swapped) {
+      var peer = this;
+      setTimeout(function() {
+        peer.connectionState = 'failed';
+        if (peer.onconnectionstatechange) peer.onconnectionstatechange();
+      }, 0);
+      return Promise.resolve();
+    }
     if (channel) setTimeout(function() { channel.open(); }, 0);
     return Promise.resolve();
   };

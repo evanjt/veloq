@@ -3,7 +3,7 @@ title: Leggere i grafici
 description: Una corsia per flusso, il marcatore che segue il dito, la tabella degli intervalli e le zone.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ I chip accendono e spengono le corsie:
 | Grade | pendenza smussata |
 | W'bal | bilancio del W', da intervals.icu |
 | Temp | la temperatura del dispositivo |
+| {{label chartTypes.airTemp}} | temperatura dell'aria |
+| {{label chartTypes.feels}} | temperatura percepita |
+| {{label chartTypes.wind}} | velocità del vento, con il punto cardinale del vento nel punto in cui trascini |
+| {{label chartTypes.gust}} | velocità delle raffiche di vento |
+
+Le quattro corsie meteo sono il meteo che intervals.icu tiene per l'attività, quindi un'attività senza meteo non ha quel chip. Veloq non interroga alcun servizio meteo. Il titolo di ogni corsia finisce con la sua fonte, così la temperatura del dispositivo e quella del meteo non si confondono.
 
 Un chip c'è solo quando l'attività ha il flusso, quindi una nuotata non ha il chip Power, e non ottieni mai velocità e passo insieme. Il passo corretto per la pendenza e il bilancio del W' vengono da intervals.icu, quindi un'attività da file, da una registrazione o da un'app salute non ha né l'uno né l'altro.
 

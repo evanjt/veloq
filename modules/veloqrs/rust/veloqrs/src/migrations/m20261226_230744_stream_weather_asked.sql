@@ -1,0 +1,11 @@
+-- Whether the stream backfill has asked upstream for an activity's weather
+-- series.
+--
+-- The library ask gained the five weather series after 0.4.1 shipped, so an
+-- activity stocked before then holds its other series and no weather. The
+-- pass asks such an activity once for the weather alone, and `weather_asked`
+-- records that upstream answered, with weather or without, so an activity
+-- upstream holds none for is not asked again. A changed upstream version
+-- deletes the row, which opens the ask again. Every row from before the
+-- column reads as not asked.
+ALTER TABLE activity_stream_backfill ADD COLUMN weather_asked INTEGER NOT NULL DEFAULT 0;

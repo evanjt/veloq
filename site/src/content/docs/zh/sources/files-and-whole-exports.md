@@ -3,7 +3,7 @@ title: 文件和完整导出
 description: 把活动文件、文件夹、压缩包和整个账号的导出导入 Veloq，以及哪些会被跳过。
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ claims:
 
 ## 整个账号的导出
 
-账号服务的导出文件里有你的活动，有时还有你每天的健康数据，都在一个文件里。去该服务的隐私或数据页面申请即可。它会以带 zip 的邮件寄来：把 zip 保存到手机上，然后在这里选择它。可以一次选择好几个 zip。同一界面上的 **{{label importCollection.guideTitle}}** 会告诉你每一种该怎么申请。
+账号服务的导出文件里有你的活动，有时还有你每天的健康数据，都在一个文件里。去该服务的隐私或数据页面申请即可。它会以带 zip 的邮件寄来：把 zip 保存到手机上，然后在这里选择它。可以一次选择好几个 zip。同一界面上的 **{{label importCollection.guideTitle}}** 为每个服务各设一行，**{{label importCollection.guideActivitiesTitle}}** 和 **{{label importCollection.guideDeviceTitle}}**，告诉你去哪里申请。
 
 在存储任何内容之前，界面会显示它找到了什么：有多少活动是新的，有多少与你已有的活动匹配、只补上缺少的部分，以及有哪些读不了。
 

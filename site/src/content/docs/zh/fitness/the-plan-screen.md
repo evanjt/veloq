@@ -3,7 +3,7 @@ title: 计划页面
 description: 把你一周的计划和你实际做的放在一起看，怎么打开它，以及怎么往这一周添加内容或复制另一周。
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ claims:
 打开一天，每个条目都有一张小表，左边是 **{{label weekPlan.planned}}**，右边是 **{{label weekPlan.done}}**，两者之间没有差值、百分比或颜色。行依次是 **{{label plan.measureTime}}**、**{{label plan.measureDistance}}** 和 **{{label metrics.trainingLoad}}**，力量训练则再按每个动作一行，把你计划的组数和你记录的组数并排放。没有来源提供的数字是短横线，绝不会猜。没有任何计划内容的条目，不显示计划列。
 
 **{{label plan.otherActivities}}** 统计的是你做了、却没有被任何条目认领的活动。点它可以打开这些活动。
+
+本周一个还没做的训练，在 **{{label weekPlan.start}}** 旁边有 **{{label weekPlan.placesRow}}**。点开会列出起点在 25 km 以内 <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs --> 的你自己的路线和路段，最适合这次训练的排在前面，最多十个。每行就是一行：名称、长度、距离，以及为什么合适，计划的数值放在该地点的数值旁边。**{{label weekPlan.placesAll}}**、**{{label weekPlan.placesFlat}}** 和 **{{label weekPlan.placesClimbs}}** 把列表缩小到这一类路段。打开这张表从不会询问你的位置。它使用手机已有的位置，没有的话就在你常出发的地方附近找，并告诉你用的是哪个。没用到任何位置时会显示 **{{label weekPlan.placesNearMe}}**，只有点它才可能询问位置。路线行上的 **{{label weekPlan.startHere}}** 会为这次训练打开记录，并已跟随该路线，记录的路线列表随后以 **{{label recording.routeOverlay.fitsPlan}}** 打开。路段行没有这个按钮，因为路段不在手机上跟随。
+
+周二就想好周六的坡冲在哪里练了？行上的 **{{label weekPlan.placeChoose}}** 会把这条路线或路段留在这次训练上，之后当天的面板会在原来 **{{label weekPlan.placesRow}}** 的位置显示它的名称。对已选了路线的训练点 **{{label weekPlan.start}}**，会打开记录并已跟随该路线。选中的那行写着 **{{label weekPlan.placeClear}}**，点它就取消选择。两种改动都有撤销。这个选择是计划的一部分，所以会进每一份备份，恢复时也会回来。之后被停用的路段，或被重新分组掉的路线，只是不再显示，检测把它找回来时又会出现。
 
 ## 比赛
 

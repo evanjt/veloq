@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OpenFlags, Result as SqlResult};
+use rusqlite::{Connection, Result as SqlResult};
 
 use crate::persistence::job_failures::FfiJobFailureReason;
 use crate::persistence::job_runs::{
@@ -223,9 +223,17 @@ fn verdict_of_error(e: &rusqlite::Error) -> Verdict {
 /// The lines `PRAGMA integrity_check` reports of the file at `path`, or the
 /// verdict when it could not run.
 fn report_lines(path: &str, busy: Duration) -> Result<Vec<String>, Verdict> {
-    let opened = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        // A read-only open cannot create the `-shm` a WAL file needs.
-        .or_else(|_| Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE));
+    let opened = crate::persistence::library_file::open_library(
+        path,
+        crate::persistence::library_file::Access::ReadOnly,
+    )
+    // A read-only open cannot create the `-shm` a WAL file needs.
+    .or_else(|_| {
+        crate::persistence::library_file::open_library(
+            path,
+            crate::persistence::library_file::Access::ReadWrite,
+        )
+    });
     let conn = opened.map_err(|e| verdict_of_error(&e))?;
     conn.busy_timeout(busy).map_err(|e| verdict_of_error(&e))?;
     let lines: SqlResult<Vec<String>> = conn
@@ -488,7 +496,10 @@ fn spawn_check(db_path: &str, settle: Duration) -> bool {
         if !settle.is_zero() {
             std::thread::sleep(settle);
         }
-        let Ok(own) = Connection::open(&path) else {
+        let Ok(own) = crate::persistence::library_file::open_library(
+            &path,
+            crate::persistence::library_file::Access::Create,
+        ) else {
             return;
         };
         let _ = own.busy_timeout(Duration::from_secs(5));
@@ -569,7 +580,10 @@ pub(crate) fn check_after_corruption(msg: &str) {
         move || {
             let _slot = slot;
             // Without CREATE: a file a quarantine moved aside is not remade.
-            if let Ok(own) = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE) {
+            if let Ok(own) = crate::persistence::library_file::open_library(
+                &path,
+                crate::persistence::library_file::Access::ReadWrite,
+            ) {
                 let _ = own.busy_timeout(Duration::from_secs(5));
                 run_check(&own, &path);
             }

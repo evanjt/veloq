@@ -144,6 +144,9 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // athlete turned off would write the library to that destination again.
     ("__backup_icloud_enabled", Preference),
     ("__backup_folder_off", Preference),
+    // The device copy the athlete chose: absent reads as off, so a restore
+    // that dropped it writes nothing to the phone's shared folder.
+    ("__backup_folder_on", Preference),
 ];
 
 /// Every internal setting that is a family of keys under one prefix.

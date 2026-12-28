@@ -4,7 +4,7 @@
 // muscle chosen on the body or in its table narrows the exercise table to it. The volumes,
 // verdicts and trends are the engine's; the page arranges them.
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { balancePairName, muscleName } from '../../../src/features/strength/lib/muscleNames';
@@ -49,6 +49,7 @@ import {
   type Column,
 } from '../ui';
 import { PeriodPicker } from '../ui/PeriodPicker';
+import { useRoving } from '../ui/roving';
 import { tableFileName } from '../ui/tableCsv';
 import { filterCount, matchesFilter, readFilterText, withFilterText } from '../ui/filterText';
 import { useFilterDraft } from '../useFilterDraft';
@@ -171,6 +172,8 @@ function StrengthPane({
 }) {
   const { t } = useTranslation();
   const labels = useTableLabels();
+  const scope = useRef<HTMLDivElement>(null);
+  useRoving(scope);
   const base = pageRoute(route);
   const period = periodOf(route);
   const names = (slug: string) => muscleName(slug, t);
@@ -368,7 +371,13 @@ function StrengthPane({
       <PageHeader
         views={<SavedViews route={route} />}
         start={
-          <div className="strength-scope">
+          <div
+            ref={scope}
+            className="strength-scope"
+            data-roving
+            role="group"
+            aria-label={t('connectPage.strength.heading')}
+          >
             <PeriodPicker
               value={period}
               onChange={(next) => go(withQuery(base, periodChanges(next, STRENGTH_PERIOD)))}

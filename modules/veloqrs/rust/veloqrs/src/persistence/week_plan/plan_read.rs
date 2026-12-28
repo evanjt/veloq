@@ -190,6 +190,9 @@ pub struct PlanWeekEntry {
     /// same session as. That event is not drawn, and the entry takes the
     /// activities that answered it.
     pub same_as: Option<String>,
+    /// The route or section the athlete chose for the entry, `None` when they
+    /// chose none or the one chosen is no longer held.
+    pub place: Option<crate::persistence::plan_places::ChosenPlace>,
 }
 
 /// One day of a week, or the entries on any day of it.
@@ -501,7 +504,7 @@ fn handle(owner: FfiPlanOwner, key: &str) -> String {
     }
 }
 
-fn received_kind(event: &OfferedColumns) -> PlanEntryKind {
+pub(super) fn received_kind(event: &OfferedColumns) -> PlanEntryKind {
     let limited = event
         .availability
         .as_deref()
@@ -829,6 +832,7 @@ pub(crate) fn build_weeks(
             changed_here: mark,
             beside: None,
             same_as: None,
+            place: None,
         };
         let key = sort_key(&entry, order as i64);
         if kind == PlanEntryKind::Note && event.for_week {
@@ -887,6 +891,7 @@ pub(crate) fn build_weeks(
             changed_here: None,
             beside: None,
             same_as,
+            place: None,
         };
         let key = sort_key(&entry, position);
         match (from, to, week) {
@@ -1028,6 +1033,17 @@ pub fn plan_week(conn: &Connection, week: &str, today: &str) -> Result<PlanWeek,
     let load_source = super::screen::load_source_name();
     for entry in week.days.iter_mut().flat_map(|day| day.entries.iter_mut()) {
         entry.beside = Some(super::screen::beside_of(conn, entry, load_source.as_deref())?);
+    }
+    let keys: Vec<(FfiPlanOwner, String)> = week
+        .days
+        .iter()
+        .flat_map(|day| day.entries.iter())
+        .map(|entry| (entry.owner, entry.key.clone()))
+        .collect();
+    let chosen = crate::persistence::plan_places::chosen_for(conn, &keys)?;
+    for entry in week.days.iter_mut().flat_map(|day| day.entries.iter_mut()) {
+        let owner = crate::persistence::plan_pairs::owner_word(entry.owner);
+        entry.place = chosen.get(&(owner, entry.key.clone())).cloned();
     }
     Ok(week)
 }

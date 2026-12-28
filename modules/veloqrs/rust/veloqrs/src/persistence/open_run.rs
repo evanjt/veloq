@@ -108,10 +108,7 @@ pub fn schema_version(db_path: &str) -> Option<u32> {
 /// Open the existing file for a read that must leave its log alone. The probe
 /// is often the last connection: closing it would checkpoint and delete the log.
 fn probe(db_path: &str) -> rusqlite::Result<rusqlite::Connection> {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let conn = super::library_file::open_library(db_path, super::library_file::Access::ReadWrite)?;
     conn.set_db_config(
         rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
         true,

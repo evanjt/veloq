@@ -3,7 +3,7 @@ title: 5 分でわかるバックアップとプライバシー
 description: アプリの中でバックアップがある場所、最初に求められるリカバリーキー、そしてバックアップの行き先。
 sidebar:
   order: 2
-translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
+translatedFrom: 7d53679b204c099f96cdbd6fec85e62533eaaa12
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -13,7 +13,7 @@ claims:
     proof: src/features/settings/components/backup/BackupDestinations.tsx
   - says: On an iPhone the device copy comes back on a new phone from the iPhone's own backup.
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
-  - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
+  - says: On Android the device copy is off until you turn it on, and then it is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
   - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
     proof: src/features/settings/components/backup/CatchUpSection.tsx
@@ -35,7 +35,7 @@ claims:
 
 バックアップが行くのは、あなたが指定した場所だけです。この端末、フォルダー、WebDAV か Nextcloud のサーバー、または Google ドライブです。iPhone では iCloud Drive も選べますが、入るのは名前、セクション、設定だけです。Apple が iCloud にヘルスとフィットネスのデータを置くことを認めていないためです。
 
-覚えておきたいのは、端末内のコピーです。iPhone ではアプリの内部に保存されるので、Veloq をアンインストールすると消えます。新しい iPhone へ持ち越してくれるのは、iPhone 自身のバックアップです。Android の標準の場所は Documents/Veloq で、アンインストールしても残りますが、端末をなくしたら一緒に失われます。そして Android では、何も新しい端末には引き継がれません。端末をなくしても残るのは、フォルダー、サーバー、ドライブのどれかなので、1 つ追加しておいてください。ドライブは Android だけで、そのバックアップは iPhone では復元できません。将来プラットフォームを変えるかもしれないなら、フォルダーかサーバーを選んでください。
+覚えておきたいのは、端末内のコピーです。iPhone ではアプリの内部に保存されるので、Veloq をアンインストールすると消えます。新しい iPhone へ持ち越してくれるのは、iPhone 自身のバックアップです。Android ではオンにするまでオフで、オンにすると標準で Documents/Veloq に保存されます。アンインストールしても残りますが、端末をなくしたら一緒に失われます。そして Android では、何も新しい端末には引き継がれません。端末をなくしても残るのは、フォルダー、サーバー、ドライブのどれかなので、1 つ追加しておいてください。ドライブは Android だけで、そのバックアップは iPhone では復元できません。将来プラットフォームを変えるかもしれないなら、フォルダーかサーバーを選んでください。
 
 ## 追いつく
 

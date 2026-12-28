@@ -1492,3 +1492,75 @@ fn an_upgraded_release_library_reads_the_figures_its_release_read() {
         stale.join("\n")
     );
 }
+
+/// Scenario: a release stocked rides with heart rate before the library ask
+/// named weather, and its athlete upgrades. Upstream says some of those rides
+/// hold weather.
+///
+/// Expected behaviour: every stored series row comes through the upgrade, and
+/// the rides whose bodies say weather and hold no weather row are queued for
+/// the weather ask alone, while a ride whose body says none is not.
+#[test]
+fn a_release_library_stocked_before_weather_keeps_its_series_and_owes_the_weather() {
+    let _serial_state = super::serial_state();
+    for upgraded in super::released_upgrades::upgraded_releases() {
+        let streams = |rows: &super::released_upgrades::Snapshot| {
+            rows.get("activity_streams").cloned().unwrap_or_default()
+        };
+        let before = streams(upgraded.before_rows());
+        let after = streams(upgraded.after_rows());
+        for row in &before.rows {
+            let kept = after.rows.iter().any(|r| {
+                ["activity_id", "kind", "data"]
+                    .iter()
+                    .all(|c| before.cell(row, c) == after.cell(r, c))
+            });
+            assert!(
+                kept,
+                "{}: a stored series row was lost: {row:?}",
+                upgraded.name
+            );
+        }
+        assert_eq!(before.rows.len(), after.rows.len(), "{}", upgraded.name);
+
+        let dir = TempDir::new().expect("tempdir");
+        let path = upgraded.copy_after_into(dir.path());
+        let held: Vec<String> = ids(
+            &Connection::open(&path).expect("open copy"),
+            "SELECT DISTINCT activity_id FROM activity_streams ORDER BY activity_id",
+        );
+        if held.is_empty() {
+            continue;
+        }
+        let conn = Connection::open(&path).expect("open copy");
+        for (at, id) in held.iter().enumerate() {
+            // The first holds weather upstream, the rest say none.
+            conn.execute(
+                "UPDATE activity_bodies
+                    SET raw = json_set(raw, '$.has_weather', json(?2)) WHERE activity_id = ?1",
+                rusqlite::params![id, if at == 0 { "true" } else { "false" }],
+            )
+            .expect("set the body flag");
+        }
+        drop(conn);
+
+        let engine = open_and_load(&path);
+        let owed = engine.activities_missing_streams(3).expect("queue");
+        let weather: Vec<&str> = owed
+            .iter()
+            .filter(|gap| gap.weather_only)
+            .map(|gap| gap.activity_id.as_str())
+            .collect();
+        assert_eq!(
+            weather,
+            vec![held[0].as_str()],
+            "{}: {owed:?}",
+            upgraded.name
+        );
+        assert!(
+            owed.iter().all(|gap| gap.weather_only),
+            "{}: {owed:?}",
+            upgraded.name
+        );
+    }
+}

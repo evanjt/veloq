@@ -472,6 +472,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         zones_origin,
         series_origin,
         series_computed_here,
+        weather,
         server_figures,
         supplied_parts => |v: &FfiActivityDetailData| v.supplied_parts.len(),
         filled_series => |v: &FfiActivityDetailData| v.filled_series.len(),

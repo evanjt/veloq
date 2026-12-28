@@ -381,7 +381,10 @@ impl PersistentEngine {
                 .collect();
             drop(existing_at_spawn);
 
-            let conn = match Connection::open(&db_path) {
+            let conn = match crate::persistence::library_file::open_library(
+                &db_path,
+                crate::persistence::library_file::Access::Create,
+            ) {
                 Ok(c) => {
                     let _ = c.busy_timeout(std::time::Duration::from_secs(5));
                     let _ = crate::persistence::apply_write_pragmas(&c);

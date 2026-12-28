@@ -169,6 +169,37 @@ describe('deviceLock', () => {
   // Which scripts drive the handset, and that each takes this lock, is
   // `scripts/lint-device-drivers.mjs`, which finds them rather than listing them.
 
+  describe('the PIN library sourced by a driver', () => {
+    const pin = (env: NodeJS.ProcessEnv) =>
+      spawnSync(
+        'sh',
+        [
+          '-c',
+          `. ${path.join(projectRoot, 'scripts/lib/device-pin.sh')}; veloq_pin_set emulator-5554`,
+        ],
+        { encoding: 'utf8', env }
+      );
+
+    it('sets no PIN and fails when the caller does not hold the lock', () => {
+      const env = isolated();
+      delete env.CI;
+      const run = pin(env);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('device lock is not held');
+    });
+
+    it('goes on to the emulator when the lock is held', () => {
+      const run = pin({ ...isolated(), VELOQ_DEVICE_LOCK_HELD: '1' });
+      expect(run.stderr).not.toContain('device lock is not held');
+    });
+
+    it('sets the PIN on CI, whose suite runner takes no lock for its one emulator', () => {
+      const run = pin({ ...isolated(), CI: 'true' });
+      expect(run.status).toBe(0);
+      expect(run.stderr).not.toContain('device lock is not held');
+    });
+  });
+
   describe('the handset takes a lock of its own', () => {
     it('takes nothing when it is already held, so a run cannot wait on itself', () => {
       // B624 one layer down: a flock is held per open file description, so a

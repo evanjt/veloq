@@ -1094,9 +1094,12 @@ describe('the map pages in a headless Chromium', () => {
         window.__skew = 0;
         var realNow = performance.now.bind(performance);
         performance.now = function() { return realNow() + window.__skew; };
+        // Only the frames the shine asks for are counted: the map's own symbol fade and the
+        // test's settle request frames of their own.
         window.__repaints = 0;
+        window.__inShine = false;
         var trigger = window.map.triggerRepaint.bind(window.map);
-        window.map.triggerRepaint = function() { window.__repaints++; trigger(); };
+        window.map.triggerRepaint = function() { if (window.__inShine) window.__repaints++; trigger(); };
         window._veloqReduceMotion = ${reduceMotion};
       `);
       await page.evaluate(
@@ -1133,11 +1136,6 @@ describe('the map pages in a headless Chromium', () => {
           ],
         })
       );
-      if (!recent.some(Boolean) || reduceMotion) {
-        // Only the shine asks for frames from here on, so the symbol fade's own are not counted.
-        await page.evaluate(`window.__settle('markers drawn')`);
-        await page.evaluate('window.__repaints = 0');
-      }
       return page;
     }
 
@@ -1147,7 +1145,13 @@ describe('the map pages in a headless Chromium', () => {
         window.__renders = 0;
         if (!image) return false;
         var render = image.render.bind(image);
-        image.render = function() { window.__renders++; return render(); };
+        image.render = function() {
+          window.__inShine = true;
+          var redrawn = render();
+          window.__inShine = false;
+          if (redrawn) window.__renders++;
+          return redrawn;
+        };
         return true;
       })()
     `;
@@ -1179,7 +1183,7 @@ describe('the map pages in a headless Chromium', () => {
           const renders = await page.evaluate<number>('window.__renders');
           await page.evaluate(`window.map.triggerRepaint()`);
           await page.evaluate(`window.__settle('still')`);
-          expect(await page.evaluate<number>('window.__repaints')).toBe(repaints + 1);
+          expect(await page.evaluate<number>('window.__repaints')).toBe(repaints);
           expect(await page.evaluate<number>('window.__renders')).toBe(renders);
         } finally {
           await page.close();

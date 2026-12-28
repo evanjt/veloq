@@ -3,7 +3,7 @@ title: Garmin ウォッチ
 description: Garmin ウォッチに Veloq の画面を入れる方法、ウォッチが持つプラン、ワークアウトをステップごとにたどること、iPhone では代わりに何ができるか。
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Veloq がウォッチに画面を追加したり、そこでアクティビテ�
 
 ウォッチは、たどったエントリーをアクティビティに書き込みます。アクティビティが Veloq に届くと、そのエントリーと結びつき、エントリーは完了と表示されます。エントリーが見つからないときや、2つが一致するときは、何も結びつかず、アクティビティはペアのないままです。[予定ワークアウト](../planned-workouts/)で説明しているとおり、自分でエントリーに渡してください。
 
+## セクションを選ぶ
+
+**{{label garminWatch.title}}** ページの **{{label garminWatch.sections.listTitle}}** には、ウォッチが持つセクションが、それぞれのベストタイムとともに並びます。より新しいベストがウォッチへの送信を待っているときは、その行に出ます。各行には **{{label garminWatch.sections.alwaysInclude}}** と **{{label garminWatch.sections.leaveOut}}** があります。常に含めたセクションは最初に送られます。除外したセクションは送られません。もう一度選択をタップすると、そのセクションは Veloq に任せる状態に戻ります。選択はバックアップに入り、サインアウトで消えます。
+
 ## 設定
 
-ウォッチを左右する設定は2つあり、置き場所が違います。
+**{{label garminWatch.title}}** ページの **{{label garminWatch.settings.title}}** に、3 つの設定があります。ウォッチが確認するまで、**{{label garminWatch.settings.waiting}}** と表示されます。
+
+- **{{label garminWatch.settings.show_sections}}** は、ラン中のセクションのオンとオフを切り替えます。
+- **{{label garminWatch.settings.buzz_finish}}** は、ゴールでウォッチを振動させます。
+- **{{label garminWatch.settings.buzz_rest}}** は、休憩が終わるときにウォッチを振動させます。
+
+ほかの 2 つの設定は別の場所にあります。
 
 - **{{label garminWatch.watchPlan.switch}}** は **{{label garminWatch.title}}** ページにあり、プランをウォッチに送ります。
 - **{{label planReminder.vibrateSwitch}}** は **{{label planReminder.pageTitle}}** ページにあります。ステップごとにウォッチを震わせ、スマホも震わせます。

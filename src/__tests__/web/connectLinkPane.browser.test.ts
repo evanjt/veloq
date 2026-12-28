@@ -81,6 +81,8 @@ describeWithChromium('the link pane in settings', () => {
         phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
       }),
       stats: DIRECT_REPORT,
+      // A finished copy puts its age in the chip's place, so the link's own words show only while none is held.
+      silent: ['sync.changes'],
     });
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/link-settings'`);

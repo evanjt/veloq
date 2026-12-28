@@ -3,7 +3,7 @@ title: Ler os gráficos
 description: Uma faixa por fluxo, o marcador que acompanha o seu dedo, a tabela de intervalos e as zonas.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Os chips ligam e desligam as faixas:
 | Grade | inclinação suavizada |
 | W'bal | balanço de W', vindo do intervals.icu |
 | Temp | a temperatura do aparelho |
+| {{label chartTypes.airTemp}} | temperatura do ar |
+| {{label chartTypes.feels}} | sensação térmica |
+| {{label chartTypes.wind}} | velocidade do vento, com o ponto cardeal do vento no ponto até onde você arrasta |
+| {{label chartTypes.gust}} | velocidade das rajadas de vento |
+
+As quatro faixas de clima são o clima que o intervals.icu guarda para a atividade, então uma atividade sem clima não tem essa ficha. O Veloq não consulta nenhum serviço de clima. O título de cada faixa termina com a sua fonte, para que a temperatura do aparelho e a do clima não se confundam.
 
 Um chip só existe quando a atividade tem o fluxo, então uma natação não tem o chip Power, e você nunca vê velocidade e ritmo juntos. O ritmo ajustado pela inclinação e o balanço de W' vêm do intervals.icu, então uma atividade de um arquivo, de uma gravação ou de um app de saúde não tem nenhum dos dois.
 

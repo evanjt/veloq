@@ -3,7 +3,7 @@ title: Percorsi e sezioni in cinque minuti
 description: Cosa sono percorsi e sezioni, dove stanno nell'app e le due cose da fare per prime.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Ogni sezione tiene una traccia reale: la linea seguita da una delle tue attivit�
 
 Il pulsante **{{label narrow.climb}}** restringe l'elenco per dislivello, una misura alla volta. **{{label narrow.climbTotal}}** usa la cifra che stampa ogni riga: la salita di una sezione che sale, la discesa di una che scende, e la maggiore delle due per una che non fa né l'una né l'altra. È in metri, o piedi con le unità imperiali. **{{label narrow.climbGrade}}** usa la pendenza media della sezione in percentuale, con il segno, quindi una discesa ha una pendenza negativa. Una sezione senza cifra per la misura scelta resta fuori finché è impostata una sua fascia, e scegliere l'altra misura azzera la fascia che avevi impostato. Le unità metriche o imperiali seguono l'impostazione in [display, unità e lingua](../../activities-and-the-map/display-units-and-language/).
 
-Tocca **{{label routes.filters}}** per aprire lo stesso pannello di restringimento usato dall'elenco dei percorsi. I pulsanti **Within**, da cinque a cinquanta chilometri, tengono le sezioni entro la distanza che scegli da dove ti trovi, e servono la tua posizione. **{{label narrow.faster}}** e **{{label narrow.slower}}** tengono le sezioni i cui passaggi recenti sono andati in quella direzione. Se ne può impostare solo una delle due. La nota sotto dice: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** e **{{label narrow.kindDescents}}** tengono tutte le sezioni, solo quelle che salgono o solo quelle che scendono. **{{label narrow.lastDone}}** tiene le sezioni che hai fatto negli ultimi 7, 30, 90 o 365 giorni. Dislivello, lunghezza e ultima volta si aprono uno alla volta.
+Tocca **{{label routes.filters}}** per aprire lo stesso pannello di restringimento usato dall'elenco dei percorsi. I pulsanti **Within**, da cinque a cinquanta chilometri, tengono le sezioni entro la distanza che scegli da dove ti trovi, e servono la tua posizione. **{{label narrow.faster}}** e **{{label narrow.slower}}** tengono le sezioni i cui ultimi 3 passaggi sono andati in quella direzione oltre la dispersione propria della sezione, quando ne ha sei. Se ne può impostare solo una delle due. La nota sotto dice: {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** e **{{label narrow.kindDescents}}** tengono tutte le sezioni, solo quelle che salgono o solo quelle che scendono. **{{label narrow.lastDone}}** tiene le sezioni che hai fatto negli ultimi 7, 30, 90 o 365 giorni. Dislivello, lunghezza e ultima volta si aprono uno alla volta.
 
 Con il pannello chiuso, ogni filtro impostato compare come chip sopra l'elenco. Tocca la croce di un chip per togliere solo quel filtro. **{{label narrow.clearAll}}** li toglie tutti quando ne sono impostati due o più.
 

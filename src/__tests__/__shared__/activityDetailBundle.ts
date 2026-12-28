@@ -64,6 +64,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     poolSwim: null,
     syncFailure: null,
     heldBack: null,
+    weather: null,
     stub: NOT_STUB,
     lostTrack: false,
     lostSeries: [],

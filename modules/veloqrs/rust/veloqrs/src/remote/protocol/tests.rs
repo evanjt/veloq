@@ -990,6 +990,9 @@ fn sample_params(method: &str) -> &'static str {
         "geo.section" | "geo.sectionPasses" => r#"{"sectionId":"s1"}"#,
         "geo.sectionVersion" => r#"{"sectionId":"s1","version":1}"#,
         "nearby.places" => r#"{"latitude":46.0,"longitude":7.0,"sport":"Ride"}"#,
+        "nearby.fit" => {
+            r#"{"owner":"athlete","key":"l1","latitude":46.0,"longitude":7.0,"terrain":"all"}"#
+        }
         "heatmap.tile" => r#"{"z":3,"x":1,"y":2,"base":"dark"}"#,
         "heatmap.underPoint" => r#"{"latitude":46.2,"longitude":7.35,"zoom":14}"#,
         "fitness.screen" => {
@@ -4599,6 +4602,7 @@ const NEVER_KEPT: &[&str] = &[
     "recordings.list",
     "recordings.get",
     "nearby.places",
+    "nearby.fit",
     "heatmap.tile",
     "heatmap.progress",
     "heatmap.underPoint",

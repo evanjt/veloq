@@ -3,7 +3,7 @@ title: Læs diagrammerne
 description: Ét spor pr. datastrøm, markøren der følger din finger, intervaltabellen og zonerne.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Chipsene slår spor til og fra:
 | Grade | udglattet stigning |
 | W'bal | W'-balance, fra intervals.icu |
 | Temp | enhedens temperatur |
+| {{label chartTypes.airTemp}} | lufttemperatur |
+| {{label chartTypes.feels}} | følt temperatur |
+| {{label chartTypes.wind}} | vindhastighed, med vindens verdenshjørne i det punkt, du trækker til |
+| {{label chartTypes.gust}} | vindstødenes hastighed |
+
+De fire vejrspor er det vejr, intervals.icu har for aktiviteten, så en aktivitet uden vejr har ikke den chip. Veloq spørger ingen vejrtjeneste. Hvert spors titel ender med dets kilde, så enhedens temperatur og vejrets ikke forveksles.
 
 En chip er der kun, når aktiviteten har datastrømmen, så en svømmetur har ingen Power-chip, og du får aldrig fart og tempo sammen. Hældningsjusteret tempo og W'-balance kommer fra intervals.icu, så en aktivitet fra en fil, en optagelse eller et sundhedslager har ingen af dem.
 

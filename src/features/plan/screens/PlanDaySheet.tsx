@@ -350,12 +350,20 @@ export function PlanDaySheet() {
         ) : null}
         <Stack row gap="sm">
           {canStartEntry(entry, week, today) ? (
-            <Button
-              testID={`plan-day-start-${entry.key}`}
-              label={t('weekPlan.start')}
-              variant="ghost"
-              onPress={() => resolve({ kind: 'start', entry })}
-            />
+            <>
+              <Button
+                testID={`plan-day-start-${entry.key}`}
+                label={t('weekPlan.start')}
+                variant="ghost"
+                onPress={() => resolve({ kind: 'start', entry })}
+              />
+              <Button
+                testID={`plan-day-places-${entry.key}`}
+                label={entry.place?.name ?? t('weekPlan.placesRow')}
+                variant="ghost"
+                onPress={() => resolve({ kind: 'places', entry })}
+              />
+            </>
           ) : null}
           {!own ? (
             <>

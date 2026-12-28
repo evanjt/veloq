@@ -3,7 +3,7 @@ title: Zegarek Garmin
 description: Jak umieścić ekran Veloq na zegarku Garmin, jaki plan trzyma zegarek, jak iść za treningiem krok po kroku i co zamiast tego potrafi iPhone.
 sidebar:
   order: 6
-translatedFrom: 2ff98d7c37b0fd17fc26edde5f6688985fafe35b
+translatedFrom: e73e06d6ec76e435dd8fe8d3141559c0c6433a52
 claims:
   - says: The Veloq screen is added to each sport's data screens on the watch, once for each sport, and Veloq cannot add it or start an activity there.
     proof: src/features/settings/components/GarminWatchPage.tsx
@@ -69,9 +69,19 @@ Aktywność nagrywa Garmin. Veloq nie.
 
 Zegarek wpisuje do aktywności wpis, za którym szedłeś. Gdy aktywność dotrze do Veloq, zostaje połączona z tym wpisem, a wpis pokazuje się jako zrobiony. Jeśli wpisu nie da się znaleźć albo pasują dwa, nic nie zostaje połączone, a aktywność zostaje niesparowana. Przypisz ją do wpisu sam, jak opisują [Zaplanowane treningi](../planned-workouts/).
 
+## Wybór odcinków
+
+**{{label garminWatch.sections.listTitle}}** na stronie **{{label garminWatch.title}}** wylicza odcinki, które trzyma zegarek, każdy z jego najlepszym czasem. Wiersz mówi, kiedy nowszy najlepszy czas czeka na wysłanie na zegarek. Każdy wiersz ma **{{label garminWatch.sections.alwaysInclude}}** i **{{label garminWatch.sections.leaveOut}}**. Odcinek, który zawsze uwzględniasz, jest wysyłany pierwszy. Odcinek, który pomijasz, nie jest wysyłany nigdy. Stuknij wybór jeszcze raz, żeby oddać odcinek Veloq. Twoje wybory są w kopii zapasowej i znikają przy wylogowaniu.
+
 ## Ustawienia
 
-Dwa ustawienia sterują zegarkiem i leżą w różnych miejscach.
+Trzy ustawienia są na stronie **{{label garminWatch.title}}** pod **{{label garminWatch.settings.title}}**. Zegarek pokazuje **{{label garminWatch.settings.waiting}}**, dopóki nie potwierdzi każdego.
+
+- **{{label garminWatch.settings.show_sections}}** włącza lub wyłącza odcinki podczas biegów.
+- **{{label garminWatch.settings.buzz_finish}}** wibruje zegarkiem na mecie.
+- **{{label garminWatch.settings.buzz_rest}}** wibruje zegarkiem, gdy kończy się odpoczynek.
+
+Dwa kolejne ustawienia są gdzie indziej.
 
 - **{{label garminWatch.watchPlan.switch}}** jest na stronie **{{label garminWatch.title}}** i wysyła plan na zegarek.
 - **{{label planReminder.vibrateSwitch}}** jest na stronie **{{label planReminder.pageTitle}}**. Brzęczy zegarkiem przy każdym kroku, a telefonem też.

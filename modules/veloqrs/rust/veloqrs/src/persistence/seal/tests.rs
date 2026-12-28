@@ -241,6 +241,7 @@ fn frozen_object(kind: Kind) -> &'static str {
         Kind::Manifest => "pack-v1/manifest.sealed",
         Kind::Wellness => "wellness-v1/wellness.sealed",
         Kind::Activity => "activity-v1/activity.sealed",
+        Kind::LibraryKey => "library-key-v1/library-key.sealed",
     }
 }
 
@@ -252,6 +253,7 @@ fn every_kind_has_a_frozen_object_of_that_kind() {
         Kind::Manifest,
         Kind::Wellness,
         Kind::Activity,
+        Kind::LibraryKey,
     ] {
         let path = fixtures().join(frozen_object(kind));
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

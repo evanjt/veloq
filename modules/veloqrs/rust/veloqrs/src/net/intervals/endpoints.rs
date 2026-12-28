@@ -17,6 +17,13 @@ use std::time::Duration;
 /// only names it has accepted.
 pub const DEFAULT_STREAM_TYPES: &str = "time,distance,latlng,velocity_smooth,heartrate,watts,altitude,fixed_altitude,cadence,grade_smooth,temp,w_bal,ga_velocity,raw_watts,fixed_watts,raw_heartrate,fixed_heartrate,bearing,stride_length,strain,flight_time,moving,vertical_speed,dfa_a1,artifacts,yaw,wind_speed,wind_gust,wind_deg,weather_temp,feels_like";
 
+/// Series the stream pass asks for an activity stocked before the library ask
+/// named weather: the five weather series, and the coordinates whose mask lines
+/// them up with the stored track. Named alone, with no `includeDefaults`, so the
+/// answer carries nothing the store already holds.
+pub const WEATHER_STREAM_TYPES: &str =
+    "latlng,wind_speed,wind_gust,wind_deg,weather_temp,feels_like";
+
 /// Series the bulk track ingest asks for: the coordinates, the altitude the
 /// device recorded, and the clock the section lap times are read off, which
 /// would otherwise cost a second `time,latlng` request per activity.

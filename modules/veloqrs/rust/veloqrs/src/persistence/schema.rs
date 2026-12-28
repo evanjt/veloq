@@ -351,6 +351,9 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261226_092131_plan_templates.sql"),
     include_str!("../migrations/m20261226_115710_calendar_week_index_external.sql"),
     include_str!("../migrations/m20261226_120429_late_feed_triggers.sql"),
+    include_str!("../migrations/m20261226_230743_device_copy_chosen.sql"),
+    include_str!("../migrations/m20261226_230744_stream_weather_asked.sql"),
+    include_str!("../migrations/m20261226_235730_plan_places.sql"),
 ];
 }
 

@@ -69,7 +69,10 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
         },
       },
       platform: { ensurePlatformKey: async () => ({ status: 'recovery-required' as const }) },
-      authenticate: async () => true,
+      authenticate: async () => {
+        const local = jest.requireMock('expo-local-authentication');
+        return (await local.getEnrolledLevelAsync()) !== local.SecurityLevel.NONE;
+      },
       now: () => mockNow.current,
       marker: {
         read: () => mockMarker.keyId,
@@ -207,21 +210,22 @@ describe('RecoveryKeyScreen', () => {
   });
 
   /**
-   * Scenario: the phone has no screen lock, so showing the key asks nothing and anyone holding
-   * the phone can read it.
+   * Scenario: the phone has no screen lock, so anyone holding it could read the key.
    *
-   * Expected behaviour: the key screen says so beside the key. With a lock set it says nothing.
+   * Expected behaviour: the key is not shown. The screen says to set a screen lock first and
+   * offers the phone's settings.
    */
-  it('says the key is open to anyone holding a phone with no screen lock', async () => {
+  it('refuses to show the key on a phone with no screen lock', async () => {
     jest
       .mocked(getEnrolledLevelAsync)
       .mockResolvedValue(jest.requireActual('expo-local-authentication').SecurityLevel.NONE);
     render(<RecoveryKeyScreen />);
 
-    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
     expect(await screen.findByTestId('recovery-key-no-screen-lock')).toHaveTextContent(
-      'backup.recoveryKeyNoScreenLock'
+      'backup.recoveryKeyNeedsScreenLock'
     );
+    expect(screen.getByTestId('recovery-key-open-settings')).toBeTruthy();
+    expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
   });
 
   /**

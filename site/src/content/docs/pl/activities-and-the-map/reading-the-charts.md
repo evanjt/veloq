@@ -3,7 +3,7 @@ title: "Czytanie wykresów"
 description: "Jeden pas na strumień, znacznik idący za palcem, tabela interwałów i strefy."
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Chipy włączają i wyłączają pasy:
 | Nach. | wygładzone nachylenie |
 | W'bal | bilans W', z intervals.icu |
 | Temp | temperatura z urządzenia |
+| {{label chartTypes.airTemp}} | temperatura powietrza |
+| {{label chartTypes.feels}} | temperatura odczuwalna |
+| {{label chartTypes.wind}} | prędkość wiatru, ze stroną świata wiatru w punkcie, do którego przeciągasz |
+| {{label chartTypes.gust}} | prędkość porywów wiatru |
+
+Cztery pasy pogody to pogoda, którą intervals.icu ma dla aktywności, więc aktywność bez pogody nie ma takiego chipa. Veloq nie pyta żadnej usługi pogodowej. Tytuł każdego pasa kończy się jego źródłem, żeby temperatury z urządzenia i z pogody nie pomylić.
 
 Chip jest tylko wtedy, gdy aktywność ma dany strumień, więc pływanie nie ma chipu Moc i nigdy nie dostajesz prędkości i tempa razem. Tempo skorygowane o nachylenie i bilans W' pochodzą z intervals.icu, więc aktywność z pliku, nagrania albo sklepu zdrowia nie ma żadnego z nich.
 

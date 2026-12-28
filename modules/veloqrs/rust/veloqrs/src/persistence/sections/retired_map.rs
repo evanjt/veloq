@@ -547,7 +547,10 @@ const MAX_PASSES: usize = 2;
 /// the engine lock, and say how many passes wrote. Each write is refused once
 /// the library it was measured on has closed or moved.
 pub(crate) fn level_at(install: u64, path: &str) -> SqlResult<usize> {
-    let conn = Connection::open(path)?;
+    let conn = crate::persistence::library_file::open_library(
+        path,
+        crate::persistence::library_file::Access::Create,
+    )?;
     conn.busy_timeout(Duration::from_secs(5))?;
     crate::persistence::apply_write_pragmas(&conn)?;
     let mut wrote = 0;

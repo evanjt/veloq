@@ -7,8 +7,8 @@
  */
 
 import Ajv from 'ajv/dist/2020';
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -241,4 +241,40 @@ it('says a data-carrying enum whose field is a plain enum, as the engine writes 
   const answer = schema.$defs.FfiPlanAnswer as unknown as { anyOf: unknown[] };
   expect(JSON.stringify(answer.anyOf[0])).toContain('"$ref":"#/$defs/FfiPlanOwner"');
   expect(schema.$defs.FfiPlanOwner!.enum).toEqual(['source', 'athlete']);
+});
+
+vaultIt('takes a place fit with the field names and units the engine writes', () => {
+  const ajv = new Ajv({ strictSchema: false });
+  const { $schema: _, ...document } = schema as typeof schema & { $schema: string };
+  ajv.addSchema(document, 'link');
+  const validate = ajv.getSchema('link#/$defs/FfiPlaceFit')!;
+  expect(validate({ distance: { plannedMeters: 12000, placeMeters: 11800 } })).toBe(true);
+  expect(validate({ workTime: { plannedSeconds: 240, bestSeconds: 251 } })).toBe(true);
+  expect(validate('nearest')).toBe(true);
+  expect(validate({ distance: { planned_meters: 12000, place_meters: 11800 } })).toBe(false);
+  const fit = JSON.stringify(schema.$defs.FfiPlaceFit);
+  expect(fit).toContain('"plannedMeters":{"type":"number","unit":"metre"}');
+  expect(fit).toContain('"bestSeconds":{"type":"number","unit":"second"}');
+});
+
+vaultIt('refuses a variant field it cannot say in JSON, naming the enum, variant and field', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'link-schema-refuse-'));
+  try {
+    for (const file of [METHODS, BINDINGS]) {
+      mkdirSync(join(dir, file, '..'), { recursive: true });
+      cpSync(join(REPO, file), join(dir, file));
+    }
+    const bindingsPath = join(dir, BINDINGS);
+    const bindings = fileText(bindingsPath);
+    const read = 'return new FfiMapEmptyReason.Filtered({\n            mapped:';
+    expect(bindings).toContain(read);
+    writeFileSync(bindingsPath, bindings.replace(read, read.replace('mapped:', 'mappedCount:')));
+    const run = spawnSync('node', [SCRIPT, '--root', dir], { encoding: 'utf8' });
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain(
+      'FfiMapEmptyReason.Filtered: cannot say the field `mappedCount: FfiConverterUInt32.readFromCursor(c)` in JSON'
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

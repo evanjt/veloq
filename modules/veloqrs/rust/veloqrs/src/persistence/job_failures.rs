@@ -363,6 +363,11 @@ fn import_file_reason(kind: Option<&str>, detail: Option<&str>) -> FfiJobFailure
     import_reason_of(refusal.as_ref())
 }
 
+/// Keys of one kind as a primary-key range, which seeks where a `substr` scans.
+fn kind_keys(kind: &str, column: &str) -> String {
+    format!("({column} >= '{kind}:' AND {column} < '{kind};')")
+}
+
 /// The statements that read a job's stores, none of which a window reaches
 /// when its store keeps no time for its rows (a census refusal, an elevation
 /// state): those are left out, as a run cannot be placed in them.
@@ -371,11 +376,11 @@ fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
     for store in stores_of(job) {
         let source = match store {
             Store::Attempts(kinds) => {
-                let kinds = kinds
+                let keys = kinds
                     .iter()
-                    .map(|kind| format!("'{kind}'"))
+                    .map(|kind| kind_keys(kind, "key"))
                     .collect::<Vec<_>>()
-                    .join(",");
+                    .join(" OR ");
                 // A key is `kind:activity` and may carry more after it.
                 Source {
                     kind: SubjectKind::Activity,
@@ -383,13 +388,11 @@ fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
                         "SELECT CASE WHEN instr(rest, ':') > 0
                                      THEN substr(rest, 1, instr(rest, ':') - 1) ELSE rest END AS id,
                                 last_refusal AS t1, last_error AS t2
-                         FROM (SELECT substr(key, 1, instr(key, ':') - 1) AS kind,
-                                      substr(key, instr(key, ':') + 1) AS rest,
+                         FROM (SELECT substr(key, instr(key, ':') + 1) AS rest,
                                       last_refusal, last_error
                                FROM job_attempts
-                               WHERE attempts > 0 AND instr(key, ':') > 0
-                                 AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2))
-                         WHERE kind IN ({kinds})"
+                               WHERE attempts > 0 AND ({keys})
+                                 AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2))"
                     ),
                     reason: reason_of,
                 }
@@ -456,11 +459,11 @@ fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
                     "SELECT substr(a.key, {len} + 2) AS id,
                             a.last_refusal AS t1, a.last_error AS t2
                      FROM job_attempts a
-                     WHERE a.attempts > 0 AND substr(a.key, 1, {len} + 1) = '{kind}:'
+                     WHERE a.attempts > 0 AND {keys}
                        AND NOT EXISTS (SELECT 1 FROM activity_bodies b
                                        WHERE b.activity_id = substr(a.key, {len} + 2))
                        AND (?1 IS NULL OR a.last_attempt_at BETWEEN ?1 AND ?2)",
-                    kind = crate::net::import::rebuild::ATTEMPT_KIND,
+                    keys = kind_keys(crate::net::import::rebuild::ATTEMPT_KIND, "a.key"),
                     len = crate::net::import::rebuild::ATTEMPT_KIND.len(),
                 ),
                 reason: reason_of,

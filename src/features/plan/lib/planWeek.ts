@@ -45,6 +45,7 @@ export function daySheetEntries(entries: readonly FfiPlanWeekEntry[]): FfiWeekPl
     ...(entry.plannedMetres != null ? { plannedDistance: entry.plannedMetres } : {}),
     ...(entry.startsAt != null ? { startsAt: entry.startsAt } : {}),
     ...(entry.changedHere ? { changedHere: entry.changedHere } : {}),
+    ...(entry.place ? { place: entry.place } : {}),
   }));
 }
 

@@ -149,6 +149,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__backup_folder_name', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_on_phone', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_off', 'Engine-only device copy switch, bound to this device'],
+  ['__backup_folder_on', 'Engine-only device copy choice: absent until the athlete turns it on'],
   [
     '__backup_folder_on_phone',
     'Engine-only judgement of where the held backup folder lives, bound to this device',

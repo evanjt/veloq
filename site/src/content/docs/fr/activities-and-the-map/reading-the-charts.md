@@ -3,7 +3,7 @@ title: Lire les graphiques
 description: Une piste par flux, le repère qui suit ton doigt, le tableau des intervalles et les zones.
 sidebar:
   order: 5
-translatedFrom: 7c6decbf4bf1aa2975763102b79eeb1be7f3b15f
+translatedFrom: cd8c0008116be974bcce6e2c148d9c68bbe87d90
 claims:
   - says: The charts are one lane per stream stacked on one axis, each at its own scale with its own average line.
     proof: src/features/activity/components/ActivityChartsSection.tsx
@@ -18,6 +18,8 @@ claims:
   - says: One row previews the time in each zone and opens a full zones page.
     proof: src/features/activity/components/ActivityChartsSection.tsx
   - says: Samples under the sport's auto-pause speed count as stopped and are left out of the pace line and its average.
+    proof: src/features/activity/lib/chartConfig.ts
+  - says: The weather lanes show the air temperature, feels-like, wind and gust intervals.icu holds for the activity, and Veloq asks no weather service.
     proof: src/features/activity/lib/chartConfig.ts
 ---
 
@@ -39,6 +41,12 @@ Les pastilles activent et désactivent les pistes :
 | Grade | la pente lissée |
 | W'bal | le bilan W', venu d'intervals.icu |
 | Temp | la température de l'appareil |
+| {{label chartTypes.airTemp}} | température de l'air |
+| {{label chartTypes.feels}} | température ressentie |
+| {{label chartTypes.wind}} | vitesse du vent, avec le point cardinal du vent au point où tu fais glisser |
+| {{label chartTypes.gust}} | vitesse des rafales de vent |
+
+Les quatre courbes météo sont la météo qu'intervals.icu détient pour l'activité, une activité sans météo n'a donc pas ces puces. Veloq n'interroge aucun service météo. Le titre de chaque courbe se termine par sa source, afin de ne pas confondre la température de l'appareil et celle de la météo.
 
 Une pastille n'est là que si l'activité a le flux, donc une nage n'a pas de pastille Power, et tu n'obtiens jamais la vitesse et l'allure ensemble. L'allure ajustée à la pente et le bilan W' viennent d'intervals.icu, donc une activité issue d'un fichier, d'un enregistrement ou d'un magasin de santé n'a ni l'un ni l'autre.
 

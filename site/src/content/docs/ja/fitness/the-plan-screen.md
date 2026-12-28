@@ -3,7 +3,7 @@ title: Plan 画面
 description: 1週間のプランとやったことを並べて見る画面。開き方、週への追加の仕方、ほかの週のコピーの仕方。
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Fitness タブでは、1週間のプランが **{{label weekPlan.title}}** カ�
 日を開くと、各エントリーに小さな表が付きます。左が **{{label weekPlan.planned}}**、右が **{{label weekPlan.done}}** で、両者の間に差も、パーセントも、色もありません。行は **{{label plan.measureTime}}**、**{{label plan.measureDistance}}**、**{{label metrics.trainingLoad}}** で、ストレングスのセッションでは、さらに種目ごとに1行あり、計画したセット数と記録したセット数が並びます。どのソースも出していない数字は、推測ではなくダッシュです。何も計画のないエントリーでは、計画の列がなくなります。
 
 **{{label plan.otherActivities}}** は、どのエントリーにも割り当てられなかった、あなたのやったことの数です。タップすると開きます。
+
+今週の未実施のセッションには、**{{label weekPlan.start}}** の隣に **{{label weekPlan.placesRow}}** があります。開くと、25 km 以内から始まるあなた自身のルートとセクションが、そのセッションに合う順に、最大 10 件出ます <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->。1 行には、名前、長さ、距離、合う理由が収まり、予定の値がその場所の値の隣に並びます。**{{label weekPlan.placesAll}}**、**{{label weekPlan.placesFlat}}**、**{{label weekPlan.placesClimbs}}** で、その種類のセクションに絞れます。シートを開いても位置情報は求めません。電話がすでに持っている位置を使い、なければ普段の出発地の周りを探し、どちらを使ったかを表示します。位置を使わなかったときは **{{label weekPlan.placesNearMe}}** が出て、位置情報を尋ねることがあるのはこのタップだけです。ルートの行の **{{label weekPlan.startHere}}** は、そのルートをたどる設定で、そのセッションの記録を開き、記録のルート一覧は **{{label recording.routeOverlay.fitsPlan}}** から始まります。セクションは電話ではたどらないので、セクションの行にこのボタンはありません。
+
+火曜のうちに、土曜の坂ダッシュの場所を決めましたか。行の **{{label weekPlan.placeChoose}}** は、そのルートまたはセクションをセッションに残し、日のシートでは **{{label weekPlan.placesRow}}** があった場所にその名前が出ます。選んだルートのあるセッションで **{{label weekPlan.start}}** を押すと、そのルートをたどる設定で記録が開きます。選んだ行には **{{label weekPlan.placeClear}}** と出て、選択を外せます。どちらの変更にも元に戻すがあります。選択はプランの一部なので、すべてのバックアップに入り、復元で戻ります。あとで退役したセクションや、再グループ化されて消えたルートは、表示されなくなるだけで、検出が戻せばまた現れます。
 
 ## レース
 

@@ -612,6 +612,11 @@ export type FfiActivityDetailDataItem = {
    */
   seriesComputedHere: boolean;
   /**
+   * The weather the stored weather series hold for this activity. `None`
+   * when the store holds no weather row for it.
+   */
+  weather: FfiActivityWeather | null;
+  /**
    * Whether intervals.icu has served a body for this ride, which alone
    * carries strain, heart rate recovery and weather.
    */
@@ -1463,6 +1468,26 @@ export type FfiActivityStreams = {
   gradeSmooth: Base64;
   temp: Base64;
   /**
+   * Air temperature at the activity, in degrees Celsius.
+   */
+  weatherTemp: Base64;
+  /**
+   * Feels-like temperature at the activity, in degrees Celsius.
+   */
+  feelsLike: Base64;
+  /**
+   * Wind speed in metres per second.
+   */
+  windSpeed: Base64;
+  /**
+   * Wind gust in metres per second.
+   */
+  windGust: Base64;
+  /**
+   * Wind direction in degrees.
+   */
+  windDeg: Base64;
+  /**
    * W' balance in joules remaining.
    */
   wbal: Base64;
@@ -1557,6 +1582,58 @@ export type FfiActivitySyncFailure = {
    * [`crate::persistence::attempts::now_ms`].
    */
   failedAt: WholeNumber;
+};
+
+/**
+ * The bounds of an activity's stored weather series. Each figure is `None`
+ * when its series is not stored; none is filled in from another.
+ */
+export type FfiActivityWeather = {
+  /**
+   * Lowest air temperature.
+   * Unit: degree_celsius.
+   */
+  tempMin: number | null;
+  /**
+   * Highest air temperature.
+   * Unit: degree_celsius.
+   */
+  tempMax: number | null;
+  /**
+   * Lowest feels-like temperature.
+   * Unit: degree_celsius.
+   */
+  feelsLikeMin: number | null;
+  /**
+   * Highest feels-like temperature.
+   * Unit: degree_celsius.
+   */
+  feelsLikeMax: number | null;
+  /**
+   * Lowest wind speed.
+   * Unit: metre_per_second.
+   */
+  windMin: number | null;
+  /**
+   * Highest wind speed.
+   * Unit: metre_per_second.
+   */
+  windMax: number | null;
+  /**
+   * Highest wind gust.
+   * Unit: metre_per_second.
+   */
+  gustMax: number | null;
+  /**
+   * The direction the wind blows from, the vector mean of the bearings, in [0, 360).
+   * `None` when the highest wind is zero or no bearing is stored.
+   * Unit: degree.
+   */
+  windFrom: number | null;
+  /**
+   * The source stamped on the activity's series.
+   */
+  source: FfiWeatherSource;
 };
 
 /**
@@ -3897,6 +3974,16 @@ export type FfiFilledSeries = {
 };
 
 /**
+ * Where the places were looked for.
+ */
+export type FfiFitAnchor = 'fix' | 'usualStart' | 'none';
+
+/**
+ * The ground the athlete wants the places on.
+ */
+export type FfiFitTerrain = 'all' | 'flat' | 'climbs';
+
+/**
  * Everything the fitness tab paints with that stays fixed while it is
  * mounted, its calendar, weekly card and year comparison among it. Its sport
  * is chosen with a tap, so the reads over it are their own; the parts that
@@ -4061,6 +4148,21 @@ export type FfiFitnessScreenWindows = {
    * The weekly card and the other calendar parts do not follow it.
    */
   families: FfiSportFamily[];
+};
+
+/**
+ * One place offered for a planned session, with why it fits.
+ */
+export type FfiFittingPlace = {
+  /**
+   * The place as the nearby read carries it. Every place here is offered.
+   */
+  place: FfiNearbyPlace;
+  fit: FfiPlaceFit;
+  /**
+   * Whether the athlete chose this place for the entry.
+   */
+  chosen: boolean;
 };
 
 export type FfiFixedKind = 'dumbbell' | 'kettlebell';
@@ -6376,6 +6478,10 @@ export type FfiLibraryRebuild = {
    * What the salvage carried across, and what it could not read.
    */
   salvaged: FfiQuarantineReport;
+  /**
+   * The rides this rebuild lost, newest first.
+   */
+  lost: FfiLostRide[];
 };
 
 /**
@@ -8108,6 +8214,36 @@ export type FfiLinkFeedTotalsAsk = {
 };
 
 /**
+ * What `nearby.fit` is asked: the planned entry by its owner and key, the point, the ground
+ * wanted, and how each line comes back.
+ */
+export type FfiLinkFitAsk = {
+  owner: FfiPlanOwner;
+  /**
+   * The entry's key under its owner.
+   */
+  key: string;
+  /**
+   * Unit: degree.
+   */
+  latitude: number;
+  /**
+   * Unit: degree.
+   */
+  longitude: number;
+  terrain: FfiFitTerrain;
+  /**
+   * Cap each line to at most this many points. Absent or zero keeps the read's default.
+   * Unit: count.
+   */
+  maxPoints: number;
+  /**
+   * Carry each line as `packedLine` in place of `encodedCoords`.
+   */
+  packed: boolean;
+};
+
+/**
  * One route's or section's FIT course, with the export privacy trim applied. `file` is null when
  * the trim leaves too little of the line to be a course.
  */
@@ -9228,6 +9364,17 @@ export type FfiLinkNearbyAsk = {
    * Carry each line as `packedLine` in place of `encodedCoords`.
    */
   packed: boolean;
+};
+
+/**
+ * The places that suit a planned session, best fit first, each with why it fits.
+ */
+export type FfiLinkNearbyFit = {
+  /**
+   * Where the list was looked for: always the asked point here.
+   */
+  anchor: FfiFitAnchor;
+  places: FfiFittingPlace[];
 };
 
 /**
@@ -11281,6 +11428,24 @@ export type FfiLoadTrend = {
 export type FfiLockReason =
   'healthMark' | 'receivedOnly' | 'coachLocked' | 'readOnlySteps' | 'sharedRace';
 
+/**
+ * One ride a rebuild could not keep, as the status screen lists it.
+ */
+export type FfiLostRide = {
+  /**
+   * When the ride started on the athlete's wall clock, in epoch seconds.
+   * None where the library kept no start for it.
+   * Unit: epoch_second.
+   */
+  startLocal: WholeNumber | null;
+  sport: string | null;
+  /**
+   * The i18next key of the source's name, empty for a source this build
+   * does not know.
+   */
+  sourceLabelKey: string;
+};
+
 export type FfiMapCategoryCount = {
   family: FfiSportFamily;
   /**
@@ -12196,6 +12361,47 @@ export type FfiPickerMuscle = {
 };
 
 /**
+ * Why a place suits the session: the session's figure beside the place's.
+ */
+export type FfiPlaceFit =
+  | 'nearest'
+  | {
+      distance: {
+        /** Unit: metre. */ plannedMeters: number;
+        /** Unit: metre. */ placeMeters: number;
+      };
+    }
+  | {
+      time: {
+        /** Unit: second. */ plannedSeconds: number;
+        /** Unit: second. */ lastSeconds: number;
+      };
+    }
+  | {
+      workDistance: {
+        /** Unit: metre. */ plannedMeters: number;
+        /** Unit: metre. */ placeMeters: number;
+      };
+    }
+  | {
+      workTime: {
+        /** Unit: second. */ plannedSeconds: number;
+        /** Unit: second. */ bestSeconds: number;
+      };
+    };
+
+/**
+ * A route or a section, by its kind and id.
+ */
+export type FfiPlaceRef = {
+  kind: FfiNearbyKind;
+  /**
+   * The route group's id, or the section's.
+   */
+  id: string;
+};
+
+/**
  * What a place can claim about the activity. Each claims only what was read
  * or sent, never more: a holder that left is noticed gone, not deleted.
  */
@@ -12295,6 +12501,22 @@ export type FfiPlanPair = {
    * Unit: epoch_second.
    */
   decidedAt: number;
+};
+
+/**
+ * The athlete's choice of place for one entry, as the table holds it and a change carries it.
+ */
+export type FfiPlanPlace = {
+  /**
+   * Whose entry it is. An event Veloq sent for a line is held under the line.
+   */
+  owner: FfiPlanOwner;
+  entry: string;
+  place: FfiPlaceRef;
+  /**
+   * Unit: epoch_second.
+   */
+  chosenAt: number;
 };
 
 /**
@@ -18151,6 +18373,11 @@ export type FfiWatchSetOffer = {
 };
 
 /**
+ * Where an activity's stored weather came from.
+ */
+export type FfiWeatherSource = 'intervalsIcu';
+
+/**
  * What a write did: the lines it touched as they stood before, and as they
  * stand after. A line added has no before, a line removed no after. The same
  * for the athlete's pairs of every activity it touched: an activity with no
@@ -18175,6 +18402,12 @@ export type FfiWeekPlanChange = {
    */
   sameBefore: FfiSameMark[];
   sameAfter: FfiSameMark[];
+  /**
+   * The places chosen for the entries it touched, as they stood before and
+   * after. An entry with no choice on one side is missing from that side.
+   */
+  placesBefore: FfiPlanPlace[];
+  placesAfter: FfiPlanPlace[];
   /**
    * Set by an Undo only: it brought back an entry whose deletion already
    * went to intervals.icu, so the entry is sent there again as a new event.
@@ -20038,6 +20271,14 @@ export type Methods = {
   'nearby.places': {
     params: FfiLinkNearbyAsk;
     result: FfiLinkNearbyPlaces;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
+  'nearby.fit': {
+    params: FfiLinkFitAsk;
+    result: FfiLinkNearbyFit;
     reads: never;
     item: null;
     clock: never;

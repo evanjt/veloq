@@ -20,6 +20,7 @@ const DIRECTORIES = [
   'activity-v1',
   'manifest-activity-v1',
   'platform-v1',
+  'library-key-v1',
 ];
 
 const PINNED: Record<string, string> = {
@@ -80,6 +81,17 @@ const PINNED: Record<string, string> = {
   'wellness-v1/plaintext.json': 'dbfa0ea1df91b28239bf9f67751eb8869beb8915d2f8935be39b6ad0ae3d659c',
   'wellness-v1/salt.hex': '69cc71f62e0e55952549173947ed255c9d0289f1d7e482506e44aa90045a2e77',
   'wellness-v1/wellness.sealed': '595a7ea5d9ed3a4c3b67da34443777e8ba0bbba1c94352567ab43157c1e744f5',
+  'library-key-v1/dek.hex': '31c0e4a8de3d32a8964f4dd6c3faae248a3994f3c4e226fdd8ee56904c96c6f7',
+  'library-key-v1/key_id.hex': 'bfcbafb0f270a3765e05a1efa749a1a0ba54ed0fe4ec1c6c8e7b083b77b02874',
+  'library-key-v1/library-key.sealed':
+    '9b1e63de468c42a660d142e9a6ce05df454cd6ce043c92174eab119605546571',
+  'library-key-v1/library_id.txt':
+    '86fb8de8bbebec3c4b28a349e91d58971543d6d20f286f7d472d45de918906f3',
+  'library-key-v1/nonces.hex': 'bb409ef24c6fcba096267d18e798cb05c95108295a6fe0a2fbab9a12bad1d9b7',
+  'library-key-v1/plaintext.bin':
+    'a57f93131df68585aeca3885c775a362245394b28f07f3e294f6c7fc82791595',
+  'library-key-v1/recovery.txt': 'cfefee8d97c1d2c58f24c71d155aab93247e46010589c57adc6513165b98bdbd',
+  'library-key-v1/salt.hex': 'aff8fe515d311b47a7f6d73056006ffcef0780d2de913b4c69a04500d84b8c4c',
 };
 
 function filesUnder(dir: string): string[] {

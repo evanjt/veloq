@@ -9,16 +9,20 @@
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { FfiNearbyKind } from 'veloqrs';
+import { FfiNearbyKind, FfiPlanOwner } from 'veloqrs';
 
 import { useNearbyRouteOverlay } from '@/features/recording/hooks/useNearbyRouteOverlay';
 import { useRecordingLiveStore, useRecordingStore } from '@/features/recording';
 
 const mockGetNearby = jest.fn();
+const mockGetFitting = jest.fn();
 
 jest.mock('veloqrs', () => ({
   ...require('../__shared__/veloqrsStub'),
-  routes: { getNearbyPlaces: (...args: unknown[]) => mockGetNearby(...args) },
+  routes: {
+    getNearbyPlaces: (...args: unknown[]) => mockGetNearby(...args),
+    getFittingPlaces: (...args: unknown[]) => mockGetFitting(...args),
+  },
   decodeCoords: () => [
     { latitude: 46.5, longitude: 6.6 },
     { latitude: 46.51, longitude: 6.61 },
@@ -47,6 +51,8 @@ const here = { latitude: 46.5, longitude: 6.6 };
 beforeEach(() => {
   useRecordingLiveStore.getState().reset();
   mockGetNearby.mockReset();
+  mockGetFitting.mockReset();
+  mockGetFitting.mockReturnValue({ places: [] });
   mockGetNearby.mockReturnValue([
     route('a'),
     route('b'),
@@ -181,5 +187,55 @@ describe('useNearbyRouteOverlay', () => {
     const calls = mockGetNearby.mock.calls.length;
     rerender({ latitude: 46.50004, longitude: 6.60004 });
     expect(mockGetNearby.mock.calls.length).toBe(calls);
+  });
+
+  describe('opened for a plan entry', () => {
+    const plan = { owner: FfiPlanOwner.Athlete, key: 'line-1' };
+    const fit = (id: string, kind = FfiNearbyKind.Route) => ({
+      place: route(id, { kind }),
+      fit: { tag: 'Nearest' },
+    });
+
+    it('lists the fitting routes of the entry only, a section left out', () => {
+      mockGetFitting.mockReturnValue({
+        places: [fit('b'), fit('climb', FfiNearbyKind.Section), fit('a')],
+      });
+      const { result } = render({ plan });
+      expect(result.current.fitting.map((r) => r.id)).toEqual(['b', 'a']);
+      expect(mockGetFitting.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+        FfiPlanOwner.Athlete,
+        'line-1',
+        46.5,
+        6.6,
+      ]);
+    });
+
+    it('lists none for a ride that was not opened from an entry', () => {
+      expect(render().result.current.fitting).toEqual([]);
+      expect(mockGetFitting).not.toHaveBeenCalled();
+    });
+
+    it('follows the route chosen from the plan before any fix, and draws nothing yet', () => {
+      useRecordingLiveStore.getState().setRouteChoice('Walk', 'zurich');
+      const { result } = render({ plan, location: null });
+      expect(result.current.followedRouteId).toBe('zurich');
+      expect(result.current.nearby).toEqual([]);
+      expect(useRecordingLiveStore.getState().routeChoice?.routeId).toBe('zurich');
+    });
+
+    it('drops the route chosen from the plan once a fix 400 km away arrives', () => {
+      mockGetNearby.mockReturnValue([route('zurich', { awayMeters: 400_000, offered: false })]);
+      useRecordingLiveStore.getState().setRouteChoice('Walk', 'zurich');
+      const { result, rerender } = renderHook(
+        (location: typeof here | null) =>
+          useNearbyRouteOverlay({ activityType: 'Walk', location, enabled: true, plan }),
+        { initialProps: null as typeof here | null }
+      );
+      expect(result.current.followedRouteId).toBe('zurich');
+      rerender(here);
+      expect(result.current.followedRouteId).toBeNull();
+      expect(result.current.followed).toBeNull();
+      expect(result.current.nearby).toEqual([]);
+    });
   });
 });

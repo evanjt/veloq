@@ -373,8 +373,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     setDriveAccount(null);
   }, []);
 
-  // On Android the folder row stops the device copy outright, since forgetting
-  // a picked folder would only hand the runs back to Documents/Veloq.
+  // On Android the folder row stops the device copy outright, the shared Documents/Veloq included.
   const handleRemoveFolder = useCallback(() => {
     if (Platform.OS !== 'android') forgetBackupFolder();
     else if (stopBackupFolder() === false) return;
@@ -391,7 +390,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
         handleRemoveFolder();
         return;
       }
-      startBackupFolder();
+      if (!startBackupFolder()) return;
       setDeviceCopyStopped(false);
       const name = getBackupFolderName();
       setFolderName(name);

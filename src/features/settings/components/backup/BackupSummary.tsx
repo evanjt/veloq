@@ -64,13 +64,17 @@ export function BackupSummaryView({
       ? t('backup.noPlaceSet')
       : onlyOnPhone
         ? t('backup.onPhoneOnly')
-        : destinationNames(t, [
-            ...(deviceCopyStopped ? [] : ['device']),
-            ...(icloudActive ? ['icloud'] : []),
-            ...(folderName ? ['folder'] : []),
-            ...(driveAccount ? ['googleDrive'] : []),
-            ...(webdavSet ? ['webdav'] : []),
-          ]);
+        : destinationNames(
+            t,
+            [
+              ...(deviceCopyStopped ? [] : ['device']),
+              ...(icloudActive ? ['icloud'] : []),
+              ...(folderName ? ['folder'] : []),
+              ...(driveAccount ? ['googleDrive'] : []),
+              ...(webdavSet ? ['webdav'] : []),
+            ],
+            true
+          );
 
   const runStatus = describeBackupRun(t, run.backupResult, run.backupError, run.runResult, {
     webdav: webdavUrl ?? '',

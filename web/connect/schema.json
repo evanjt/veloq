@@ -1926,6 +1926,21 @@
       }
     },
     {
+      "name": "nearby.fit",
+      "write": false,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": "live",
+      "description": "Routes and sections near a point that suit one planned session, best fit first, each with the session's figure beside the place's: at most ten starting within twenty-five kilometres, each line packed and capped when asked.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkFitAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkNearbyFit"
+      }
+    },
+    {
       "name": "heatmap.tile",
       "write": false,
       "reads": [],
@@ -4463,6 +4478,17 @@
           "type": "boolean",
           "description": "Whether Veloq worked out the sample series."
         },
+        "weather": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiActivityWeather"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The weather the stored weather series hold for this activity. `None`\nwhen the store holds no weather row for it."
+        },
         "serverFigures": {
           "type": "boolean",
           "description": "Whether intervals.icu has served a body for this ride, which alone\ncarries strain, heart rate recovery and weather."
@@ -4547,6 +4573,7 @@
         "zonesOrigin",
         "seriesOrigin",
         "seriesComputedHere",
+        "weather",
         "serverFigures",
         "suppliedParts",
         "filledSeries",
@@ -6245,6 +6272,26 @@
         "temp": {
           "$ref": "#/$defs/Base64"
         },
+        "weatherTemp": {
+          "$ref": "#/$defs/Base64",
+          "description": "Air temperature at the activity, in degrees Celsius."
+        },
+        "feelsLike": {
+          "$ref": "#/$defs/Base64",
+          "description": "Feels-like temperature at the activity, in degrees Celsius."
+        },
+        "windSpeed": {
+          "$ref": "#/$defs/Base64",
+          "description": "Wind speed in metres per second."
+        },
+        "windGust": {
+          "$ref": "#/$defs/Base64",
+          "description": "Wind gust in metres per second."
+        },
+        "windDeg": {
+          "$ref": "#/$defs/Base64",
+          "description": "Wind direction in degrees."
+        },
         "wbal": {
           "$ref": "#/$defs/Base64",
           "description": "W' balance in joules remaining."
@@ -6273,6 +6320,11 @@
         "distance",
         "gradeSmooth",
         "temp",
+        "weatherTemp",
+        "feelsLike",
+        "windSpeed",
+        "windGust",
+        "windDeg",
         "wbal",
         "gap",
         "noElevation",
@@ -6441,6 +6493,124 @@
       ],
       "additionalProperties": false,
       "description": "The fault a sync last met readying one activity."
+    },
+    "FfiActivityWeather": {
+      "type": "object",
+      "properties": {
+        "tempMin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lowest air temperature.",
+          "unit": "degree_celsius"
+        },
+        "tempMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Highest air temperature.",
+          "unit": "degree_celsius"
+        },
+        "feelsLikeMin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lowest feels-like temperature.",
+          "unit": "degree_celsius"
+        },
+        "feelsLikeMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Highest feels-like temperature.",
+          "unit": "degree_celsius"
+        },
+        "windMin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lowest wind speed.",
+          "unit": "metre_per_second"
+        },
+        "windMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Highest wind speed.",
+          "unit": "metre_per_second"
+        },
+        "gustMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Highest wind gust.",
+          "unit": "metre_per_second"
+        },
+        "windFrom": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The direction the wind blows from, the vector mean of the bearings, in [0, 360).\n`None` when the highest wind is zero or no bearing is stored.",
+          "unit": "degree"
+        },
+        "source": {
+          "$ref": "#/$defs/FfiWeatherSource",
+          "description": "The source stamped on the activity's series."
+        }
+      },
+      "required": [
+        "tempMin",
+        "tempMax",
+        "feelsLikeMin",
+        "feelsLikeMax",
+        "windMin",
+        "windMax",
+        "gustMax",
+        "windFrom",
+        "source"
+      ],
+      "additionalProperties": false,
+      "description": "The bounds of an activity's stored weather series. Each figure is `None`\nwhen its series is not stored; none is filled in from another."
     },
     "FfiAttemptHistogram": {
       "type": "object",
@@ -10671,6 +10841,24 @@
       "additionalProperties": false,
       "description": "One series of a ride that a second recording filled."
     },
+    "FfiFitAnchor": {
+      "type": "string",
+      "enum": [
+        "fix",
+        "usualStart",
+        "none"
+      ],
+      "description": "Where the places were looked for."
+    },
+    "FfiFitTerrain": {
+      "type": "string",
+      "enum": [
+        "all",
+        "flat",
+        "climbs"
+      ],
+      "description": "The ground the athlete wants the places on."
+    },
     "FfiFitnessScreenData": {
       "type": "object",
       "properties": {
@@ -10900,6 +11088,29 @@
       ],
       "additionalProperties": false,
       "description": "The windows the fitness tab's calendar, week and year cards draw, each\nfixed for as long as it stays mounted. The front end names them because\nits grid and its season cards lay out the same days."
+    },
+    "FfiFittingPlace": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/FfiNearbyPlace",
+          "description": "The place as the nearby read carries it. Every place here is offered."
+        },
+        "fit": {
+          "$ref": "#/$defs/FfiPlaceFit"
+        },
+        "chosen": {
+          "type": "boolean",
+          "description": "Whether the athlete chose this place for the entry."
+        }
+      },
+      "required": [
+        "place",
+        "fit",
+        "chosen"
+      ],
+      "additionalProperties": false,
+      "description": "One place offered for a planned session, with why it fits."
     },
     "FfiFixedKind": {
       "type": "string",
@@ -15021,6 +15232,13 @@
         "salvaged": {
           "$ref": "#/$defs/FfiQuarantineReport",
           "description": "What the salvage carried across, and what it could not read."
+        },
+        "lost": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLostRide"
+          },
+          "description": "The rides this rebuild lost, newest first."
         }
       },
       "required": [
@@ -15033,7 +15251,8 @@
         "oldUserVersion",
         "build",
         "quarantinedFile",
-        "salvaged"
+        "salvaged",
+        "lost"
       ],
       "additionalProperties": false,
       "description": "One rebuild of the library file, newest first on the status screen."
@@ -18501,6 +18720,47 @@
       "additionalProperties": false,
       "description": "What `feed.totals` is asked: the activities a feed filter matches, or\nthe ones named by `ids`, which the filter then does not narrow."
     },
+    "FfiLinkFitAsk": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/FfiPlanOwner"
+        },
+        "key": {
+          "type": "string",
+          "description": "The entry's key under its owner."
+        },
+        "latitude": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "longitude": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "terrain": {
+          "$ref": "#/$defs/FfiFitTerrain"
+        },
+        "maxPoints": {
+          "type": "number",
+          "description": "Cap each line to at most this many points. Absent or zero keeps the read's default.",
+          "unit": "count"
+        },
+        "packed": {
+          "type": "boolean",
+          "description": "Carry each line as `packedLine` in place of `encodedCoords`."
+        }
+      },
+      "required": [
+        "owner",
+        "key",
+        "latitude",
+        "longitude",
+        "terrain"
+      ],
+      "additionalProperties": false,
+      "description": "What `nearby.fit` is asked: the planned entry by its owner and key, the point, the ground\nwanted, and how each line comes back."
+    },
     "FfiLinkFitFile": {
       "type": "object",
       "properties": {
@@ -20644,6 +20904,27 @@
       ],
       "additionalProperties": false,
       "description": "What `nearby.places` is asked: the point and sport, the kinds of place wanted, the route\nfollowed, and how each line comes back."
+    },
+    "FfiLinkNearbyFit": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/FfiFitAnchor",
+          "description": "Where the list was looked for: always the asked point here."
+        },
+        "places": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiFittingPlace"
+          }
+        }
+      },
+      "required": [
+        "anchor",
+        "places"
+      ],
+      "additionalProperties": false,
+      "description": "The places that suit a planned session, best fit first, each with why it fits."
     },
     "FfiLinkNearbyPlaces": {
       "type": "object",
@@ -24913,6 +25194,44 @@
       ],
       "description": "Why an entry cannot be changed."
     },
+    "FfiLostRide": {
+      "type": "object",
+      "properties": {
+        "startLocal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WholeNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the ride started on the athlete's wall clock, in epoch seconds.\nNone where the library kept no start for it.",
+          "unit": "epoch_second"
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceLabelKey": {
+          "type": "string",
+          "description": "The i18next key of the source's name, empty for a source this build\ndoes not know."
+        }
+      },
+      "required": [
+        "startLocal",
+        "sport",
+        "sourceLabelKey"
+      ],
+      "additionalProperties": false,
+      "description": "One ride a rebuild could not keep, as the status screen lists it."
+    },
     "FfiMapCategoryCount": {
       "type": "object",
       "properties": {
@@ -26570,6 +26889,140 @@
       "additionalProperties": false,
       "description": "A muscle the body pair can select and the region it belongs to."
     },
+    "FfiPlaceFit": {
+      "anyOf": [
+        {
+          "const": "nearest"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "distance": {
+              "type": "object",
+              "properties": {
+                "plannedMeters": {
+                  "type": "number",
+                  "unit": "metre"
+                },
+                "placeMeters": {
+                  "type": "number",
+                  "unit": "metre"
+                }
+              },
+              "required": [
+                "plannedMeters",
+                "placeMeters"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "distance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "object",
+              "properties": {
+                "plannedSeconds": {
+                  "type": "number",
+                  "unit": "second"
+                },
+                "lastSeconds": {
+                  "type": "number",
+                  "unit": "second"
+                }
+              },
+              "required": [
+                "plannedSeconds",
+                "lastSeconds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "time"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workDistance": {
+              "type": "object",
+              "properties": {
+                "plannedMeters": {
+                  "type": "number",
+                  "unit": "metre"
+                },
+                "placeMeters": {
+                  "type": "number",
+                  "unit": "metre"
+                }
+              },
+              "required": [
+                "plannedMeters",
+                "placeMeters"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "workDistance"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workTime": {
+              "type": "object",
+              "properties": {
+                "plannedSeconds": {
+                  "type": "number",
+                  "unit": "second"
+                },
+                "bestSeconds": {
+                  "type": "number",
+                  "unit": "second"
+                }
+              },
+              "required": [
+                "plannedSeconds",
+                "bestSeconds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "workTime"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Why a place suits the session: the session's figure beside the place's."
+    },
+    "FfiPlaceRef": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiNearbyKind"
+        },
+        "id": {
+          "type": "string",
+          "description": "The route group's id, or the section's."
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "A route or a section, by its kind and id."
+    },
     "FfiPlaceStatus": {
       "type": "string",
       "enum": [
@@ -26777,6 +27230,33 @@
       ],
       "additionalProperties": false,
       "description": "The athlete's row for one activity."
+    },
+    "FfiPlanPlace": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/FfiPlanOwner",
+          "description": "Whose entry it is. An event Veloq sent for a line is held under the line."
+        },
+        "entry": {
+          "type": "string"
+        },
+        "place": {
+          "$ref": "#/$defs/FfiPlaceRef"
+        },
+        "chosenAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "owner",
+        "entry",
+        "place",
+        "chosenAt"
+      ],
+      "additionalProperties": false,
+      "description": "The athlete's choice of place for one entry, as the table holds it and a change carries it."
     },
     "FfiPlanStandIn": {
       "type": "object",
@@ -37488,6 +37968,10 @@
       "additionalProperties": false,
       "description": "The reps and weight a watch's file holds for one finished set, where they\ndiffer from the set's own."
     },
+    "FfiWeatherSource": {
+      "const": "intervalsIcu",
+      "description": "Where an activity's stored weather came from."
+    },
     "FfiWeekPlanChange": {
       "type": "object",
       "properties": {
@@ -37541,6 +38025,19 @@
             "$ref": "#/$defs/FfiSameMark"
           }
         },
+        "placesBefore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanPlace"
+          },
+          "description": "The places chosen for the entries it touched, as they stood before and\nafter. An entry with no choice on one side is missing from that side."
+        },
+        "placesAfter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanPlace"
+          }
+        },
         "resent": {
           "type": "boolean",
           "description": "Set by an Undo only: it brought back an entry whose deletion already\nwent to intervals.icu, so the entry is sent there again as a new event."
@@ -37555,6 +38052,8 @@
         "standInsAfter",
         "sameBefore",
         "sameAfter",
+        "placesBefore",
+        "placesAfter",
         "resent"
       ],
       "additionalProperties": false,

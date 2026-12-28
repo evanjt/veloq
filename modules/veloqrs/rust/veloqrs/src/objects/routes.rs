@@ -183,6 +183,33 @@ impl RouteManager {
         })
     }
 
+    /// The routes and sections of the planned entry's sport family that start within 25 km of
+    /// the point, best fit for the session first, at most ten, each with why it fits. With no
+    /// point it looks around where the athlete most often starts that sport, and the answer
+    /// names which anchor it used, never a position. The entry
+    /// is read from the plan by its owner and key. The terrain keeps flat sections or climbs,
+    /// and the line ask caps and packs each line as the nearby read does.
+    fn get_fitting_places(
+        &self,
+        owner: crate::persistence::calendar::FfiPlanOwner,
+        key: String,
+        latitude: Option<f64>,
+        longitude: Option<f64>,
+        terrain: crate::persistence::screens::fitting_places::FfiFitTerrain,
+        line_ask: crate::persistence::nearby_routes::LineAsk,
+    ) -> Result<crate::persistence::screens::fitting_places::FfiFittingPlaces, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::screens::fitting_places::fitting_places(
+                conn,
+                owner,
+                &key,
+                latitude.zip(longitude),
+                terrain,
+                line_ask,
+            )
+        })
+    }
+
     /// Measure the recorded line against the listed groups off the JS thread.
     pub async fn live_overlaps(
         &self,

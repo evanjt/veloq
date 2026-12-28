@@ -3,7 +3,7 @@ title: "Pliki i całe eksporty"
 description: "Wprowadzanie plików aktywności, folderów, archiwów i eksportu całego konta do Veloq oraz co jest pomijane."
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ Ekran jest w Ustawieniach, w grupie **{{label settings.groupKeeps}}**, i otwiera
 
 ## Eksport całego konta
 
-Eksport z usługi kont zawiera twoje aktywności, a czasem twoje dzienne samopoczucie, w jednym pliku. Poproś usługę o niego, ze strony prywatności albo danych. Przychodzi jako e-mail z plikiem zip: zapisz zip na telefonie, potem wybierz go tutaj. Można wybrać kilka zipów naraz. **{{label importCollection.guideTitle}}**, na tym samym ekranie, mówi, jak poprosić o każdy rodzaj.
+Eksport z usługi kont zawiera twoje aktywności, a czasem twoje dzienne samopoczucie, w jednym pliku. Poproś usługę o niego, ze strony prywatności albo danych. Przychodzi jako e-mail z plikiem zip: zapisz zip na telefonie, potem wybierz go tutaj. Można wybrać kilka zipów naraz. **{{label importCollection.guideTitle}}**, na tym samym ekranie, ma wiersz dla każdej usługi, **{{label importCollection.guideActivitiesTitle}}** i **{{label importCollection.guideDeviceTitle}}**, który mówi, gdzie o niego poprosić.
 
 Zanim cokolwiek zostanie zapisane, ekran pokazuje, co znalazł: ile aktywności jest nowych, ile pasuje do tych, które masz, i tylko uzupełnia to, czego im brakuje, oraz te, których nie dało się odczytać.
 

@@ -3,7 +3,7 @@ title: Ekran Plan
 description: Jeden tydzień twojego planu obok tego, co zrobiłeś, jak go otworzyć i jak dodawać do tygodnia albo kopiować inny.
 sidebar:
   order: 10
-translatedFrom: 611aa497de6bb3b22aa2c6dc7b555609a9b005f3
+translatedFrom: adf272af5d9ee40a8b8ca0bcd7ac21199e5db552
 claims:
   - says: The Plan screen shows one week, with the planned time, the time done and a target, a note row and a row for each entry.
     proof: src/features/plan/screens/PlanScreen.tsx
@@ -93,6 +93,10 @@ Gdy dzień wpisu minął i żadna aktywność nie została z nim sparowana, jego
 Otwórz dzień, a każdy wpis dostaje małą tabelę, **{{label weekPlan.planned}}** po lewej i **{{label weekPlan.done}}** po prawej, bez różnicy, procentu ani koloru między nimi. Rzędy to **{{label plan.measureTime}}**, **{{label plan.measureDistance}}** i **{{label metrics.trainingLoad}}**, a potem jeden rząd na ćwiczenie w treningu siłowym, z seriami, które zaplanowałeś, obok serii, które zapisałeś. Liczba, której żadne źródło nie podało, to kreska, nigdy domysł. Wpis bez niczego zaplanowanego traci kolumnę zaplanowanego.
 
 **{{label plan.otherActivities}}** liczy to, co zrobiłeś, a czego żaden wpis nie zgłosił. Stuknij, żeby je otworzyć.
+
+Otwarta sesja z tego tygodnia ma obok **{{label weekPlan.start}}** przycisk **{{label weekPlan.placesRow}}**. Otwiera twoje własne trasy i odcinki, które zaczynają się w promieniu 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, najpierw te najlepiej pasujące do sesji, najwyżej dziesięć. Każdy wiersz to jedna linia: nazwa, długość, jak daleko i dlaczego pasuje, z planowaną wartością obok wartości miejsca. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** i **{{label weekPlan.placesClimbs}}** zawężają listę do odcinków tego rodzaju. Otwarcie arkusza nigdy nie pyta o twoją lokalizację. Używa pozycji, którą telefon już ma, a jeśli jej nie ma, rozgląda się tam, gdzie zwykle zaczynasz, i mówi, którą wybrał. **{{label weekPlan.placesNearMe}}** pojawia się, gdy nie użyto żadnej pozycji, i tylko to stuknięcie może o nią zapytać. **{{label weekPlan.startHere}}** w wierszu trasy otwiera Nagrywanie tej sesji z trasą już prowadzoną, a lista tras w Nagrywaniu otwiera się wtedy z **{{label recording.routeOverlay.fitsPlan}}**. Wiersz odcinka nie ma takiego przycisku, bo odcinka nie prowadzi się na telefonie.
+
+We wtorek zdecydowałeś, gdzie pojedziesz sobotnie podjazdy? **{{label weekPlan.placeChoose}}** w wierszu zostawia tę trasę lub ten odcinek przy sesji, a arkusz dnia pokazuje wtedy jego nazwę tam, gdzie było **{{label weekPlan.placesRow}}**. **{{label weekPlan.start}}** przy sesji z wybraną trasą otwiera Nagrywanie z tą trasą już prowadzoną. Wybrany wiersz brzmi **{{label weekPlan.placeClear}}** i zdejmuje wybór. Każda zmiana ma Cofnij. Wybór jest częścią twojego planu, więc trafia do każdej kopii i wraca z przywróceniem. Odcinek wycofany później albo trasa przegrupowana po prostu przestają się pokazywać i wracają, jeśli wykrywanie je przywróci.
 
 ## Zawody
 

@@ -24,7 +24,7 @@ pub use calendar::*;
 mod feed_bounds;
 pub use feed_bounds::*;
 
-mod map_frame;
+pub(crate) mod map_frame;
 
 mod fitness_tab;
 pub use fitness_tab::*;
@@ -850,7 +850,9 @@ pub(crate) fn activity_detail_data_with_key(
             }),
         watch_question: crate::persistence::lift_pairing::ffi_watch_question_of(conn, activity_id)
             .unwrap_or_else(|e| {
-                log::warn!("veloqrs: [lifts] the watch question of {activity_id} was not read: {e}");
+                log::warn!(
+                    "veloqrs: [lifts] the watch question of {activity_id} was not read: {e}"
+                );
                 None
             }),
         fitness_impact: activities::metrics_of(conn, activity_id).and_then(|metrics| {
@@ -992,6 +994,7 @@ pub(crate) fn activity_detail_data_with_key(
         zones_origin,
         series_origin,
         series_computed_here,
+        weather: activity_weather(conn, activity_id, series_origin),
         server_figures,
         supplied_parts: crate::persistence::ride_parts::supplied_by(conn, activity_id)
             .unwrap_or_default()
@@ -1012,6 +1015,80 @@ pub(crate) fn activity_detail_data_with_key(
             .collect(),
         places_summary: super::places::places_summary(conn, activity_id),
     }
+}
+
+/// The bounds of the activity's stored weather series, or `None` when it holds
+/// none. At most five rows are decoded. The source is the origin stamped on
+/// the series part: a row names none of its own, and an origin with no
+/// weather source of its own is no weather.
+fn activity_weather(
+    conn: &Connection,
+    activity_id: &str,
+    series_origin: Option<SourceKind>,
+) -> Option<crate::FfiActivityWeather> {
+    use crate::persistence::streams::pooled::activity_series;
+    let source = match series_origin {
+        Some(SourceKind::Intervals) => crate::FfiWeatherSource::IntervalsIcu,
+        _ => return None,
+    };
+    let read = |kind: &str| -> Vec<f64> {
+        activity_series(conn, activity_id, kind)
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .filter(|v| v.is_finite())
+            .collect()
+    };
+    let bounds = |values: &[f64]| -> (Option<f64>, Option<f64>) {
+        (
+            values.iter().copied().reduce(f64::min),
+            values.iter().copied().reduce(f64::max),
+        )
+    };
+    let temp = read("weather_temp");
+    let feels = read("feels_like");
+    let wind = read("wind_speed");
+    let gust = read("wind_gust");
+    let deg = read("wind_deg");
+    if [&temp, &feels, &wind, &gust, &deg]
+        .iter()
+        .all(|v| v.is_empty())
+    {
+        return None;
+    }
+    let (temp_min, temp_max) = bounds(&temp);
+    let (feels_like_min, feels_like_max) = bounds(&feels);
+    let (wind_min, wind_max) = bounds(&wind);
+    let (_, gust_max) = bounds(&gust);
+    let wind_from = (wind_max.is_some_and(|w| w > 0.0))
+        .then(|| mean_bearing(&deg))
+        .flatten();
+    Some(crate::FfiActivityWeather {
+        temp_min,
+        temp_max,
+        feels_like_min,
+        feels_like_max,
+        wind_min,
+        wind_max,
+        gust_max,
+        wind_from,
+        source,
+    })
+}
+
+/// The vector mean of bearings in degrees, in [0, 360), `None` for none or
+/// for bearings that cancel exactly.
+fn mean_bearing(degrees: &[f64]) -> Option<f64> {
+    let (sin, cos) = degrees.iter().fold((0.0_f64, 0.0_f64), |(s, c), d| {
+        let r = d.to_radians();
+        (s + r.sin(), c + r.cos())
+    });
+    if degrees.is_empty() || sin.hypot(cos) < 1e-9 {
+        return None;
+    }
+    let mean = sin.atan2(cos).to_degrees().rem_euclid(360.0);
+    // A mean a hair under 360 rounds up to the full circle.
+    Some(if mean >= 360.0 { 0.0 } else { mean })
 }
 
 /// An origin as the source that gave a part, or that Veloq computed it.

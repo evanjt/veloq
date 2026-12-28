@@ -3,7 +3,7 @@ title: Arquivos e exportações completas
 description: Trazendo arquivos de atividade, pastas, arquivos compactados e a exportação completa de uma conta para o Veloq, e o que é ignorado.
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ A tela fica nos Ajustes, no grupo **{{label settings.groupKeeps}}**, e abre como
 
 ## Uma exportação completa da conta
 
-Uma exportação de um serviço de conta traz suas atividades, e às vezes o seu bem-estar diário, num só arquivo. Peça ao serviço, na página de privacidade ou de dados dele. Ela chega por e-mail como um zip: salve o zip no celular e depois escolha aqui. Vários zips podem ser escolhidos de uma vez. **{{label importCollection.guideTitle}}**, na mesma tela, explica como pedir cada tipo.
+Uma exportação de um serviço de conta traz suas atividades, e às vezes o seu bem-estar diário, num só arquivo. Peça ao serviço, na página de privacidade ou de dados dele. Ela chega por e-mail como um zip: salve o zip no celular e depois escolha aqui. Vários zips podem ser escolhidos de uma vez. **{{label importCollection.guideTitle}}**, na mesma tela, tem uma linha por serviço, **{{label importCollection.guideActivitiesTitle}}** e **{{label importCollection.guideDeviceTitle}}**, que diz onde pedir.
 
 Antes de guardar qualquer coisa, a tela mostra o que encontrou: quantas atividades são novas, quantas correspondem a uma que você já tem e só preenchem o que falta, e as que não puderam ser lidas.
 

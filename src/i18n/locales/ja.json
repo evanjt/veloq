@@ -236,6 +236,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "風",
       "windSpeed": "風速{{speed}}",
+      "temperatureRange": "気温の範囲",
+      "feelsLikeRange": "体感温度の範囲",
+      "windRange": "風速の範囲",
+      "strongestGust": "最大瞬間風速",
+      "windFrom": "風向",
+      "compass": {
+        "N": "北",
+        "NE": "北東",
+        "E": "東",
+        "SE": "南東",
+        "S": "南",
+        "SW": "南西",
+        "W": "西",
+        "NW": "北西"
+      },
       "fatigueThatDay": "その日の疲労（ATL）",
       "fitnessThatDay": "その日のフィットネス（CTL）",
       "yourForm": "あなたのフォーム",
@@ -879,7 +894,7 @@
     "sectionRecoveryKey": "復旧キー",
     "sectionRestore": "復元",
     "recoveryKeyNotSaved": "未保存",
-    "recoveryKeyNoScreenLock": "この端末には画面ロックがないため、手にした人なら誰でもこのキーを見られます。",
+    "recoveryKeyNeedsScreenLock": "復旧キーを表示するには、先にこの端末に画面ロックを設定してください。",
     "recoveryKeySavedOn": "{{date}}に保存",
     "recoveryKeyChange": "変更",
     "recoveryKeyNotShownMessage": "このデバイスが本人確認をした後にキーが表示されます。",
@@ -985,6 +1000,7 @@
   },
   "backupDestinations": {
     "device": "この端末",
+    "deviceTitle": "この端末",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "設定する",
@@ -1040,16 +1056,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "気温",
+    "airTemperature": "気温",
     "cad": "ケイデンス",
     "elev": "標高",
+    "feels": "体感",
     "gap": "補正ペース",
     "grade": "勾配",
+    "gust": "突風",
     "hr": "心拍",
     "pace": "ペース",
     "power": "パワー",
     "speed": "速度",
     "temp": "温度",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "風",
+    "windGust": "突風",
+    "withSource": "{{name}}、{{source}}"
   },
   "common": {
     "sheetSize": "シートのサイズ",
@@ -2432,7 +2455,8 @@
       "following": "{{name}}をたどっています",
       "pr": "自己ベスト {{time}}",
       "nearby": "近く",
-      "allRoutes": "すべてのルート"
+      "allRoutes": "すべてのルート",
+      "fitsPlan": "プランに合う"
     },
     "guidance": {
       "remaining": "残り{{distance}}",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "今年のそれより前のアクティビティ{{count}}件はダウンロードされていません",
     "calendarRange": "{{start}}〜{{end}}",
     "seasonComparison": "年間比較",
+    "toDate": "今日まで",
+    "monthToDate": "{{month}} 今日まで",
     "sixCalendarMonths": "6暦月",
     "swimPaceCurve": "スイムペースカーブ",
     "thisMonth": "今月",
@@ -4472,6 +4498,8 @@
       "runUnderSecond": "1秒未満",
       "rebuildKept": "ライブラリを再構築、すべて保持",
       "rebuildLost": "ライブラリを再構築、{{lost}} を読み込めませんでした",
+      "rebuildHideLost": "失われたアクティビティを表示中",
+      "rebuildLostNoDay": "日付不明",
       "checkSound": "{{time}}に確認しました。問題は見つかりませんでした。",
       "checkIndexRebuilt": "{{time}}に確認しました。インデックスを再構築しました。",
       "checkRulesBroken": "{{time}}に確認しました。一部の行がライブラリの規則に反しています。",
@@ -5212,7 +5240,7 @@
     "notifyAskTitle": "通知を許可しますか？",
     "notifyAsk": "リンク済みのデバイスは、1日の間更新できなかったときに、このスマートフォンに通知の表示を依頼できます。",
     "notificationsOff": "通知がオフのため、リンク済みのデバイスはこのスマートフォンにVeloqを開くよう依頼できません。",
-    "copyConfirm": "このブラウザーは、リンクが解除されるまで、ライブラリの封印されたコピーをそのコンピューターに保存します。",
+    "copyConfirm": "このブラウザーは、リンクが解除されるまで、ライブラリのコピーをそのコンピューターに保存します。そのブラウザーを使える人は誰でも読めます。",
     "onceTitle": "今回のみ",
     "onceDetail": "このコンピューターを一度の利用に限ってリンクします。接続が閉じてから数分後、または数時間後に終了し、何も保存されません。",
     "localNetworkAskTitle": "このWi-Fiで接続しますか？",
@@ -5315,7 +5343,7 @@
       "title": "ページが見つかりません",
       "body": "{{address}} にはページがありません。"
     },
-    "footer": "データはスマートフォンからこのページへ直接送られます。オフにしない限り、封印されたコピーがこのコンピューターに保存されます。",
+    "footer": "データはスマートフォンからこのページへ直接送られます。オフにしない限り、コピーがこのブラウザーに保存され、このブラウザーを使える人は誰でも読めます。",
     "footerNoCopy": "データはスマートフォンからこのページへ直接送られます。このコンピューターにはそのコピーは保存されません。",
     "unlink": "このブラウザーのリンクを解除",
     "unlinkConfirm": {
@@ -6899,7 +6927,7 @@
     },
     "copy": {
       "switch": "このコンピューターにコピーを保存",
-      "firstLink": "このページは、リンクを解除するまで、ライブラリの封印されたコピーをこのコンピューターに保存します。保存したくない場合はオフにしてください。"
+      "firstLink": "このページは、リンクを解除するまで、ライブラリのコピーをこのブラウザーに保存します。このブラウザーを使える人は誰でも読めます。保存したくない場合はオフにしてください。"
     },
     "sync": {
       "current": "最新です",
@@ -9303,11 +9331,11 @@
     "resultWellnessUnread": "一部のウェルネスファイルを最後まで読み込めなかったため、日が欠けている可能性があります。ファイルをもう一度インポートして読み込んでください。",
     "wellnessAgain": "もう一度インポート",
     "guideTitle": "履歴をすべて取得",
-    "guideIntro": "アカウントのエクスポートには、すべてのアクティビティとウェルネスの日が1つのファイルにまとめられます。種類を開くと取得方法が分かります。",
-    "guideActivitiesTitle": "ファイル付きのアクティビティ スプレッドシート",
-    "guideActivitiesSteps": "アカウントの設定またはプライバシーのページからデータのコピーをリクエストしてください。エクスポートには、アクティビティのスプレッドシートとアクティビティファイルのフォルダーが含まれます。",
-    "guideDeviceTitle": "デバイスアカウントのエクスポート",
-    "guideDeviceSteps": "アカウントのプライバシーまたはデータ管理のページからデータのエクスポートをリクエストしてください。アクティビティと、歩数・睡眠・安静時心拍数などの毎日のウェルネスデータが含まれます。",
+    "guideIntro": "アカウントのエクスポートには、すべてのアクティビティとウェルネスの日が1つのファイルにまとめられます。お使いのサービスを開くと取得方法が分かります。",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "StravaのWebサイトで、設定、マイアカウント、アカウントのダウンロードまたは削除の順に開き、アーカイブをリクエストしてください。アクティビティのスプレッドシートとアクティビティファイルのフォルダーが含まれます。",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "GarminのWebサイトで、アカウント、データ管理、データのエクスポートの順に開き、エクスポートをリクエストしてください。アクティビティと、歩数・睡眠・安静時心拍数などの毎日のウェルネスデータが含まれます。",
     "guideZip": "zip を添付したメールで届きます。zip をこの端末に保存してから、ここで選択してください。一度に複数の zip を選べます。",
     "refusedByRestore": "記録の復元を実行中です。終わってから、もう一度お試しください。"
   },
@@ -9511,7 +9539,7 @@
     "needsPosition": "距離で絞り込むには位置情報を許可してください",
     "faster": "速くなっている",
     "slower": "遅くなっている",
-    "trendNote": "直近3回と、その前の3回の比較（最新より約2年以上前は含めない）",
+    "trendNote": "直近3回と、その前の最大9回の比較。変化がそのセクション自身のばらつきより大きいときだけ表示し、6回に満たないときは表示しない（最新より約2年以上前は含めない）",
     "length": "距離",
     "usualTime": "通常の所要時間",
     "months": "月",
@@ -9744,7 +9772,27 @@
     "changePlanEntry": "プラン項目を変更",
     "addHelpSent": "Veloqとそのバックアップに保存され、intervals.icuに送信されます。",
     "addAnother": "もう一つ追加",
-    "pickDate": "日付を選ぶ"
+    "pickDate": "日付を選ぶ",
+    "placesRow": "合うルート",
+    "placesFor": "{{name}}の場所",
+    "placesNearYou": "現在地の近く",
+    "placesNearStart": "いつもの出発地の近く",
+    "placesNowhere": "探す場所がまだありません",
+    "placesNearMe": "現在地周辺",
+    "placesAll": "すべて",
+    "placesFlat": "平坦",
+    "placesClimbs": "登り",
+    "placesEmpty": "この近くに合う保存済みの場所はありません",
+    "fitNearest": "近い順",
+    "fitDistance": "{{place}} · 予定 {{planned}}",
+    "fitTime": "前回 {{place}} · 予定 {{planned}}",
+    "fitWorkDistance": "{{place}} · 本番パート {{planned}}",
+    "fitWorkTime": "ベスト {{place}} · 本番パート {{planned}}",
+    "startHere": "ここから開始",
+    "placeChoose": "選択",
+    "placeClear": "選択を解除",
+    "placeChosen": "{{place}}を{{entry}}に選びました",
+    "placeCleared": "{{entry}}の場所を解除しました"
   },
   "plan": {
     "title": "プラン",

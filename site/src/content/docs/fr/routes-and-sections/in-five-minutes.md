@@ -3,7 +3,7 @@ title: Itinéraires et sections en cinq minutes
 description: Ce que sont les itinéraires et les sections, où ils se trouvent dans l'appli, et les deux choses à faire en premier.
 sidebar:
   order: 2
-translatedFrom: e57f44edbe4dd3f91deda57e15a54d047da3ee7b
+translatedFrom: 47d53dadff5eb30927239508013bf2c08ddb8f59
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
@@ -51,7 +51,7 @@ Chaque section garde une seule vraie trace : la ligne que l'une de tes propres a
 
 Le bouton **{{label narrow.climb}}** restreint la liste selon le dénivelé, une mesure à la fois. **{{label narrow.climbTotal}}** utilise le chiffre que chaque ligne affiche : le dénivelé positif d'une section qui monte, le dénivelé négatif d'une qui descend, et le plus grand des deux pour une qui ne fait ni l'un ni l'autre. Il est en mètres, ou en pieds avec les unités impériales. **{{label narrow.climbGrade}}** utilise la pente moyenne de la section en pour cent, avec son signe, donc une descente a une pente négative. Une section sans chiffre pour la mesure choisie est écartée tant qu'une fourchette de cette mesure est réglée, et choisir l'autre mesure efface la fourchette que tu avais réglée. Les unités métriques ou impériales suivent le réglage de [affichage, unités et langue](../../activities-and-the-map/display-units-and-language/).
 
-Touche **{{label routes.filters}}** pour ouvrir le même panneau de filtrage que la liste des itinéraires. Les boutons **Within**, de cinq à cinquante kilomètres, gardent les sections situées à la distance choisie de là où tu es, et ont besoin de ta position. **{{label narrow.faster}}** et **{{label narrow.slower}}** gardent les sections dont les passages récents ont évolué dans ce sens. Un seul des deux peut être réglé. La note dessous dit : {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** et **{{label narrow.kindDescents}}** gardent toutes les sections, seulement celles qui montent, ou seulement celles qui descendent. **{{label narrow.lastDone}}** garde les sections que tu as faites ces 7, 30, 90 ou 365 derniers jours. Dénivelé, longueur et dernier passage s'ouvrent un à la fois.
+Touche **{{label routes.filters}}** pour ouvrir le même panneau de filtrage que la liste des itinéraires. Les boutons **Within**, de cinq à cinquante kilomètres, gardent les sections situées à la distance choisie de là où tu es, et ont besoin de ta position. **{{label narrow.faster}}** et **{{label narrow.slower}}** gardent les sections dont les 3 derniers passages ont évolué dans ce sens au-delà de la dispersion propre de la section, une fois qu'elle compte six passages. Un seul des deux peut être réglé. La note dessous dit : {{label narrow.trendNote}}. **{{label narrow.kindAll}}**, **{{label narrow.kindClimbs}}** et **{{label narrow.kindDescents}}** gardent toutes les sections, seulement celles qui montent, ou seulement celles qui descendent. **{{label narrow.lastDone}}** garde les sections que tu as faites ces 7, 30, 90 ou 365 derniers jours. Dénivelé, longueur et dernier passage s'ouvrent un à la fois.
 
 Panneau fermé, chaque filtre réglé apparaît sous forme de pastille au-dessus de la liste. Touche la croix d'une pastille pour retirer ce seul filtre. **{{label narrow.clearAll}}** les retire tous dès que deux ou plus sont réglés.
 

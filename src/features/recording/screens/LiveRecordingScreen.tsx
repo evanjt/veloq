@@ -51,6 +51,7 @@ import {
   useRecordingKeepAwake,
   useRecordingHandlers,
   useNearbyRouteOverlay,
+  plannedEntryRef,
   useRecordingOwner,
   recordingBackAction,
   styles,
@@ -213,6 +214,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
 
   const {
     nearby: nearbyRoutes,
+    fitting: fittingRoutes,
     followed: followedRoute,
     followedRouteId,
     choose: chooseRoute,
@@ -221,6 +223,7 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     activityType: currentActivityType,
     location: currentLocation,
     enabled: mode === 'gps',
+    plan: plannedEntryRef(pairedEventId, lineId),
   });
   // The default tiles are fixed when the recording starts, so a sensor that
   // connects mid-ride moves none of them.
@@ -275,9 +278,10 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
       activityType: currentActivityType,
       selectedRouteId: followedRouteId,
       nearby: nearbyRoutes,
+      fitting: fittingRoutes,
     });
     if (result.kind === 'selected') chooseRoute(result.value);
-  }, [openSheet, currentActivityType, followedRouteId, nearbyRoutes, chooseRoute]);
+  }, [openSheet, currentActivityType, followedRouteId, nearbyRoutes, fittingRoutes, chooseRoute]);
 
   // The manual and strength forms take the platform's header, titled with the
   // sport. Swipe-back is off on this route, so its back is the way off. The

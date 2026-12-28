@@ -3,7 +3,7 @@ title: Tareas en segundo plano
 description: Qué lista la pantalla de tareas en segundo plano, qué muestra la página de una tarea y qué dice el detalle de una ejecución sobre cómo terminó.
 sidebar:
   order: 1
-translatedFrom: 43b252086894fd7951f0e7ddb07a518330b41a13
+translatedFrom: 93e30a2f78e88a8b4adebefce3ec1ff0c6138069
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -190,6 +190,8 @@ Una ejecución registrada antes de que Veloq guardara el final de cada una dice 
 ## Lo que encontró la comprobación de la biblioteca
 
 La página de la comprobación de la biblioteca se abre con una frase sobre la última comprobación: cuándo se ejecutó y si no encontró nada malo, reconstruyó un índice, encontró filas que rompen las reglas de la biblioteca, encontró daños o no pudo ejecutarse y lo intentará de nuevo. Los índices que reconstruyó y las líneas que informó SQLite quedan tras **Technical details**.
+
+Una reconstrucción de la biblioteca que no pudo conservar algunas actividades tiene una fila en esa página. Púlsala para listar lo que se perdió, cada actividad por día, deporte y fuente.
 
 ## El registro completo
 

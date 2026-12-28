@@ -3,7 +3,7 @@ title: Einen Computer verknüpfen
 description: Scanne einen Code, und ein Browser kann deine Bibliothek lesen. Was du auf jeder Seite tippst, was du gefragt wirst und wie du es rückgängig machst.
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Einen Tag nach der Verknüpfung eines Computers sendet das Telefon eine Benachri
 
 ## Was er sehen kann
 
-Ein verknüpfter Browser kann alles in deiner Bibliothek lesen, was seine Rechte erlauben, und das Telefon zeigt an, wer gerade liest. Auf einem Veloq-Server liegt keine Kopie. Standardmäßig behält die Seite eine versiegelte Kopie auf dem Computer, damit sie auch dann noch öffnet, wenn das Telefon nicht da ist, und im Kontomenü gibt es einen Schalter, um keine zu behalten. Was genau über die Verknüpfung geht, steht in [was die Verknüpfung sendet](../advanced/what-the-link-sends/).
+Ein verknüpfter Browser kann alles in deiner Bibliothek lesen, was seine Rechte erlauben, und das Telefon zeigt an, wer gerade liest. Auf einem Veloq-Server liegt keine Kopie. Standardmäßig behält die Seite eine Kopie im Browser, damit sie auch dann noch öffnet, wenn das Telefon nicht da ist, und im Kontomenü gibt es einen Schalter, um keine zu behalten. Die Kopie ist unter einem Schlüssel verschlüsselt, der im selben Browserspeicher liegt, sie ist also so privat wie das Konto und die Platte dieses Computers: Wer diesen Browser nutzen kann, kann sie lesen. Verknüpfe auf einem gemeinsam genutzten Computer nur für eine Sitzung oder schalte die Kopie aus. Was genau über die Verknüpfung geht, steht in [was die Verknüpfung sendet](../advanced/what-the-link-sends/).
 
 ## Wie lange sie hält
 

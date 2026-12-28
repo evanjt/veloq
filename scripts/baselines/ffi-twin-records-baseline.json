@@ -4,6 +4,7 @@
   "FfiClimbBest": "The domain struct holds the climb's stream indices and raw rates; the copy adds the label and the activity it came from, and drops the indices no screen reads.",
   "FfiFocusState": "The domain state holds the rest times as whole epoch seconds the engine does arithmetic on; the copy carries them as the floating seconds every other screen read crosses in.",
   "FfiIndexActivitySummary": "The domain summary carries whether the indexer recomputed indicators, which only the engine acts on.",
+  "FfiLostRide": "The domain row names the source by the word the library stores and keeps its key; the copy carries the start as a whole number and the i18next key of the source's name the status screen shows.",
   "FfiManualEntry": "The copy is what the entry screen types: an epoch start with the device's UTC offset and floating seconds. The domain struct is the stored row the upload sends: the local wall-clock start, whole seconds, the commute flag and the reference the ride is sent under.",
   "FfiNamedCorridor": "The domain struct holds the footprint as points; it crosses delta and varint encoded as bytes.",
   "FfiPurposeState": "The domain state holds the purpose as an enum the engine matches on; the copy carries its token string across the boundary.",

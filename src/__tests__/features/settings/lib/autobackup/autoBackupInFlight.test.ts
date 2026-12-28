@@ -23,6 +23,7 @@ import {
   getBackupFolderName,
   isSharedBackupFolder,
   pickBackupFolder,
+  startBackupFolder,
   stopBackupFolder,
 } from '@/features/settings/lib/autobackup/backends/folderBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -1209,10 +1210,11 @@ describe('autoBackupInFlight', () => {
 
     /** The native side's media store writes to `Documents/Veloq`, on Android 10 and later. */
 
-    describe('on Android with no folder chosen, the shared Documents/Veloq', () => {
+    describe('on Android with the device copy chosen and no folder picked, the shared Documents/Veloq', () => {
       beforeEach(() => {
         onPlatform('android');
         installSharedDocumentsNative();
+        startBackupFolder();
       });
 
       it('is the folder before anything is picked', async () => {
@@ -1313,11 +1315,17 @@ describe('autoBackupInFlight', () => {
         expect(mockNative.releaseFolderGrant).toHaveBeenCalledWith(TREE_URI);
       });
 
-      it('is on again for whoever signs in after the carriers are forgotten', async () => {
-        stopBackupFolder();
-
+      it('is off for whoever signs in after the carriers are forgotten, until they choose it', async () => {
         forgetBackupCarrier();
 
+        expect(getBackupFolderName()).toBeNull();
+        expect((await performBackup(true)).carriers.folder).toEqual({
+          status: 'skipped',
+          reason: 'unavailable',
+        });
+        expect(mockShared.files.size).toBe(0);
+
+        startBackupFolder();
         expect(getBackupFolderName()).toBe('Documents/Veloq');
       });
 

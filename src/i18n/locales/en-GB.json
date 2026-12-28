@@ -231,6 +231,21 @@
       "intervalsIcu": "intervals.icu",
       "wind": "Wind",
       "windSpeed": "{{speed}} wind",
+      "temperatureRange": "Temperature range",
+      "feelsLikeRange": "Feels like range",
+      "windRange": "Wind range",
+      "strongestGust": "Strongest gust",
+      "windFrom": "Wind from",
+      "compass": {
+        "N": "N",
+        "NE": "NE",
+        "E": "E",
+        "SE": "SE",
+        "S": "S",
+        "SW": "SW",
+        "W": "W",
+        "NW": "NW"
+      },
       "fatigueThatDay": "Fatigue that day (ATL)",
       "fitnessThatDay": "Fitness that day (CTL)",
       "yourForm": "Your form",
@@ -881,7 +896,7 @@
     "sectionRecoveryKey": "Recovery key",
     "sectionRestore": "Restore",
     "recoveryKeyNotSaved": "Not saved",
-    "recoveryKeyNoScreenLock": "This phone has no screen lock, so anyone holding it can see this key.",
+    "recoveryKeyNeedsScreenLock": "To see the recovery key, set a screen lock on this phone first.",
     "recoveryKeySavedOn": "Saved on {{date}}",
     "recoveryKeyChange": "Change",
     "recoveryKeyNotShownMessage": "The key is shown after this device confirms it is you.",
@@ -980,6 +995,7 @@
   },
   "backupDestinations": {
     "device": "this device",
+    "deviceTitle": "This device",
     "icloud": "iCloud Drive",
     "webdav": "WebDAV / Nextcloud",
     "webdavSetUp": "Set up",
@@ -1035,16 +1051,23 @@
     "stageProgress": "{{stage}} {{percent}}"
   },
   "chartTypes": {
+    "airTemp": "Air",
+    "airTemperature": "Air temperature",
     "cad": "Cad",
     "elev": "Elev",
+    "feels": "Feels",
     "gap": "GAP",
     "grade": "Grade",
+    "gust": "Gust",
     "hr": "HR",
     "pace": "Pace",
     "power": "Power",
     "speed": "Speed",
     "temp": "Temp",
-    "wbal": "W'bal"
+    "wbal": "W'bal",
+    "wind": "Wind",
+    "windGust": "Wind gust",
+    "withSource": "{{name}}, {{source}}"
   },
   "common": {
     "sheetSize": "Sheet size",
@@ -2432,7 +2455,8 @@
       "following": "Following {{name}}",
       "pr": "PR {{time}}",
       "nearby": "Nearby",
-      "allRoutes": "All routes"
+      "allRoutes": "All routes",
+      "fitsPlan": "Fits the plan"
     },
     "guidance": {
       "remaining": "{{distance}} left",
@@ -3297,6 +3321,8 @@
     "calendarOlderOwed_other": "{{count}} older activities this year are not downloaded",
     "calendarRange": "{{start}} to {{end}}",
     "seasonComparison": "Year comparison",
+    "toDate": "to date",
+    "monthToDate": "{{month}} to date",
     "sixCalendarMonths": "6 mo",
     "swimPaceCurve": "Swim pace curve",
     "thisMonth": "This month",
@@ -4551,7 +4577,7 @@
       "runUnderSecond": "Under a second",
       "rebuildKept": "Library rebuilt, everything kept",
       "rebuildLost": "Library rebuilt, {{lost}} could not be read",
-      "rebuildHideLost": "Showing the rides lost",
+      "rebuildHideLost": "Showing the lost activities",
       "rebuildLostNoDay": "Day unknown",
       "checkSound": "Checked {{time}}. Nothing wrong found.",
       "checkIndexRebuilt": "Checked {{time}}. An index was rebuilt.",
@@ -5226,7 +5252,7 @@
     "localNetworkAskTitle": "Connect on this Wi-Fi?",
     "localNetworkAsk": "A computer on this Wi-Fi connects straight to this phone. Your iPhone asks next whether Veloq may use the local network.",
     "localNetworkOff": "Local network access is off for Veloq, so linked devices connect through the helper server. Turn it on in Settings.",
-    "copyConfirm": "This browser keeps a sealed copy of your library on that computer until it is unlinked.",
+    "copyConfirm": "This browser keeps a copy of your library on that computer until it is unlinked. Anyone who can use that browser can read it.",
     "onceTitle": "Just this once",
     "onceDetail": "Link this computer for one sitting only. It ends a few minutes after the connection closes, or after a few hours, and keeps nothing."
   },
@@ -5317,7 +5343,7 @@
       "title": "Page not found",
       "body": "There is no page at {{address}}."
     },
-    "footer": "Your data goes straight from your phone to this page. A sealed copy stays on this computer unless you turn that off.",
+    "footer": "Your data goes straight from your phone to this page. A copy stays in this browser unless you turn that off, and anyone who can use this browser can read it.",
     "footerNoCopy": "Your data goes straight from your phone to this page. No copy of it stays on this computer.",
     "unlink": "Unlink this browser",
     "unlinkConfirm": {
@@ -6901,7 +6927,7 @@
     },
     "copy": {
       "switch": "Keep a copy on this computer",
-      "firstLink": "This page keeps a sealed copy of your library on this computer until you unlink it. Turn this off to keep none."
+      "firstLink": "This page keeps a copy of your library in this browser until you unlink it. Anyone who can use this browser can read it. Turn this off to keep none."
     },
     "sync": {
       "current": "Up to date",
@@ -9306,11 +9332,11 @@
     "resultWellnessUnread": "Some wellness files could not be read to the end, so days may be missing. Import the file again to read them.",
     "wellnessAgain": "Import again",
     "guideTitle": "Get your whole history",
-    "guideIntro": "An account export brings every activity and any wellness days in one file. Open a kind to see how to get it.",
-    "guideActivitiesTitle": "A spreadsheet of activities with files",
-    "guideActivitiesSteps": "Request a copy of your data from the account's settings or privacy page. The export has an activities spreadsheet and a folder of activity files.",
-    "guideDeviceTitle": "A device account export",
-    "guideDeviceSteps": "Request your data export from the account's privacy or data management page. It covers activities and daily wellness such as steps, sleep and resting heart rate.",
+    "guideIntro": "An account export brings every activity and any wellness days in one file. Open your service to see how to get it.",
+    "guideActivitiesTitle": "Strava",
+    "guideActivitiesSteps": "On the Strava website, open Settings, then My Account, then Download or Delete Your Account, and request your archive. It holds an activities spreadsheet and a folder of activity files.",
+    "guideDeviceTitle": "Garmin",
+    "guideDeviceSteps": "On the Garmin website, open your account, then Data Management, then Export Your Data, and request the export. It covers activities and daily wellness such as steps, sleep and resting heart rate.",
     "guideZip": "It arrives as an email with a zip. Save the zip to this phone, then choose it here. Several zips can be chosen at once."
   },
   "importReasons": {
@@ -9513,7 +9539,7 @@
     "needsPosition": "Allow your location to filter by distance away",
     "faster": "Faster",
     "slower": "Slower",
-    "trendNote": "The last 3 passes against the 3 before, none more than about two years older than the latest",
+    "trendNote": "The last 3 outings against up to 9 before, shown only when the change is larger than the section's own scatter, none before six outings, none more than about two years older than the latest",
     "length": "Length",
     "usualTime": "Usual time",
     "months": "Months",
@@ -9746,7 +9772,27 @@
     "planStayUnpaired": "Stays in Veloq: unpaired",
     "planStayTheirs": "Stays in Veloq: another pairing stands there",
     "addToPlan": "Add to plan",
-    "changePlanEntry": "Change plan entry"
+    "changePlanEntry": "Change plan entry",
+    "placesRow": "Routes that fit",
+    "placesFor": "Places for {{name}}",
+    "placesNearYou": "Near you",
+    "placesNearStart": "Near where you usually start",
+    "placesNowhere": "Nowhere to look yet",
+    "placesNearMe": "Near me",
+    "placesAll": "All",
+    "placesFlat": "Flat",
+    "placesClimbs": "Climbs",
+    "placesEmpty": "No saved place fits near here",
+    "fitNearest": "Nearest first",
+    "fitDistance": "{{place}} · planned {{planned}}",
+    "fitTime": "Last {{place}} · planned {{planned}}",
+    "fitWorkDistance": "{{place}} · work part {{planned}}",
+    "fitWorkTime": "Best {{place}} · work part {{planned}}",
+    "startHere": "Start here",
+    "placeChoose": "Choose",
+    "placeClear": "Clear choice",
+    "placeChosen": "{{place}} chosen for {{entry}}",
+    "placeCleared": "Place cleared for {{entry}}"
   },
   "plan": {
     "title": "Plan",

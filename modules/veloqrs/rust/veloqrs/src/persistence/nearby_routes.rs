@@ -7,6 +7,13 @@ use crate::persistence::line_simplify::METRES_PER_DEGREE;
 /// How far from the point a place's start may lie and still count as nearby.
 pub(crate) const NEARBY_RADIUS_METRES: f64 = 2_000.0;
 
+/// How far from the point a place's start may lie and still be offered for a planned session:
+/// far enough to drive to, near enough that a place in another country never is.
+pub(crate) const FIT_RADIUS_METRES: f64 = 25_000.0;
+
+/// How far apart two starts may lie and still be one place the athlete starts from.
+pub(crate) const USUAL_START_RADIUS_METRES: f64 = 1_000.0;
+
 /// The most places the read returns, nearest first, the followed route aside.
 pub(crate) const NEARBY_LIMIT: usize = 10;
 
@@ -703,7 +710,7 @@ pub(crate) mod pooled {
             .collect()
     }
 
-    fn section_place(
+    pub(crate) fn section_place(
         conn: &Connection,
         sport: &str,
         section_id: &str,

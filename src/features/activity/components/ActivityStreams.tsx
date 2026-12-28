@@ -412,10 +412,14 @@ function StreamLane({
   const readout =
     scrubSample === null
       ? atRest
-      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, engineAverage);
+      : laneReadout(lane.config, lane.rawData, scrubSample, isMetric, engineAverage, lane.bearing);
   const mark = readout.mark ? READOUT_MARK_KEYS[readout.mark] : null;
-  const spokenValue =
-    readout.unit && readout.value !== ABSENT ? `${readout.value} ${readout.unit}` : readout.value;
+  const spokenValue = [
+    readout.unit && readout.value !== ABSENT ? `${readout.value} ${readout.unit}` : readout.value,
+    readout.direction,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <View testID={`activity-lane-${lane.id}`}>
@@ -436,7 +440,7 @@ function StreamLane({
               {`${t(mark.shown)} `}
             </ChartLabel>
           ) : null}
-          {readout.value}
+          {readout.direction ? `${readout.value} ${readout.direction}` : readout.value}
         </FitText>
       </Stack>
       <View style={[styles.laneRow, { height: plotHeight }]}>

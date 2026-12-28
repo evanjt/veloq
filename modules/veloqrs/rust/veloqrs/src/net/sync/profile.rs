@@ -470,10 +470,37 @@ pub(super) async fn sync_newest_activities(
     ready_newest_activities(install, source, cancelled).await
 }
 
-/// The series the detail screen reads, as the key its stored body sits under.
-///
-/// Sorted and comma-joined exactly as the front end's `streamTypesKey` builds
-/// it from `DETAIL_STREAM_TYPES`, which is what makes the body fetched here the
-/// one the screen finds. A contract test holds the two together.
-pub(crate) const DETAIL_STREAM_TYPES_KEY: &str = "altitude,cadence,distance,fixed_altitude,ga_velocity,\
-     grade_smooth,heartrate,latlng,temp,time,velocity_smooth,w_bal,watts";
+/// The series the detail screen reads. The engine owns the list: the front end
+/// asks for it over the bridge and builds nothing of its own, so the body the
+/// first-use pass stores is the one the screen finds.
+pub(crate) const DETAIL_STREAM_TYPES: &[&str] = &[
+    "latlng",
+    "altitude",
+    "fixed_altitude",
+    "heartrate",
+    "watts",
+    "cadence",
+    "distance",
+    "time",
+    "velocity_smooth",
+    "grade_smooth",
+    "temp",
+    "weather_temp",
+    "feels_like",
+    "wind_speed",
+    "wind_gust",
+    "wind_deg",
+    "w_bal",
+    "ga_velocity",
+];
+
+/// `DETAIL_STREAM_TYPES` as the key its stored body sits under: sorted and
+/// comma-joined, so two orderings of one selection share a body.
+pub(crate) fn detail_stream_types_key() -> &'static str {
+    static KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut types = DETAIL_STREAM_TYPES.to_vec();
+        types.sort_unstable();
+        types.join(",")
+    });
+    &KEY
+}

@@ -390,6 +390,9 @@ impl PersistentEngine {
             );
         }
         self.fill_cutover_counts();
+        // The indicators and cutover counts above move what the ranking reads, so the
+        // save's own ranking is stale until this one.
+        self.rank_after_write();
         if let Some(p) = progress {
             p.increment();
             p.set_phase("complete", 1);

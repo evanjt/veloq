@@ -45,6 +45,11 @@ function decodeStreams(buffers: ActivityStreamBuffers): ActivityStreams {
     distance: buffers.distance,
     grade_smooth: buffers.gradeSmooth,
     temp: buffers.temp,
+    weather_temp: buffers.weatherTemp,
+    feels_like: buffers.feelsLike,
+    wind_speed: buffers.windSpeed,
+    wind_gust: buffers.windGust,
+    wind_deg: buffers.windDeg,
     wbal: buffers.wbal,
     gap: buffers.gap,
   } as const;
@@ -74,6 +79,11 @@ const SERIES_KEYS = [
   'distance',
   'grade_smooth',
   'temp',
+  'weather_temp',
+  'feels_like',
+  'wind_speed',
+  'wind_gust',
+  'wind_deg',
   'wbal',
   'gap',
 ] as const;

@@ -3,7 +3,7 @@ title: "Kopia zapasowa i prywatność w pięć minut"
 description: "Gdzie w aplikacji mieszka kopia zapasowa, klucz odzyskiwania, o który prosi najpierw, i dokąd trafia kopia."
 sidebar:
   order: 2
-translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
+translatedFrom: 7d53679b204c099f96cdbd6fec85e62533eaaa12
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -13,7 +13,7 @@ claims:
     proof: src/features/settings/components/backup/BackupDestinations.tsx
   - says: On an iPhone the device copy comes back on a new phone from the iPhone's own backup.
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
-  - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
+  - says: On Android the device copy is off until you turn it on, and then it is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
   - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
     proof: src/features/settings/components/backup/CatchUpSection.tsx
@@ -35,7 +35,7 @@ Otwórz **{{label backup.title}}** w Ustawieniach.
 
 Kopia idzie tylko tam, gdzie ją skierujesz: na to urządzenie, do folderu, na serwer WebDAV lub Nextcloud albo do Google Drive. Na iPhonie jest też iCloud Drive, tylko na nazwy, odcinki i ustawienia, bo Apple nie zezwala na dane o zdrowiu i kondycji w iCloud.
 
-Kopię na urządzeniu warto zapamiętać. Na iPhonie jest trzymana wewnątrz aplikacji, więc odinstalowanie Veloq ją usuwa, a na nowy iPhone przenosi ją własna kopia iPhone'a. Na Androidzie domyślne miejsce to Documents/Veloq, które przeżywa odinstalowanie, ale nie zgubiony telefon, i nic na telefonie z Androidem nie przenosi się na nowy. Utratę telefonu przeżywa folder, serwer albo Dysk, więc dodaj któryś. Dysk jest tylko na Androidzie, a jego kopii nie da się przywrócić na iPhonie, więc wybierz folder albo serwer, jeśli możesz zmienić platformę.
+Kopię na urządzeniu warto zapamiętać. Na iPhonie jest trzymana wewnątrz aplikacji, więc odinstalowanie Veloq ją usuwa, a na nowy iPhone przenosi ją własna kopia iPhone'a. Na Androidzie jest wyłączona, dopóki jej nie włączysz, a potem trafia domyślnie do Documents/Veloq, które przeżywa odinstalowanie, ale nie zgubiony telefon, i nic na telefonie z Androidem nie przenosi się na nowy. Utratę telefonu przeżywa folder, serwer albo Dysk, więc dodaj któryś. Dysk jest tylko na Androidzie, a jego kopii nie da się przywrócić na iPhonie, więc wybierz folder albo serwer, jeśli możesz zmienić platformę.
 
 ## Doganianie
 

@@ -9,6 +9,7 @@
 import { Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { sheetFrame } from '@/shared/app/screenHeaders';
 import { SheetFrame } from '@/shared/ui/SheetFrame';
 
 const mockSetOptions = jest.fn();
@@ -91,5 +92,24 @@ describe('SheetFrame handle', () => {
     Platform.OS = 'ios';
     await renderSheet('sheets/insight');
     expect(screen.queryByRole('adjustable')).toBeNull();
+  });
+});
+
+/*
+ * A content-sized Android sheet is lifted above the keyboard by the native side. Padding it too
+ * inflates the content height the lift is capped by, and with animations off nothing recomputes
+ * the lift once the padding goes, so Cancel and Done stay under the keyboard.
+ */
+describe('SheetFrame keyboard padding', () => {
+  it.each([
+    ['sheets/rename', 'android', false],
+    ['sheets/strength-build', 'android', false],
+    ['sheets/explainer', 'android', false],
+    ['sheets/exercise-picker', 'android', true],
+    ['sheets/insight', 'android', true],
+    ['sheets/insight-debug', 'android', true],
+    ['sheets/exercise-picker', 'ios', false],
+  ])('%s on %s pads for the keyboard: %s', (name, os, pads) => {
+    expect(sheetFrame(name, os, 0).padsKeyboard).toBe(pads);
   });
 });

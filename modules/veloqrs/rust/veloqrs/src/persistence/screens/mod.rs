@@ -8,6 +8,7 @@
 mod account;
 mod bests;
 mod engine;
+pub mod fitting_places;
 mod full_log;
 mod history;
 mod import;

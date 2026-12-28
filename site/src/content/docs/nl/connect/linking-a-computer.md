@@ -3,7 +3,7 @@ title: Een computer koppelen
 description: Scan één code en een browser kan je bibliotheek lezen. Waarop je aan elk uiteinde tikt, wat je wordt gevraagd en hoe je het ongedaan maakt.
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Een dag nadat een computer is gekoppeld plaatst de telefoon één melding die he
 
 ## Wat hij kan zien
 
-Een gekoppelde browser kan alles in je bibliotheek lezen wat zijn rechten toestaan, en de telefoon toont wie er leest terwijl het gebeurt. Er is geen kopie op een Veloq-server. Standaard bewaart de pagina een verzegelde kopie op de computer, zodat hij nog opent als de telefoon weg is, en het accountmenu heeft een schakelaar om er geen te bewaren. Het detail van wat over de koppeling gaat staat in [wat de koppeling verstuurt](../advanced/what-the-link-sends/).
+Een gekoppelde browser kan alles in je bibliotheek lezen wat zijn rechten toestaan, en de telefoon toont wie er leest terwijl het gebeurt. Er is geen kopie op een Veloq-server. Standaard bewaart de pagina een kopie in de browser, zodat hij nog opent als de telefoon weg is, en het accountmenu heeft een schakelaar om er geen te bewaren. De kopie is versleuteld onder een sleutel in dezelfde browseropslag, dus ze is zo privé als het account en de schijf van die computer: wie die browser kan gebruiken, kan haar lezen. Koppel op een gedeelde computer voor één sessie, of zet de kopie uit. Het detail van wat over de koppeling gaat staat in [wat de koppeling verstuurt](../advanced/what-the-link-sends/).
 
 ## Hoe lang het duurt
 

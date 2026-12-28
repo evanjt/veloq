@@ -244,7 +244,7 @@ pub struct FfiStepBlock {
 }
 
 /// Whose plan a planned entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiPlanOwner {
     /// The calendar a source supplies, which only that source changes.

@@ -3,7 +3,7 @@ title: アクティビティの中身
 description: シートの後ろの地図、シート上のタブ、統計カード、そして各数値の出どころ。
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ claims:
 
 - **Needs intervals.icu** は、intervals.icu から取得していないアクティビティで、心拍回復、ストレイン、天気が表示される場所に出ます。
 - **新しい土地**は、触れた地図のマスのうち、それ以前のアクティビティが一度も通っていなかったものの割合です。[新しい土地](../../maps-and-charts/advanced/new-ground/)をご覧ください。
-- **{{label activity.stats.conditions}}** は、intervals.icu がそのアクティビティについて持つ天気から気温を出し、カードに intervals.icu と書かれます。センサーの値はあなたの端末のもので、カードには **{{label activity.stats.deviceSensor}}** と書かれます。
+- **{{label activity.stats.conditions}}** は、intervals.icu がそのアクティビティについて持つ天気から気温を出し、カードに intervals.icu と書かれます。詳細には、気温と体感温度の幅、風の幅、最大の突風、風が吹いてきた方角が、{{label activity.stats.temperatureRange}}、{{label activity.stats.feelsLikeRange}}、{{label activity.stats.windRange}}、{{label activity.stats.strongestGust}}、{{label activity.stats.windFrom}} として出ます。intervals.icu が持つ天気の系列から読み、系列があるときだけ行が出ます。センサーの値はあなたの端末のもので、カードには **{{label activity.stats.deviceSensor}}** と書かれます。
 
 ## どこにあるか
 

@@ -459,6 +459,8 @@ const mockFitness = {
     standInsAfter: [],
     sameBefore: [],
     sameAfter: [],
+    placesBefore: [],
+    placesAfter: [],
     resent: false,
   })),
 };

@@ -3,7 +3,7 @@ title: ファイルとアカウント全体のエクスポート
 description: アクティビティのファイル、フォルダ、アーカイブ、アカウント全体のエクスポートを Veloq に取り込む方法と、スキップされるもの。
 sidebar:
   order: 1
-translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
+translatedFrom: 5e586a16e1b3ce2e1c975c3f46b2c30e60c43704
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -11,7 +11,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -31,7 +31,7 @@ claims:
 
 ## アカウント全体のエクスポート
 
-アカウント型サービスのエクスポートには、アクティビティと、場合によっては毎日のウェルネスが 1 つのファイルに入っています。サービスのプライバシーまたはデータのページから申請してください。メールで zip が届くので、zip をスマホに保存してから、ここで選びます。複数の zip を一度に選べます。同じ画面の **{{label importCollection.guideTitle}}** に、種類ごとの申請方法があります。
+アカウント型サービスのエクスポートには、アクティビティと、場合によっては毎日のウェルネスが 1 つのファイルに入っています。サービスのプライバシーまたはデータのページから申請してください。メールで zip が届くので、zip をスマホに保存してから、ここで選びます。複数の zip を一度に選べます。同じ画面の **{{label importCollection.guideTitle}}** には、サービスごとに **{{label importCollection.guideActivitiesTitle}}** と **{{label importCollection.guideDeviceTitle}}** の行があり、申請先が分かります。
 
 何かを保存する前に、画面には見つかったものが表示されます。新規のアクティビティの数、すでにあるものと一致して足りない部分だけを補うものの数、読めなかったものです。
 

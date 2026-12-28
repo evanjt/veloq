@@ -3,7 +3,7 @@ title: Um tour pelo Connect
 description: A estrutura da página Connect, as páginas dentro dela, o que ela faz que o celular não faz e o que só existe no celular.
 sidebar:
   order: 3
-translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
+translatedFrom: e7b334b6e7a66e6e94c3c5b063193a0b09a239fe
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -11,7 +11,7 @@ claims:
     proof: web/connect/router.ts
   - says: Saved views are kept on the phone, so every linked browser sees them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/saved_views.rs
-  - says: The page keeps a sealed copy and draws pages it already holds without the phone, dated as of the last sync.
+  - says: The page keeps a copy that anyone who can use that browser can read, and draws pages it already holds without the phone, dated as of the last sync.
     proof: web/connect/copy.ts
   - says: Every edit offers undo in a toast.
     proof: web/connect/ui/Toast.tsx

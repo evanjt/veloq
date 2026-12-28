@@ -3,7 +3,7 @@ title: "W środku aktywności"
 description: "Mapa za arkuszem, karty na nim, karty statystyk i skąd pochodzi każda liczba."
 sidebar:
   order: 4
-translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
+translatedFrom: bae1423468555cf1ca8e32ba2f0eafc8fb8966eb
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -32,6 +32,8 @@ claims:
   - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
     proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The Conditions card's details list the range, strongest gust and direction from the weather series intervals.icu holds, each only when that series is held.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
@@ -94,7 +96,7 @@ Kilka z nich mówi, skąd pochodzą:
 
 - **Wymaga intervals.icu** stoi tam, gdzie byłaby regeneracja tętna, obciążenie albo pogoda, dla aktywności, której intervals.icu nie obsłużyło.
 - **Nowy teren** to udział kwadratów mapy, których dotknąłeś, a których nie miała żadna wcześniejsza aktywność. Zobacz [nowy teren](../../maps-and-charts/advanced/new-ground/).
-- **{{label activity.stats.conditions}}** podaje temperaturę z pogody, którą intervals.icu ma dla aktywności, a karta wymienia intervals.icu. Odczyt z czujnika jest z twojego urządzenia, a karta nazywa go **{{label activity.stats.deviceSensor}}**.
+- **{{label activity.stats.conditions}}** podaje temperaturę z pogody, którą intervals.icu ma dla aktywności, a karta wymienia intervals.icu. Jej szczegóły podają zakres temperatury i temperatury odczuwalnej, zakres wiatru, najsilniejszy poryw i kierunek, z którego wiał wiatr, jako {{label activity.stats.temperatureRange}}, {{label activity.stats.feelsLikeRange}}, {{label activity.stats.windRange}}, {{label activity.stats.strongestGust}} i {{label activity.stats.windFrom}}, odczytane z serii pogodowych, które ma intervals.icu. Wiersz pojawia się tylko dla posiadanej serii. Odczyt z czujnika jest z twojego urządzenia, a karta nazywa go **{{label activity.stats.deviceSensor}}**.
 
 ## Gdzie to jest
 

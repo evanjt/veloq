@@ -315,9 +315,17 @@ pub struct SectionGeometryVersion {
 /// files it exists for. The fallback opens read-write, which lets SQLite
 /// create the sidecar; nothing here writes to the file.
 pub(crate) fn open_quarantined(path: &str) -> Option<rusqlite::Connection> {
-    rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .or_else(|_| rusqlite::Connection::open(path))
-        .ok()
+    crate::persistence::library_file::open_library(
+        path,
+        crate::persistence::library_file::Access::ReadOnly,
+    )
+    .or_else(|_| {
+        crate::persistence::library_file::open_library(
+            path,
+            crate::persistence::library_file::Access::Create,
+        )
+    })
+    .ok()
 }
 
 /// What one quarantine salvage carried into the fresh database, per table.
@@ -2321,5 +2329,147 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The version the told change of the sequence test draws.
+    const TOLD_AFTER: f64 = 2.0;
+
+    /// What an activity is told about one change, with the section's two lines
+    /// that change names.
+    fn told_read(
+        engine: &PersistentEngine,
+        activity: &str,
+        row: Option<f64>,
+        step: &str,
+    ) -> (ActivityLedgerChange, Vec<GpsPoint>, Vec<GpsPoint>) {
+        let change = engine
+            .activity_detail_data(activity, 1)
+            .ledger_changes
+            .into_iter()
+            .find(|c| match row {
+                Some(row) => c.event_id.0 == row as i64,
+                // A restore numbers its rows again, so the change is told apart
+                // by the line it drew.
+                None => {
+                    c.kind == "recut"
+                        && c.summary
+                            .as_ref()
+                            .is_some_and(|s| s.version_after == Some(TOLD_AFTER))
+                }
+            })
+            .unwrap_or_else(|| panic!("{activity} no longer lists its change after {step}"));
+        let (before, after): (Option<i64>, Option<i64>) = engine
+            .db
+            .query_row(
+                "SELECT before_version, geometry_version FROM section_history WHERE id = ?",
+                params![change.event_id.0],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("the row");
+        let line = |version: Option<i64>| {
+            let version = version.expect("a told row names both its lines");
+            let line = engine
+                .section_geometry_polyline(&change.section_id, version)
+                .unwrap_or_else(|| panic!("version {version} no longer decodes after {step}"));
+            assert!(line.len() >= 2, "version {version} holds no line");
+            line
+        };
+        let (before, after) = (line(before), line(after));
+        (change, before, after)
+    }
+
+    /// Scenario: an activity is on a section's ground and a told re-cut names
+    /// it. Five more re-cuts, a merge, a track replaced by a longer one, a
+    /// removed activity and a derived clear follow, then a backup restored on
+    /// a fresh engine.
+    /// Expected behaviour: after every step the activity reads the change as it
+    /// did on the day (kind, date, lengths, versions) and both lines of it
+    /// decode.
+    #[test]
+    fn an_activitys_told_change_reads_as_it_did_across_later_writes_and_a_restore() {
+        use crate::persistence::full_backup_tests::{back_up, restore};
+        use crate::persistence::library_export::LibraryExportForm;
+        let _serial = crate::test_globals::serial_global_state();
+        let (mut engine, dir, stored) = engine_with_ride();
+        let batch = |ids: &[&str], track: &[GpsPoint]| -> Vec<(String, Vec<GpsPoint>, String)> {
+            ids.iter()
+                .map(|id| (id.to_string(), track.to_vec(), "Ride".to_string()))
+                .collect()
+        };
+        engine
+            .add_activities_batch(batch(&["a2", "a3"], &stored))
+            .expect("rides");
+        let make = |engine: &mut PersistentEngine, name: &str, from: usize, to: usize| {
+            engine
+                .create_section(crate::sections::CreateSectionParams {
+                    sport_type: "Ride".into(),
+                    polyline: stored[from..to].to_vec(),
+                    distance_meters: 500.0,
+                    name: Some(name.into()),
+                    source_activity_id: Some("a1".into()),
+                    start_index: Some(from as u32),
+                    end_index: Some(to as u32),
+                })
+                .expect("section")
+        };
+        let section = make(&mut engine, "Ridge", 0, 50);
+        let donor = make(&mut engine, "Rise", 30, 70);
+
+        let recut = |engine: &PersistentEngine, to: usize, around: &str| -> f64 {
+            let line = stored[0..to].to_vec();
+            record_geometry_on(&engine.db, &section, &line, false, None).expect("line");
+            let version = next_geometry_version(&engine.db, &section).expect("next") - 1;
+            write_change_on(
+                &engine.db,
+                ChangeDraft::new(&section, "recut", Actor::Detector)
+                    .details(Some(format!(
+                        r#"{{"around":["{around}"],"around_judged":true}}"#
+                    )))
+                    .version(Some(version)),
+            )
+            .expect("row") as f64
+        };
+        recut(&engine, 52, "a2");
+        let told = recut(&engine, 55, "a1");
+        let day = told_read(&engine, "a1", Some(told), "the write");
+        assert_eq!(day.0.kind, "recut");
+
+        assert_eq!(
+            day.0.summary.as_ref().and_then(|s| s.version_after),
+            Some(TOLD_AFTER)
+        );
+        let same = |engine: &PersistentEngine, step: &str| {
+            let (mut change, before, after) = told_read(engine, "a1", None, step);
+            change.event_id = day.0.event_id.clone();
+            assert_eq!((change, before, after), day, "after {step}");
+        };
+        for (n, to) in [58, 60, 62, 64, 66].into_iter().enumerate() {
+            recut(&engine, to, if n % 2 == 0 { "a2" } else { "a3" });
+            same(&engine, &format!("re-cut {}", n + 1));
+        }
+        engine.merge_user_sections(&section, &donor).expect("merge");
+        same(&engine, "the merge");
+        let longer: Vec<GpsPoint> = stored
+            .iter()
+            .cloned()
+            .chain((1..=10).map(|i| GpsPoint {
+                latitude: stored[stored.len() - 1].latitude + f64::from(i) * 0.000_09,
+                longitude: stored[stored.len() - 1].longitude,
+                elevation: None,
+            }))
+            .collect();
+        engine
+            .add_activities_batch(batch(&["a3"], &longer))
+            .expect("replaced track");
+        same(&engine, "a replaced track");
+        engine.remove_activity("a2").expect("remove");
+        same(&engine, "a removed activity");
+        engine.clear_derived_for(false).expect("clear");
+        same(&engine, "a derived clear");
+
+        let archive = back_up(&engine, dir.path(), LibraryExportForm::Encrypted);
+        let target = tempfile::tempdir().expect("target");
+        let restored = restore(&archive, target.path(), LibraryExportForm::Encrypted);
+        same(&restored, "a restore");
     }
 }

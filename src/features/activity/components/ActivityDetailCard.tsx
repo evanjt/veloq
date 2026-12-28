@@ -755,6 +755,7 @@ export function ActivityDetailCard({
             notificationClaim={detail?.notificationClaim}
             heldBack={detail?.heldBack}
             origins={detail}
+            weather={detail?.weather}
             blocks={detail?.blocks}
             onLayoutChanged={refreshDetail}
             transitionSettled={transitionSettled}

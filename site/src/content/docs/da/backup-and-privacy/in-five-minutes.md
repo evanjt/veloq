@@ -3,7 +3,7 @@ title: Backup og privatliv på fem minutter
 description: Hvor backup findes i appen, gendannelsesnøglen den spørger om først, og hvor en backup havner.
 sidebar:
   order: 2
-translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
+translatedFrom: 7d53679b204c099f96cdbd6fec85e62533eaaa12
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -13,7 +13,7 @@ claims:
     proof: src/features/settings/components/backup/BackupDestinations.tsx
   - says: On an iPhone the device copy comes back on a new phone from the iPhone's own backup.
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
-  - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
+  - says: On Android the device copy is off until you turn it on, and then it is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
   - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
     proof: src/features/settings/components/backup/CatchUpSection.tsx
@@ -35,7 +35,7 @@ En ny installation viser **{{label backup.pausedForKeyAction}}** og fortæller, 
 
 En backup går kun derhen, du peger på: denne enhed, en mappe, en WebDAV- eller Nextcloud-server eller Google Drev. På en iPhone er iCloud Drive også med, men kun til navne, strækninger og indstillinger, da Apple ikke tillader sundheds- og fitnessdata i iCloud.
 
-Enhedskopien er den, du skal huske. På en iPhone ligger den inde i appen, så afinstallerer du Veloq, slettes den, og det er iPhones egen backup, der bærer den over på en ny iPhone. På Android er standardstedet Documents/Veloq, som overlever en afinstallation men ikke en mistet telefon, og intet på en Android-telefon flytter med over på en ny. En mappe, en server eller Drev er det, der overlever, at du mister telefonen, så tilføj en af dem. Drev findes kun på Android, og dets backups kan ikke gendannes på en iPhone, så vælg en mappe eller en server, hvis du måske skifter platform.
+Enhedskopien er den, du skal huske. På en iPhone ligger den inde i appen, så afinstallerer du Veloq, slettes den, og det er iPhones egen backup, der bærer den over på en ny iPhone. På Android er den slået fra, til du slår den til, og så ligger den som standard i Documents/Veloq, hvilket overlever en afinstallation men ikke en mistet telefon, og intet på en Android-telefon flytter med over på en ny. En mappe, en server eller Drev er det, der overlever, at du mister telefonen, så tilføj en af dem. Drev findes kun på Android, og dets backups kan ikke gendannes på en iPhone, så vælg en mappe eller en server, hvis du måske skifter platform.
 
 ## Indhentning
 

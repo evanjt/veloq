@@ -342,6 +342,7 @@ impl PersistentEngine {
                 super::super::plan_stand_ins::place(&self.db, &row.values, workout)
             }
             "plan_links" => super::super::plan_links::place(&self.db, &row.values),
+            "plan_places" => super::super::plan_places::place(&self.db, &row.values),
             "week_plan_lines" => {
                 let (Some(id), Some(week), Some(sport)) = (
                     string(&row.values, "id"),

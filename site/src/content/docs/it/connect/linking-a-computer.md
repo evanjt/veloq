@@ -3,7 +3,7 @@ title: Collegare un computer
 description: Scansiona un codice e un browser può leggere la tua libreria. Cosa toccare su ogni lato, cosa ti viene chiesto e come annullare.
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Un giorno dopo il collegamento di un computer, il telefono pubblica una notifica
 
 ## Cosa può vedere
 
-Un browser collegato può leggere tutto ciò che nella tua libreria i suoi permessi consentono, e il telefono mostra chi sta leggendo mentre accade. Non esiste nessuna copia su un server di Veloq. Per impostazione predefinita la pagina tiene una copia sigillata sul computer, così si apre anche quando il telefono è lontano, e il menu dell'account ha un interruttore per non tenerne nessuna. Il dettaglio di cosa attraversa il collegamento è in [cosa invia il collegamento](../advanced/what-the-link-sends/).
+Un browser collegato può leggere tutto ciò che nella tua libreria i suoi permessi consentono, e il telefono mostra chi sta leggendo mentre accade. Non esiste nessuna copia su un server di Veloq. Per impostazione predefinita la pagina tiene una copia nel browser, così si apre anche quando il telefono è lontano, e il menu dell'account ha un interruttore per non tenerne nessuna. La copia è cifrata con una chiave tenuta nella stessa memoria del browser, quindi è privata quanto l'account e il disco di quel computer: chiunque possa usare quel browser può leggerla. Su un computer condiviso, collega per una sola sessione o spegni la copia. Il dettaglio di cosa attraversa il collegamento è in [cosa invia il collegamento](../advanced/what-the-link-sends/).
 
 ## Quanto dura
 

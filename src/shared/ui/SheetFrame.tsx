@@ -18,9 +18,10 @@
  * scroll view that is the first view of its content. The frame then hands its fill and padding
  * down through `SheetFrameContext`, and `SheetScrollView` draws them.
  *
- * When the keyboard opens, the Android sheet rises to its highest detent but is not lifted above
- * the keyboard, and its actions row is the last thing in it. So the frame pads its content by
- * the part the keyboard covers, and Cancel and the confirm sit just above the keyboard.
+ * When the keyboard opens, an Android sheet with stops rises to its highest detent but is not
+ * lifted above the keyboard, and its actions row is the last thing in it. So the frame pads its
+ * content by the part the keyboard covers, and Cancel and the confirm sit just above the keyboard.
+ * A sheet sized to its content is lifted natively and gets no padding (`sheetFrame`).
  */
 
 import React, { useCallback } from 'react';
@@ -87,7 +88,11 @@ function SheetHandle({ name }: { name: string }) {
 export function SheetFrame({ name, children }: { name: string; children: React.ReactNode }) {
   const { isDark } = useTheme();
   const insets = useWindowInsets();
-  const { handle, paddingBottom, wraps } = sheetFrame(name, Platform.OS, insets.bottom);
+  const { handle, paddingBottom, wraps, padsKeyboard } = sheetFrame(
+    name,
+    Platform.OS,
+    insets.bottom
+  );
   const backgroundColor = sheetSurface(Platform.OS, Platform.Version, isDark);
 
   if (!wraps) {
@@ -98,16 +103,16 @@ export function SheetFrame({ name, children }: { name: string; children: React.R
     );
   }
 
+  // The host fills its parent, so a sheet sized to its content, with no fill of its own, holds none.
+  const body = sheetHasDetents(name) ? <SheetPortalHost>{children}</SheetPortalHost> : children;
+
   return (
     <View
       testID="sheet-frame"
       style={[sheetHasDetents(name) && styles.fill, { backgroundColor, paddingBottom }]}
     >
       {handle ? <SheetHandle name={name} /> : null}
-      {/* The host fills its parent, so a sheet sized to its content, with no fill of its own, holds none. */}
-      <KeyboardClearance>
-        {sheetHasDetents(name) ? <SheetPortalHost>{children}</SheetPortalHost> : children}
-      </KeyboardClearance>
+      {padsKeyboard ? <KeyboardClearance>{body}</KeyboardClearance> : body}
     </View>
   );
 }

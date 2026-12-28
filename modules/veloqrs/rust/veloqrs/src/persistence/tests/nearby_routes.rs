@@ -14,10 +14,13 @@ use rusqlite::params;
 use tracematch::GpsPoint;
 
 use crate::persistence::PersistentEngine;
+use crate::persistence::calendar::FfiPlanOwner;
 use crate::persistence::nearby_routes::{
     ALL_KINDS, GUIDE_MAX_POINTS, GUIDE_MIN_POINTS, LineAsk, NEARBY_LIMIT, NearbyKind, NearbyPlace,
     pooled::{nearby_places, section_guide},
 };
+use crate::persistence::screens::fitting_places::{FfiFitTerrain, fitting_places};
+use crate::persistence::week_plan::{WeekPlanCommand, WeekPlanDraft, WeekPlanKind, apply};
 
 pub(crate) const FIX_LAT: f64 = 46.0;
 pub(crate) const FIX_LNG: f64 = 7.0;
@@ -455,6 +458,100 @@ fn a_section_beyond_the_radius_by_its_start_is_left_out() {
     assert!(read(&engine, "Ride").is_empty());
 }
 
+/// A run planned as typed words, followed, with its work parts read from them.
+fn planned_run(engine: &PersistentEngine, text: &str) -> String {
+    let draft = WeekPlanDraft {
+        week: "2026-01-05".into(),
+        day: Some("2026-01-06".into()),
+        sport: "Run".into(),
+        text: text.into(),
+        follow: Some(true),
+        kind: Some(WeekPlanKind::Session),
+        ..WeekPlanDraft::default()
+    };
+    apply(&engine.db, WeekPlanCommand::Add { draft }, 100)
+        .expect("add the session")
+        .after
+        .remove(0)
+        .id
+}
+
+/// Scenario: a planned session with a work part offers the sections that outlast the part by no
+/// more than a quarter of it, a distance part by length and a time part by best time.
+///
+/// Expected behaviour: a section shorter than the part, or longer than a quarter past it, is left
+/// out, and so is a best time that falls short of the part or runs a quarter past it.
+#[test]
+fn a_work_part_offers_a_section_up_to_a_quarter_past_it() {
+    // The session's words, then each section as (id, length in metres, best in seconds), then the
+    // sections the places offer.
+    let cases: &[(&str, &[(&str, f64, f64)], &[&str])] = &[
+        (
+            "4x1000m",
+            &[
+                ("at-1200m", 1_200.0, 200.0),
+                ("over-1400m", 1_400.0, 200.0),
+                ("under-600m", 600.0, 200.0),
+            ],
+            &["at-1200m"],
+        ),
+        (
+            "4x3min",
+            &[("best-200s", 1_000.0, 200.0), ("best-300s", 1_000.0, 300.0)],
+            &["best-200s"],
+        ),
+    ];
+    for (text, sections, offered) in cases {
+        let mut engine = PersistentEngine::in_memory().expect("engine");
+        let session = planned_run(&engine, text);
+        for (i, (id, metres, best)) in sections.iter().enumerate() {
+            let north = 100.0 + i as f64 * 20.0;
+            add_section_of_sports(&mut engine, id, north, &[(*best, 1_695_000_000, "Run")]);
+            // Each lap runs the whole section, so its time is a record the place is judged on.
+            engine
+                .db
+                .execute(
+                    "UPDATE sections SET distance_meters = ?2, sport_type = 'Run' WHERE id = ?1",
+                    params![id, metres],
+                )
+                .expect("set the length and sport");
+            engine
+                .db
+                .execute(
+                    "UPDATE section_activities SET distance_meters = ?2 WHERE section_id = ?1",
+                    params![id, metres],
+                )
+                .expect("set the lap length");
+            // The stored best a time part is judged on, as the ranking would write it.
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_rank_inputs (section_id, sport_type, traversal_count,
+                            last_date, improvement_score, anomaly_score, best_time_secs,
+                            median_recent_secs, trend)
+                     VALUES (?1, 'Run', 9, 1695000000, 0, 0, ?2, ?2, 0)",
+                    params![id, best],
+                )
+                .expect("store the best time");
+        }
+
+        let found = fitting_places(
+            &engine.db,
+            FfiPlanOwner::Athlete,
+            &session,
+            Some((FIX_LAT, FIX_LNG)),
+            FfiFitTerrain::All,
+            LineAsk::default(),
+        );
+
+        let mut got: Vec<&str> = found.places.iter().map(|p| p.place.id.as_str()).collect();
+        got.sort_unstable();
+        let mut want = offered.to_vec();
+        want.sort_unstable();
+        assert_eq!(got, want, "the places offered for {text}");
+    }
+}
+
 /// The link's reply to a watch's `nearby.places` request at the fix.
 fn watch_reply(engine: &PersistentEngine, sport: &str) -> String {
     let request = serde_json::json!({
@@ -821,4 +918,48 @@ fn a_section_with_no_counted_pass_has_no_guide() {
     let engine = PersistentEngine::in_memory().expect("engine");
 
     assert_eq!(section_guide(&engine.db, "none", "Ride"), None);
+}
+
+/// Scenario: starts gathered in a town, in a second town 12 km off and a few far away, all in one
+/// six-degree block.
+///
+/// Expected behaviour: the usual start lies in the town the athlete starts from most, not at the
+/// mean of every start.
+#[test]
+fn the_usual_start_lies_where_the_athlete_starts_most() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let mut seed = 0_u64;
+    let mut jitter = move || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) as f64 / (1u64 << 31) as f64) - 0.5
+    };
+    let mut all = Vec::new();
+    for (count, north, tag) in [(60, 0.0, "a"), (40, 12_000.0, "b"), (5, 150_000.0, "c")] {
+        for i in 0..count {
+            let lat = FIX_LAT + (north + jitter() * 300.0) / METRES_PER_DEGREE;
+            let lng = FIX_LNG + jitter() * 300.0 / (METRES_PER_DEGREE * FIX_LAT.to_radians().cos());
+            let id = format!("{tag}{i:03}");
+            engine
+                .add_activity(id.clone(), track(lat, lng), "Run".to_string())
+                .expect("add activity");
+            all.push(metrics(&id, "Run", 5_000.0, 1_800));
+        }
+    }
+    engine.set_activity_metrics(all).expect("metrics");
+
+    let (lat, lng) = crate::persistence::screens::fitting_places::usual_start(&engine.db, &["Run"])
+        .expect("anchor");
+
+    let away = crate::persistence::nearby_routes::metres_to_point(
+        &crate::GpsPoint {
+            latitude: lat,
+            longitude: lng,
+            elevation: None,
+        },
+        FIX_LAT,
+        FIX_LNG,
+    );
+    assert!(away < 500.0, "anchor {away} m from the first town");
 }

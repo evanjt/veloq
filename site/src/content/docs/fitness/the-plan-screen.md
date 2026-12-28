@@ -93,6 +93,10 @@ Open a day and each entry gets a small table, **{{label weekPlan.planned}}** on 
 
 **{{label plan.otherActivities}}** counts what you did that no entry claimed. Tap it to open them.
 
+An open session of this week, next to **{{label weekPlan.start}}**, has **{{label weekPlan.placesRow}}**. It opens your own routes and sections that start within 25 km <!-- figure: FIT_RADIUS_METRES in persistence/nearby_routes.rs -->, best fit for that session first, at most ten. Each row is one line: name, length, how far away, and why it fits, with the planned figure beside the place's. **{{label weekPlan.placesAll}}**, **{{label weekPlan.placesFlat}}** and **{{label weekPlan.placesClimbs}}** narrow it to sections of that kind. Opening the sheet never asks for your location. It uses a position the phone already holds, else it looks around where you usually start, and says which. **{{label weekPlan.placesNearMe}}** shows when no position was used, and its tap is the one that may ask. **{{label weekPlan.startHere}}** on a route row opens Record for that session with the route already followed, and Record's route list then opens with **{{label recording.routeOverlay.fitsPlan}}**. A section row has no such button, since a section is not followed on the phone.
+
+Made up your mind on Tuesday about Saturday's hill reps? **{{label weekPlan.placeChoose}}** on a row keeps that route or section on the session, and the day sheet then shows its name where **{{label weekPlan.placesRow}}** was. **{{label weekPlan.start}}** on a session with a chosen route opens Record with that route already followed. The chosen row reads **{{label weekPlan.placeClear}}**, which takes the choice off. Either change has an Undo. The choice is part of your plan, so it goes in every backup and comes back with a restore. A section that is later retired, or a route that is regrouped away, simply stops showing, and turns up again if detection brings it back.
+
 ## Races
 
 A race carries its letter in words: **{{label weekPlan.raceNoLetter}}**, then A, B or C, on the week, on its day and in Weeks. A race with no letter just says **{{label weekPlan.raceNoLetter}}**.

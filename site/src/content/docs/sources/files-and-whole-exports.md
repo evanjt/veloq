@@ -10,7 +10,7 @@ claims:
     proof: src/shared/native/readable.ts
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
-  - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
+  - says: The screen has a guide to getting a whole history, with a row per service, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
     proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
     proof: src/i18n/locales/en-GB.json#guideZip
@@ -30,7 +30,7 @@ The screen is under Settings, in the group **{{label settings.groupKeeps}}**, an
 
 ## A whole account export
 
-An export from an account service holds your activities, and sometimes your daily wellness, in one file. Ask the service for it, from its privacy or data page. It arrives as an email with a zip: save the zip on the phone, then choose it here. Several zips can be chosen at once. **{{label importCollection.guideTitle}}**, on the same screen, says how to ask for each kind.
+An export from an account service holds your activities, and sometimes your daily wellness, in one file. Ask the service for it, from its privacy or data page. It arrives as an email with a zip: save the zip on the phone, then choose it here. Several zips can be chosen at once. **{{label importCollection.guideTitle}}**, on the same screen, has a row for each service, **{{label importCollection.guideActivitiesTitle}}** and **{{label importCollection.guideDeviceTitle}}**, that says where to ask for it.
 
 Before anything is stored the screen shows what it found: how many activities are new, how many match one you hold and only fill in what it lacks, and any it could not read.
 

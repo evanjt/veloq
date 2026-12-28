@@ -28,6 +28,7 @@ import {
   type FfiActivitySyncFailure,
   type FfiActivityPreview as ActivityPagePreview,
   type FfiActivityHeldBack,
+  type FfiActivityWeather,
   type FfiSourceKind,
   type FfiPlacesSummary,
   type FfiStepRow,
@@ -157,6 +158,8 @@ export interface ActivityDetailBundle {
   placesSummary: FfiPlacesSummary;
   /** Whether intervals.icu has served a body for the ride */
   serverFigures: boolean;
+  /** The bounds of the stored weather series; null when the store holds none */
+  weather: FfiActivityWeather | null;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
   heatmapHidden: boolean;
   /** Set when the climb shown is the one the device recorded in place of the figure sent */
@@ -273,6 +276,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       provenance: result.provenance ?? null,
       placesSummary: result.placesSummary,
       serverFigures: result.serverFigures,
+      weather: result.weather ?? null,
       heatmapHidden: result.heatmapHidden,
       replacedClimb: result.replacedClimb ?? null,
       edits: result.edits,

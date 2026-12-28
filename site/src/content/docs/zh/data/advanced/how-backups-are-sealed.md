@@ -3,7 +3,7 @@ title: 备份是怎么封存的
 description: 封存的备份文件由什么组成，哪些密钥能打开它，什么时候写一份副本，以及各个备份位置把旧副本留多久。
 sidebar:
   order: 1
-translatedFrom: 664b9c8a2db0aa942cbf595be33eac46c2646928
+translatedFrom: f3d9b18d895e35a07840c0ffea11ebba847cb92c
 claims:
   - says: Every encrypted file starts with the eight letters VQSEALED, a format version and a header length, then a JSON header, then the encrypted body.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs#MAGIC
@@ -17,7 +17,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#make_backup_key_with
   - says: The recovery key is 16 random bytes written as 26 letters and digits, and spaces, hyphens and letter case do not matter when it is typed.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#normalise_recovery_key
-  - says: A sealed file is one of five kinds, a record, a month of activities, the list of those months, the wellness rows and the recorded strength sessions.
+  - says: A sealed backup file is one of five kinds, a record, a month of activities, the list of those months, the wellness rows and the recorded strength sessions.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs#Kind
   - says: A month of activities, the list of months, the wellness rows and the strength sessions carry no wraps, and name their key by its id.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/pack.rs#pack_name

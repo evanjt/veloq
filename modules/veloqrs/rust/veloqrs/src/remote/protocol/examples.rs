@@ -121,6 +121,9 @@ pub(super) fn example(method: &str) -> Option<&'static str> {
         "geo.sectionVersion" => r#"{"sectionId":"s1","version":1}"#,
         "geo.sectionPasses" => r#"{"sectionId":"s1"}"#,
         "nearby.places" => r#"{"latitude":46.0,"longitude":7.0,"sport":"Ride"}"#,
+        "nearby.fit" => {
+            r#"{"owner":"athlete","key":"l1","latitude":46.0,"longitude":7.0,"terrain":"all"}"#
+        }
         "heatmap.tile" => r#"{"z":3,"x":1,"y":2,"base":"dark"}"#,
         "heatmap.progress" => "{}",
         "heatmap.underPoint" => r#"{"latitude":46.2,"longitude":7.35,"zoom":14}"#,

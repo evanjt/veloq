@@ -3,7 +3,7 @@ title: Vincular un ordenador
 description: Escanea un código y un navegador puede leer tu biblioteca. Qué tocar en cada lado, qué se te pregunta y cómo deshacerlo.
 sidebar:
   order: 2
-translatedFrom: f4644f6977d48f32525c275bf08e28a11edf798d
+translatedFrom: 295030c1752493f652d1075a93468799bcc89471
 claims:
   - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
@@ -15,7 +15,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#LINK_TTL_SECS
   - says: The phone asks what the browser may do before anything is shared, reading is always given, and deleting starts off.
     proof: src/features/settings/components/PairingAskSheet.tsx
-  - says: The page keeps a sealed copy of the library on the computer unless the athlete turns that off.
+  - says: The page keeps a copy of the library in the browser unless the athlete turns that off, and anyone who can use that browser can read it.
     proof: web/connect/session.ts#KEEP_COPY
   - says: A browser that is unlinked from the page can also be removed from the phone, and the phone can remove it on its own.
     proof: web/connect/shell/AccountMenu.tsx
@@ -57,7 +57,7 @@ Un día después de vincular un ordenador, el móvil publica una notificación q
 
 ## Qué puede ver
 
-Un navegador vinculado puede leer todo lo de tu biblioteca que sus permisos permitan, y el móvil muestra quién está leyendo mientras ocurre. No hay copia en ningún servidor de Veloq. Por defecto, la página guarda una copia sellada en el ordenador para que siga abriéndose cuando el móvil no está cerca, y el menú de la cuenta tiene un interruptor para no guardar ninguna. El detalle de lo que cruza el enlace está en [qué envía el enlace](../advanced/what-the-link-sends/).
+Un navegador vinculado puede leer todo lo de tu biblioteca que sus permisos permitan, y el móvil muestra quién está leyendo mientras ocurre. No hay copia en ningún servidor de Veloq. Por defecto, la página guarda una copia en el navegador para que siga abriéndose cuando el móvil no está cerca, y el menú de la cuenta tiene un interruptor para no guardar ninguna. La copia está cifrada con una clave guardada en el mismo almacenamiento del navegador, así que es tan privada como la cuenta y el disco de ese ordenador: quien pueda usar ese navegador puede leerla. En un ordenador compartido, vincula solo por una sesión o desactiva la copia. El detalle de lo que cruza el enlace está en [qué envía el enlace](../advanced/what-the-link-sends/).
 
 ## Cuánto dura
 

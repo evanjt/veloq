@@ -303,6 +303,14 @@ pub(crate) fn wanted(
     thresholds: &dyn Fn(&str) -> Thresholds,
     today: &str,
 ) -> Vec<WatchEntry> {
+    held_entries(entries, today)
+        .into_iter()
+        .map(|p| compose(p, thresholds(&p.sport)))
+        .collect()
+}
+
+/// The entries of `entries` a watch is sent, as [`wanted`] picks them, before they are composed.
+pub(crate) fn held_entries<'a>(entries: &'a [Planned], today: &str) -> Vec<&'a Planned> {
     let Ok(first) = NaiveDate::parse_from_str(today, "%Y-%m-%d") else {
         return Vec::new();
     };
@@ -329,10 +337,8 @@ pub(crate) fn wanted(
         (None, Some(_)) => std::cmp::Ordering::Greater,
         (None, None) => std::cmp::Ordering::Equal,
     });
-    held.into_iter()
-        .take(MOST_ENTRIES)
-        .map(|p| compose(p, thresholds(&p.sport)))
-        .collect()
+    held.truncate(MOST_ENTRIES);
+    held
 }
 
 /// The one entry a handle names, or none when it names more than one.

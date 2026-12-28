@@ -12,7 +12,7 @@ claims:
     proof: src/features/settings/components/backup/BackupDestinations.tsx
   - says: On an iPhone the device copy comes back on a new phone from the iPhone's own backup.
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
-  - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
+  - says: On Android the device copy is off until you turn it on, and then it is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
   - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
     proof: src/features/settings/components/backup/CatchUpSection.tsx
@@ -34,7 +34,7 @@ A fresh install shows **{{label backup.pausedForKeyAction}}** and tells you back
 
 A backup goes only where you point it: this device, a folder, a WebDAV or Nextcloud server, or Google Drive. On an iPhone, iCloud Drive is there too, for names, sections and settings only, since Apple does not allow health and fitness data in iCloud.
 
-The device copy is the one to remember. On an iPhone it is kept inside the app, so uninstalling Veloq deletes it, and the iPhone's own backup is what carries it to a new iPhone. On Android the default place is Documents/Veloq, which survives an uninstall but not a lost phone, and nothing on an Android phone moves to a new one. A folder, a server or Drive is what survives losing the phone, so add one. Drive is on Android only and its backups cannot be restored on an iPhone, so choose a folder or a server if you may change platform.
+The device copy is the one to remember. On an iPhone it is kept inside the app, so uninstalling Veloq deletes it, and the iPhone's own backup is what carries it to a new iPhone. On Android it is off until you turn it on, and then it goes to Documents/Veloq unless you pick another folder. That survives an uninstall but not a lost phone, and nothing on an Android phone moves to a new one. A folder, a server or Drive is what survives losing the phone, so add one. Drive is on Android only and its backups cannot be restored on an iPhone, so choose a folder or a server if you may change platform.
 
 ## Catching up
 

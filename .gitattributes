@@ -49,3 +49,9 @@ modules/veloqrs/rust/veloqrs/tests/fixtures/schema/fresh.txt merge=regenerated
 # Locale files take every key either side added (scripts/merge-locale-json.mjs).
 src/i18n/locales/*.json merge=locale-json
 web/connect/namespaces.json merge=locale-json
+
+# A sealed fixture's raw bytes are frozen by digest. Random bytes with no NUL pass for text, and a
+# text patch carried through UTF-8 replaces them, so these always travel as binary.
+modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/**/*.bin binary
+modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/**/*.sealed binary
+modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/**/*.zip binary

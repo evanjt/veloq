@@ -828,6 +828,8 @@ export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand):
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   const change = host.timed('changeWeekPlan', () => host.engine.fitness().changeWeekPlan(command));
@@ -841,6 +843,8 @@ export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand):
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   // The plan is read by screens that are closed or open elsewhere, so a write names itself.
@@ -866,6 +870,8 @@ export function changeWeekPlanAll(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   const change = host.timed('changeWeekPlanAll', () =>
@@ -881,6 +887,8 @@ export function changeWeekPlanAll(
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   host.notify('calendar');
@@ -902,6 +910,8 @@ export function undoWeekPlan(host: DelegateHost, change: FfiWeekPlanChange): Ffi
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   const undone = host.timed('undoWeekPlan', () => host.engine.fitness().undoWeekPlan(change));
@@ -915,6 +925,8 @@ export function undoWeekPlan(host: DelegateHost, change: FfiWeekPlanChange): Ffi
       standInsAfter: [],
       sameBefore: [],
       sameAfter: [],
+      placesBefore: [],
+      placesAfter: [],
       resent: false,
     };
   host.notify('calendar');

@@ -10,7 +10,7 @@
 //! The message holds what SQLite says about the file: SQL and table names. No
 //! row content goes into it.
 
-use rusqlite::{Connection, OpenFlags, Result as SqlResult, params};
+use rusqlite::{Connection, Result as SqlResult, params};
 
 use crate::objects::quarantine::FfiQuarantineReport;
 use crate::persistence::schema_info;
@@ -170,7 +170,7 @@ pub struct FfiLibraryRebuild {
 pub struct FfiLostRide {
     /// When the ride started on the athlete's wall clock, in epoch seconds.
     /// None where the library kept no start for it.
-    /// Unit: seconds.
+    /// Unit: epoch_second.
     pub start_local: Option<crate::WholeNumber>,
     pub sport: Option<String>,
     /// The i18next key of the source's name, empty for a source this build
@@ -187,7 +187,10 @@ fn old_versions(path: &str) -> (Option<i32>, Option<i32>) {
     {
         return (None, None);
     }
-    let Ok(old) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(old) = crate::persistence::library_file::open_library(
+        path,
+        crate::persistence::library_file::Access::ReadOnly,
+    ) else {
         return (None, None);
     };
     let schema = schema_info::get_integer(&old, "schema_version")
@@ -299,7 +302,10 @@ fn carry_earlier(fresh: &Connection, quarantined: &str) {
     {
         return;
     }
-    let Ok(old) = Connection::open_with_flags(quarantined, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+    let Ok(old) = crate::persistence::library_file::open_library(
+        quarantined,
+        crate::persistence::library_file::Access::ReadOnly,
+    ) else {
         return;
     };
     let carried = (|| -> SqlResult<usize> {
