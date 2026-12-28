@@ -217,7 +217,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screenshots-android-${{ matrix.shard.name }}
           path: screenshots-flat/
@@ -225,7 +225,7 @@ jobs:
 
       - name: Upload diagnostic logs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: android-logcat-${{ matrix.shard.name }}
           path: |
@@ -278,7 +278,7 @@ jobs:
 
       - name: Upload widget captures
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: widget-captures-android
           path: widget-captures/
@@ -355,7 +355,7 @@ jobs:
 
       - name: Upload screen compare diffs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-compare-diffs-android
           path: screen-compare/diffs/
@@ -364,7 +364,7 @@ jobs:
 
       - name: Upload screen compare candidates
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-compare-candidates-android
           path: screen-compare/candidates/
@@ -427,7 +427,7 @@ jobs:
 
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: maestro-ios-report-${{ matrix.shard.name }}
           path: |
@@ -460,7 +460,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screenshots-ios-${{ matrix.shard.name }}
           path: screenshots-flat/
@@ -468,7 +468,7 @@ jobs:
 
       - name: Upload diagnostic logs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ios-sim-logs-${{ matrix.shard.name }}
           path: |
@@ -524,7 +524,7 @@ jobs:
 
       - name: Upload screen compare diffs
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-compare-diffs-ios
           path: screen-compare/diffs/
@@ -533,7 +533,7 @@ jobs:
 
       - name: Upload screen compare candidates
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: screen-compare-candidates-ios
           path: screen-compare/candidates/
@@ -566,7 +566,7 @@ jobs:
 
       - name: Upload widget captures
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: widget-captures-ios
           path: widget-captures-ios/

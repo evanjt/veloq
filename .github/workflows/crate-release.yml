@@ -93,7 +93,7 @@ jobs:
         run: cargo publish --dry-run
 
       - name: Hand over the staged crate
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: staged-crate
           path: ${{ runner.temp }}/veloq-cli
