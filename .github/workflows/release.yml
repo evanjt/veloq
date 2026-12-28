@@ -219,7 +219,7 @@ jobs:
           node scripts/generate-rust-notices.mjs --target "$TARGET" --page connect-page \
             --out "modules/veloqrs/rust/dist/veloq-${VERSION}-${TARGET}.NOTICES.txt"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: veloq-cli-${{ matrix.target }}
           path: modules/veloqrs/rust/dist/*
@@ -237,7 +237,7 @@ jobs:
           ext="${BINARY#veloq}"
           cp "target/${TARGET}/release/veloq-unseal${ext}" "dist-unseal/veloq-unseal-${VERSION}-${TARGET}${ext}"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: veloq-unseal-${{ matrix.target }}
           path: modules/veloqrs/rust/dist-unseal/*
@@ -264,7 +264,7 @@ jobs:
         run: node scripts/package-connect-page.mjs --out "connect-zip/veloq-connect-${TAG}.zip"
 
       - name: Hand over the zip
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: connect-zip
           path: connect-zip
@@ -398,7 +398,7 @@ jobs:
           subject-path: release/*
 
       - name: Hand over the release files
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: release/*
@@ -407,7 +407,7 @@ jobs:
       # Upload AAB for deploy job (release/* gets cleaned up)
       - name: Upload AAB for deployment
         if: steps.prepare.outputs.aab_path != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-aab
           path: ${{ steps.prepare.outputs.aab_path }}
@@ -416,7 +416,7 @@ jobs:
       # Upload IPA for deploy job
       - name: Upload IPA for deployment
         if: steps.prepare.outputs.ipa_path != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: release-ipa
           path: ${{ steps.prepare.outputs.ipa_path }}

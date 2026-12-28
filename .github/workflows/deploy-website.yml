@@ -117,14 +117,14 @@ jobs:
         run: git rev-parse HEAD > connect-source.txt
 
       - name: Hand over the connect files
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: connect-page
           path: site/dist/connect
           retention-days: 1
 
       - name: Hand over the hashes to attest
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: connect-built-manifest
           path: |
@@ -153,7 +153,7 @@ jobs:
           subject-path: connect-manifest.json
 
       - name: Hand over the connect hashes
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: connect-manifest
           path: |
@@ -188,7 +188,7 @@ jobs:
       # The docs main describes are not released. They are kept with the run for review, and the
       # next step replaces them with the released ones.
       - name: Keep main's docs for review
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: docs-preview
           path: "site/dist/docs"
@@ -201,7 +201,7 @@ jobs:
         run: npm run build:site-versions
 
       - name: Hand over the docs and pages
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: docs-site
           path: site/dist
