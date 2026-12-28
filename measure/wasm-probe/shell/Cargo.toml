@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 tao = "0.34"
-wry = "0.53"
+wry = "0.57"
 
 [profile.release]
 opt-level = "s"
